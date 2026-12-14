@@ -7,31 +7,40 @@ export interface PendingAsyncQuestion {
   item: AssistantItem
 }
 
-export function collectAsyncQuestions(runs: readonly AgentRunEntry[]): PendingAsyncQuestion[] {
-  return runs.flatMap((run) => {
+// Updates to ordinary text must not invalidate every question control in
+// the transcript. Reuse the last list until an item or its owning turn changes.
+export function collectAsyncQuestions(
+  runs: readonly AgentRunEntry[],
+  previous: readonly PendingAsyncQuestion[] = [],
+): readonly PendingAsyncQuestion[] {
+  let next: PendingAsyncQuestion[] | undefined
+  let index = 0
+  for (const run of runs) {
     const turnId = run.turnId
-    if (!turnId) return []
-    return run.items.flatMap((item) => item.kind === 'assistant' && item.isFinal && item.asyncQuestions?.length
-      ? [{ key: `${turnId}:${item.segmentId}`, turnId, item }]
-      : [])
-  })
+    if (!turnId) continue
+    for (const item of run.items) {
+      if (item.kind !== 'assistant' || !item.isFinal || !item.asyncQuestions?.length) continue
+      const prior = previous[index]
+      if (prior?.turnId === turnId && prior.item === item) {
+        next?.push(prior)
+      } else {
+        next ??= previous.slice(0, index)
+        next.push({ key: `${turnId}:${item.segmentId}`, turnId, item })
+      }
+      index++
+    }
+  }
+  return next ?? (index === previous.length ? previous : previous.slice(0, index))
 }
 
 /** Only the originating active turn can solicit an async answer. */
 export function findPendingAsyncQuestion(
-  runs: readonly AgentRunEntry[],
+  questions: readonly PendingAsyncQuestion[],
   activeTurnId: string | null,
   handled: ReadonlySet<string>,
 ): PendingAsyncQuestion | null {
-  for (const run of runs) {
-    if (!activeTurnId || run.turnId !== activeTurnId) continue
-    for (const item of run.items) {
-      if (item.kind !== 'assistant' || !item.isFinal || !item.asyncQuestions?.length || item.questionResolution) continue
-      const key = `${run.turnId}:${item.segmentId}`
-      if (!handled.has(key)) return { key, turnId: run.turnId, item }
-    }
-  }
-  return null
+  return questions.find(question => question.turnId === activeTurnId
+    && !question.item.questionResolution && !handled.has(question.key)) ?? null
 }
 
 export function asyncQuestionReplyText(item: AssistantItem, answers: Record<string, string>): string {

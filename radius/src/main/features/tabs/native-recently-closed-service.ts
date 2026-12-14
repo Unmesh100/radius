@@ -54,7 +54,7 @@ export function requireNativeUndoWindow(value: unknown): NativeUndoWindow {
 export interface NativeUndoPolicy {
   profileId: string
   persistent: boolean
-  excludedTabIds: ReadonlySet<number>
+  isTabExcluded(tabId: number): boolean
 }
 export interface NativeRecentlyClosedDependencies {
   window: NativeUndoWindow
@@ -105,13 +105,13 @@ export class NativeRecentlyClosedService implements WindowCapability {
   constructor(private readonly deps: NativeRecentlyClosedDependencies) {}
 
   private fence(policy: NativeUndoPolicy, authorized: () => boolean, closingTabId?: number): () => boolean {
-    const excluded = closingTabId !== undefined && policy.excludedTabIds.has(closingTabId)
+    const excluded = closingTabId !== undefined && policy.isTabExcluded(closingTabId)
     return () => {
       if (this.disposed || !authorized()) return false
       try {
         const current = this.deps.policy()
         return current.profileId === policy.profileId && current.persistent === policy.persistent
-          && (closingTabId === undefined || current.excludedTabIds.has(closingTabId) === excluded)
+          && (closingTabId === undefined || current.isTabExcluded(closingTabId) === excluded)
       } catch { return false } // A removed profile cannot leave a native prompt unanswered.
     }
   }
@@ -207,10 +207,10 @@ export class NativeRecentlyClosedService implements WindowCapability {
   }
 
   private shouldCapture(tabId: number, policy: NativeUndoPolicy): boolean {
+    if (!policy.persistent || policy.isTabExcluded(tabId)) return false
     const tab = this.deps.window.getBrowserTab(tabId)
     const url = toUserFacingInternalPageUrl(tab?.url ?? '')
-    return policy.persistent && !policy.excludedTabIds.has(tabId)
-      && Boolean(url) && url !== 'about:blank' && !isNewtabUrl(url) && !url.startsWith('chrome://print')
+    return Boolean(url) && url !== 'about:blank' && !isNewtabUrl(url) && !url.startsWith('chrome://print')
   }
 
   private async recordClose(tabId: number, receipt: NativeCloseReceipt, policy: NativeUndoPolicy, current: () => boolean): Promise<void> {

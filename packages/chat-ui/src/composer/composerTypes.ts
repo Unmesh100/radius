@@ -171,6 +171,7 @@ export type ChatInputPermissionsFeature = {
 }
 
 export type ChatInputModelsFeature = {
+  disabled?: boolean
   keybindings?: ComposerKeybindings
   favorites?: {
     keys: readonly string[]

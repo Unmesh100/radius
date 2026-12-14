@@ -8,6 +8,8 @@ import { isValidAddressBarUrl, normalizeAddressBarInput } from '@shared/navigati
 import { withInitialChatComposerFocus } from '@shared/chat/chat-url'
 import type { NewtabSeedResolver } from './split-url-policy'
 
+type CreationReceipt = { tabId: number; acceptedRevision: number; acceptedLayoutRevision: number }
+
 export interface WindowGroupCreationPort {
   window: NativeSessionWindow
   policy: WindowSessionPolicy
@@ -15,6 +17,7 @@ export interface WindowGroupCreationPort {
   profileId(): string
   seed: NewtabSeedResolver
   excludedTabIds(): ReadonlySet<number>
+  promoteWarm?(commit: (id: number, metadata: unknown) => boolean): number | null
   workspace(group: TabGroup, model: BrowserWindowModel): BrowserShellTabExtras | undefined | Promise<BrowserShellTabExtras | undefined>
   focus(tabId: number): Promise<void>
   report?(error: unknown): void
@@ -70,26 +73,30 @@ export class WindowGroupCreationService {
     if (nativeId === undefined) throw Error('The native group identity is unavailable')
     const placement = { groupId: nativeId }
     const raw = (value.url as string | undefined)?.trim() ?? ''
-    const url = raw ? normalizeAddressBarInput(raw, isValidAddressBarUrl) : this.port.policy.newTabOptions(undefined, placement, model).url
-    if (typeof url !== 'string' || !url) throw Error('Invalid grouped creation URL')
-    const prepared = prepareWindowCreationUrl(model, placement, url, value.tabExtras, profile, this.port.seed,
-      workspace ?? nativeScope)
     const active = value.active !== false
-    const destination = !raw && active ? withInitialChatComposerFocus(prepared.url) : prepared.url
-    const options = this.port.policy.newTabOptions(destination, placement, model)
-    const driver = electronWindowDriver(this.port.window, { ...this.port.policy, newTabOptions: () => ({ ...options,
-      url: prepared.transferUrl ? 'about:blank' : destination,
-      metadata: browserShellMetadataWithTabExtras(options.metadata, browserShellTabExtrasFromMetadata(prepared.metadata), false, group.id),
-    }) })
-    if (!current()) throw Error('Grouped creation is no longer authorized')
-    const receipt = await driver.execute({ type: 'open', active, placement, expectedRevision: model.revision }) as {
-      tabId: number; acceptedRevision: number; acceptedLayoutRevision: number
-    }
-    if (prepared.transferUrl) {
-      if (!current()) throw Error('The grouped tab was created but transfer authorization expired')
-      const tab = this.port.window.getBrowserTabModelSnapshot().states.find(tab => tab.id === receipt.tabId)
-      if (!tab || tab.url && tab.url !== 'about:blank') throw Error('The terminal destination changed before attachment')
-      await driver.execute({ type: 'navigate', tabId: receipt.tabId, url: prepared.transferUrl(receipt.tabId) })
+    let receipt = active && !raw && value.tabExtras === undefined && !group.managed && !group.projectId
+      && !group.workspaceKind && !workspace && !nativeScope && group.kind !== 'project-chat'
+      ? this.promoteInFolder(model, group) : undefined
+    if (!receipt) {
+      const url = raw ? normalizeAddressBarInput(raw, isValidAddressBarUrl) : this.port.policy.newTabOptions(undefined, placement, model).url
+      if (typeof url !== 'string' || !url) throw Error('Invalid grouped creation URL')
+      const prepared = prepareWindowCreationUrl(model, placement, url, value.tabExtras, profile, this.port.seed,
+        workspace ?? nativeScope)
+      const destination = !raw && active ? withInitialChatComposerFocus(prepared.url) : prepared.url
+      const options = this.port.policy.newTabOptions(destination, placement, model)
+      const driver = electronWindowDriver(this.port.window, { ...this.port.policy, newTabOptions: () => ({ ...options,
+        url: prepared.transferUrl ? 'about:blank' : destination,
+        metadata: browserShellMetadataWithTabExtras(options.metadata, browserShellTabExtrasFromMetadata(prepared.metadata), false, group.id),
+      }) })
+      if (!current()) throw Error('Grouped creation is no longer authorized')
+      receipt = await driver.execute({ type: 'open', active, placement, expectedRevision: model.revision }) as CreationReceipt
+      if (prepared.transferUrl) {
+        if (!current()) throw Error('The grouped tab was created but transfer authorization expired')
+        const { tabId } = receipt
+        const tab = this.port.window.getBrowserTabModelSnapshot().states.find(tab => tab.id === tabId)
+        if (!tab || tab.url && tab.url !== 'about:blank') throw Error('The terminal destination changed before attachment')
+        await driver.execute({ type: 'navigate', tabId, url: prepared.transferUrl(tabId) })
+      }
     }
     // A later native activation wins while async creation delivery completes.
     if (active && current() && this.port.window.getBrowserTab(receipt.tabId)?.focused === true) {
@@ -102,5 +109,26 @@ export class WindowGroupCreationService {
       }
     }
     return { ...receipt, groupId: group.id }
+  }
+
+  private promoteInFolder(model: BrowserWindowModel, group: TabGroup): CreationReceipt | undefined {
+    if (!this.port.promoteWarm || group.tabIds.length === 0) return
+    let receipt: CreationReceipt | undefined
+    this.port.promoteWarm((id, metadata) => {
+      // nativeProductGroups supplies members in native strip order.
+      const last = model.ids.indexOf(group.tabIds[group.tabIds.length - 1])
+      if (last < 0) return false
+      const result = this.port.window.applyBrowserTabModelTransaction({ expectedRevision: model.revision, operations: [
+        { type: 'promoteDetachedTab', wcId: id, anchorWcId: model.ids[last], toIndex: last + 1,
+          pinned: false, highlighted: true, destroyOnRollback: false },
+        { type: 'groupTabs', wcIds: [id], groupId: group.nativeGroupId },
+        { type: 'setTabMetadata', wcId: id,
+          metadata: browserShellMetadataWithTabExtras(metadata, browserShellTabExtrasFromMetadata(metadata), false, group.id) },
+        { type: 'activateTab', wcId: id },
+      ] })
+      if (result.success) receipt = { tabId: id, acceptedRevision: result.revision, acceptedLayoutRevision: result.layoutRevision }
+      return result.success
+    })
+    return receipt
   }
 }

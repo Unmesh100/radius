@@ -20,7 +20,7 @@ import {
 import { MAX_CONSOLE_LOG_SNAPSHOTS, EMPTY_ATTACHMENTS } from './constants'
 import { getAutomaticResubmitAction } from './resubmitState'
 import { readResubmitDraft } from './resubmitDraft'
-import { mapExistingAttachments } from './utils'
+import { mapExistingAttachments, plainSentText } from './utils'
 import type {
   AttachedImageLike,
   ExistingAttachmentEntry,
@@ -214,7 +214,7 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
   }, [defaultModel, modelOptionsProp])
 
   const [draftText, setDraftTextState] = React.useState(contentAsHTML ? '' : text)
-  const [draftHTML, setDraftHTMLState] = React.useState<string>(contentAsHTML ? text : text)
+  const [draftHTML, setDraftHTMLState] = React.useState(text)
   const [model, setModelState] = React.useState<string>(resolvedDefaultModel)
   const [provider, setProviderState] = React.useState<string>(resolvedDefaultProvider)
   const [overrideModelOptions, setOverrideModelOptions] = React.useState<
@@ -318,30 +318,31 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
     optimisticResubmitPending,
   ])
 
+  const resetDraft = React.useCallback(() => {
+    const editor = editorRef.current
+    // A plain sent paragraph has no editor until edit starts. Seed both
+    // representations so a deferred HTML sync cannot reset the caret.
+    const plain = editor ? null : plainSentText(text, contentAsHTML)
+    const html = plain !== null && !contentAsHTML ? '<p>' + plain + '</p>' : text
+    setDraftTextState(editor?.getText() ?? plain ?? text)
+    setDraftHTMLState(editor?.getHTML() ?? html)
+    setExistingAttachmentsState(mapExistingAttachments(attachmentList))
+    setRemovedExistingAttachmentIds(new Set())
+  }, [text, contentAsHTML, attachmentList])
+
   // Reset draft state when leaving edit mode
   React.useEffect(() => {
     if (!isEditing && !optimisticResubmitPending) {
-      const editor = editorRef.current
-      if (editor) {
-        setDraftTextState(editor.getText())
-        setDraftHTMLState(editor.getHTML())
-      } else {
-        setDraftTextState(text)
-        setDraftHTMLState(contentAsHTML ? text : text)
-      }
-      setExistingAttachmentsState(mapExistingAttachments(attachmentList))
-      setRemovedExistingAttachmentIds(new Set())
+      resetDraft()
       setProviderState(resolvedDefaultProvider)
       setModelState(resolvedDefaultModel)
     }
   }, [
     isEditing,
     optimisticResubmitPending,
-    text,
-    contentAsHTML,
+    resetDraft,
     resolvedDefaultProvider,
     resolvedDefaultModel,
-    attachmentList,
   ])
 
   // Forward window-level "attach images" events into the host's attachment store
@@ -461,30 +462,6 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
     setDraftHTMLState(editor.getHTML())
   }, [consoleLogs, formatConsoleLogsSnapshot, getInlineSpacer])
 
-  // Sync read-only HTML content into the editor when text/contentAsHTML change
-  React.useEffect(() => {
-    if (!editorRef.current) return
-
-    if (contentAsHTML) {
-      const currentHTML = editorRef.current.getHTML()
-      if (currentHTML !== text) {
-        queueMicrotask(() => {
-          editorRef.current?.commands.setContent(text, { emitUpdate: false })
-        })
-      }
-    }
-  }, [text, contentAsHTML])
-
-  React.useEffect(() => {
-    if (!enableEditing) return
-    if (!editorRef.current) return
-    if (!isEditing) {
-      queueMicrotask(() => {
-        editorRef.current?.commands.setContent(text, { emitUpdate: false })
-      })
-    }
-  }, [isEditing, contentAsHTML, text, enableEditing])
-
   React.useEffect(() => {
     latestEditingKeyRef.current = editingKey
   }, [editingKey])
@@ -592,21 +569,12 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
       }
 
       if (!isEditing) {
-        const editor = editorRef.current
-        if (editor) {
-          setDraftTextState(editor.getText())
-          setDraftHTMLState(editor.getHTML())
-        } else {
-          setDraftTextState(text)
-          setDraftHTMLState(contentAsHTML ? text : text)
-        }
-        setExistingAttachmentsState(mapExistingAttachments(attachmentList))
-        setRemovedExistingAttachmentIds(new Set())
+        resetDraft()
       }
 
       setIsEditing(true)
     },
-    [enableEditing, isEditing, text, attachmentList, contentAsHTML],
+    [enableEditing, isEditing, resetDraft],
   )
 
   const handleRemoveExistingAttachment = React.useCallback((id: string) => {

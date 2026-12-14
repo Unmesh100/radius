@@ -11,8 +11,10 @@ const named = (value: unknown): value is string => typeof value === 'string' && 
 export function nativeProductGroups(model: BrowserWindowModel, options: { rejectMalformedMetadata?: boolean } = {}): TabGroup[] {
   const sectionOrder = new Map<number, number>()
   const members = new Map<number, number[]>()
+  const positions = new Map<number, number>()
   const groupsByTab = new Map(model.states.map(tab => [tab.id, tab.groupId]))
   for (const id of model.ids) {
+    positions.set(id, positions.size)
     const groupId = groupsByTab.get(id)
     if (groupId === undefined) continue
     const ids = members.get(groupId) ?? []
@@ -53,7 +55,7 @@ export function nativeProductGroups(model: BrowserWindowModel, options: { reject
       if (rank) return rank
     } else {
       const position = (group: TabGroup) => group.nativeOrderIndex
-        ?? (group.tabIds.length ? model.ids.indexOf(group.tabIds[0]) : model.ids.length)
+        ?? (group.tabIds.length ? positions.get(group.tabIds[0]) ?? -1 : model.ids.length)
       const boundary = position(left) - position(right)
       if (boundary) return boundary
     }

@@ -222,6 +222,8 @@ export interface BrowserKeybindingsSnapshot {
 }
 
 export interface BrowserShortcutTriggerEvent {
+  /** Receipt for page-key deduplication when main executed the command itself. */
+  handledByMain?: true
   id: BrowserShortcutId
   targetTabId?: number | null
   dispatchedAtEpochMs?: number
@@ -656,8 +658,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     id: 'spaces.previous',
     accelerator: null,
     defaultAccelerators: { darwin: 'Command+Alt+Left' },
-    label: 'Previous Space',
-    description: 'Switch to the previous Space in sidebar order, wrapping at the beginning.',
+    label: 'Previous Pane or Space',
+    description: 'Focus the previous split pane. At the edge, switch to the previous Space in sidebar order, wrapping at the beginning.',
     category: 'profiles',
     target: 'main',
     menu: { menuId: 'window', order: 10 },
@@ -666,8 +668,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     id: 'spaces.next',
     accelerator: null,
     defaultAccelerators: { darwin: 'Command+Alt+Right' },
-    label: 'Next Space',
-    description: 'Switch to the next Space in sidebar order, wrapping at the end.',
+    label: 'Next Pane or Space',
+    description: 'Focus the next split pane. At the edge, switch to the next Space in sidebar order, wrapping at the end.',
     category: 'profiles',
     target: 'main',
     menu: { menuId: 'window', order: 11 },

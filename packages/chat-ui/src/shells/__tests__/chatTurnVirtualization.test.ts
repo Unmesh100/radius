@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX,
+  ChatRowOffsets,
   computeChatVirtualOffsets,
   dropStaleChatVirtualMeasurements,
   estimateChatTurnRenderManifestHeight,
@@ -14,6 +15,30 @@ import {
 } from '../chatTurnVirtualization'
 
 describe('chat turn virtualization', () => {
+  it.each([0, 1, 127, 128, 129, 256, 5_000])('matches a full layout across %i rows after batched resizes', (size) => {
+    const heights = Array.from({ length: size }, (_, i) => i % 71 + 80)
+    const previous = ChatRowOffsets.fromHeights(heights)
+    const original = computeChatVirtualOffsets(heights)
+    const changes = new Map<number, number>()
+    for (const i of [0, 1, 126, 127, 128, 129, 255, 256, size - 1]) {
+      if (i >= 0 && i < size) changes.set(i, i % 2 ? heights[i] - 1 : heights[i] + 400)
+    }
+    const updated = previous.withHeights(changes)
+    for (const [i, height] of changes) heights[i] = height
+    const next = computeChatVirtualOffsets(heights)
+    expect(updated.withHeights(changes)).toBe(updated)
+    expect(original.map((_, i) => previous.at(i))).toEqual(original)
+    expect(next.map((_, i) => updated.at(i))).toEqual(next)
+    expect(heights.map((_, i) => updated.height(i))).toEqual(heights)
+    const top = original[Math.floor(size / 2)]
+    expect(findChatVirtualVisibleRange(updated, top, 600)).toEqual(findChatVirtualVisibleRange(next, top, 600))
+    expect(findChatVirtualPrefetchRange(updated, top, 600, 20, 700))
+      .toEqual(findChatVirtualPrefetchRange(next, top, 600, 20, 700))
+    const rowKeys = heights.map((_, i) => String(i))
+    expect(resolveChatVirtualAnchorScrollTop({ offsets: previous, rowKeys, scrollTop: top }, updated, rowKeys))
+      .toBe(resolveChatVirtualAnchorScrollTop({ offsets: original, rowKeys, scrollTop: top }, next, [...rowKeys]))
+  })
+
   it.each([
     [1, 111],
     [2, 148],

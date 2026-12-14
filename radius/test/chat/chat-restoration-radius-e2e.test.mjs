@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import console from 'node:console'
+import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -132,14 +133,16 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
   }
   let child, host, main, page, log = ''
   const stages = []
+  const restoreMs = {}
+  const tabReturnMs = []
   const settingsStages = []
-  async function wait(check, label) {
+  async function wait(check, label, pollMs = 100) {
     const until = Date.now() + 45_000
     let lastError
     while (Date.now() < until) {
       if (child?.exitCode !== null) throw new Error(`Radius exited before ${label}: ${log.slice(-6000)}`)
       try { const value = await check(); if (value) return value } catch (error) { lastError = error }
-      await delay(100)
+      await delay(pollMs)
     }
     throw new Error(`Timed out: ${label}; ${lastError?.message || ''}; ${log.slice(-3000)}`)
   }
@@ -157,11 +160,12 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     main = await connect(mainTarget.webSocketDebuggerUrl)
     assert.equal(await main.evaluate("process.getBuiltinModule('module').createRequire(process.execPath)('electron').app.isPackaged"), Boolean(packaged))
   }
-  async function verify(label) {
+  async function verify(label, startedAt, previousDocument) {
     page?.close()
     const target = await wait(async () => (await targets()).find(target => target.url.startsWith('radius://chat/') && target.url.includes(chatId)), `${label} chat page`)
     page = await connect(target.webSocketDebuggerUrl)
     const text = await wait(async () => {
+      if (previousDocument && await page.evaluate('performance.timeOrigin') === previousDocument) return false
       const text = await page.evaluate('document.body.innerText')
       return text.includes(firstAnswer) && text.includes(finalAnswer) && followUps.every(value => text.includes(value)) && text
     }, `${label} answers and follow-ups`)
@@ -171,6 +175,8 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     for (const value of [firstAnswer, finalAnswer, ...followUps]) assert.equal(text.split(value).length - 1, 1, `${label}: duplicate ${value}`)
     await wait(() => page.evaluate(`[...document.querySelectorAll('button[aria-label="Select model"]')]
       .some(button => button.getClientRects().length && button.textContent.includes('5.4'))`), `${label} saved model`)
+    // Includes host round trips and polling, ends before typing and capture.
+    restoreMs[label] = Math.round(performance.now() - startedAt)
     const draft = `Restoration input check ${label}`
     await wait(() => page.evaluate(`(() => {
       const editor=[...document.querySelectorAll('[contenteditable="true"]')].find(node=>node.getClientRects().length);
@@ -182,7 +188,7 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     await writeFile(join(dir, `${label}.png`), Buffer.from(screenshot.data, 'base64'))
     await writeFile(join(dir, `${label}.txt`), text)
     stages.push(label)
-    console.log(JSON.stringify({ stage: label, passed: true }))
+    console.log(JSON.stringify({ stage: label, passed: true, restoreMs: restoreMs[label] }))
   }
   async function quit() {
     page?.close(); host?.close()
@@ -226,18 +232,47 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     await verifySettings('first-launch')
     const original = await host.evaluate(`window.browserShell.lookupChatConversation({conversationId:${JSON.stringify(chatId)}})`)
     assert.equal(original.scopeId, 'no-project:default:99')
-    await host.evaluate(`window.__browserShellBenchmark.openTabSet({activeUrl:${JSON.stringify(chatUrl)},forceNewActive:true})`)
-    await verify('cold-open')
+    const coldStart = performance.now()
+    const { activeTabId } = await host.evaluate(`window.__browserShellBenchmark.openTabSet({activeUrl:${JSON.stringify(chatUrl)},forceNewActive:true})`)
+    await verify('cold-open', coldStart)
+    const previousDocument = await page.evaluate('performance.timeOrigin')
+    const reloadStart = performance.now()
     await page.call('Page.reload')
-    await verify('same-url-reload')
+    await verify('same-url-reload', reloadStart, previousDocument)
+
+    // Exercise native tab activation in the built shell. Time the host round
+    // trip and two chat frames, checking the restored DOM on each return.
+    const { backgroundTabIds } = await host.evaluate(
+      'window.__browserShellBenchmark.openTabSet({backgroundUrls:["about:blank"]})',
+    )
+    async function focus(tabId) {
+      assert.ok(Number.isInteger(tabId))
+      await host.evaluate(`window.__browserShellBenchmark.focusTab(${tabId}, {settleMs:0})`)
+      await wait(() => host.evaluate(
+        `window.__browserShellBenchmark.snapshot().some(tab => tab.active && tab.tabId === ${tabId})`,
+      ), 'tab activation', 5)
+    }
+    for (let i = 0; i < 10; i++) {
+      await focus(backgroundTabIds[0])
+      await delay(100)
+      const start = performance.now()
+      await focus(activeTabId)
+      const restored = await page.evaluate(`new Promise(resolve => requestAnimationFrame(() =>
+        requestAnimationFrame(() => resolve(document.body.innerText.includes(${JSON.stringify(finalAnswer)})))))`)
+      assert.equal(restored, true)
+      tabReturnMs.push(Math.round(performance.now() - start))
+    }
+    console.log(JSON.stringify({ tabReturnMs }))
+
     await host.evaluate('window.__browserShellBenchmark.openTabSet({activeUrl:"about:blank"})')
+    const historyStart = performance.now()
     await main.evaluate(`(() => { const {BrowserWindow} = process.getBuiltinModule('module').createRequire(process.execPath)('electron');
       // Not getAllWindows()[0]: that can be the Space presentation host, which loads no renderer.
       const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().endsWith('/out/renderer/index.html'));
       if (!window) throw new Error('No Radius renderer window');
       window.webContents.send('browser-shell:chat-conversation:open-from-history', ${JSON.stringify(original)}); return true;
     })()`)
-    await verify('history-reopen')
+    await verify('history-reopen', historyStart)
     // Simulate a second window writing an older renderer snapshot after this
     // window saved the newer composer selection to SQLite.
     assert.equal(await host.evaluate(`(() => {
@@ -249,11 +284,12 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
       return runtime.model
     })()`), 'codex-bridge/gpt-5.5')
     await quit()
+    const restartStart = performance.now()
     await launch()
-    await verify('process-restart')
+    await verify('process-restart', restartStart)
     await verifySettings('process-restart')
     await quit()
-    await writeFile(join(dir, 'result.json'), JSON.stringify({ passed: true, stages, electron, root, packaged: Boolean(packaged),
+    await writeFile(join(dir, 'result.json'), JSON.stringify({ passed: true, stages, restoreMs, tabReturnMs, electron, root, packaged: Boolean(packaged),
       platform: process.platform, arch: process.arch, node: process.version, originalScope: original.scopeId, composerInput: true,
       settingsStages }, null, 2))
   } catch (error) {

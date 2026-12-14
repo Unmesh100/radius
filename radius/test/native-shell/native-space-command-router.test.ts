@@ -118,3 +118,17 @@ test('footer reorders validate the visible permutation, save once, and report st
   await router.dispatch({ ...intent, commandId: 'retry' })
   assert.equal(results.at(-1)?.status, 'failed'); assert.equal(results.at(-1)?.message, 'disk full')
 })
+
+test('a peek warms its destination once without selecting it', async () => {
+  const { state, intent } = fixture()
+  const warmed: string[] = [], results: NativeBrowserShellCommandResult[] = []
+  const router = new NativeSpaceCommandRouter({ current: () => state,
+    select: async () => assert.fail('A peek changed selection'),
+    warm: async id => { warmed.push(id) }, acknowledge: result => results.push(result) })
+  const peek = { ...intent, action: 'warm-space' as const }
+  await router.dispatch(peek)
+  await router.dispatch(peek)
+  await router.dispatch({ ...peek, spaceId: 'deleted', commandId: 'stale' })
+  assert.deepEqual(warmed, ['work'])
+  assert.deepEqual(results.map(result => result.status), ['accepted', 'rejected'])
+})

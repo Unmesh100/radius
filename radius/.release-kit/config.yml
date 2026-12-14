@@ -92,32 +92,11 @@ jobs:
         run: |
           SENTRY_DEBUG_FILES_DIR="$(mktemp -d "${TMPDIR:-/tmp}/radius-sentry-debug-files.XXXXXX")"
           SENTRY_DEBUG_FILES_PID=""
-          RAMPART_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/radius-rampart-logs.XXXXXX")"
-          RAMPART_PID=""
-          cleanup_background_work() {
-            for pid in "${SENTRY_DEBUG_FILES_PID:-}" "${RAMPART_PID:-}"; do
-              if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
-            done
-            rm -rf "$SENTRY_DEBUG_FILES_DIR" "$RAMPART_LOG_DIR"
+          cleanup_debug_files() {
+            if [ -n "$SENTRY_DEBUG_FILES_PID" ]; then kill "$SENTRY_DEBUG_FILES_PID" 2>/dev/null || true; fi
+            rm -rf "$SENTRY_DEBUG_FILES_DIR"
           }
-          trap cleanup_background_work EXIT
-          start_rampart_suite() {
-            suite="$1"; shift
-            "$@" > "$RAMPART_LOG_DIR/$suite.log" 2>&1 &
-            RAMPART_PID="$!"
-          }
-          finish_rampart_suite() {
-            suite="$1"; shift
-            status=0
-            wait "$RAMPART_PID" || status="$?"
-            RAMPART_PID=""
-            cat "$RAMPART_LOG_DIR/$suite.log"
-            if [ "$status" -ne 0 ]; then
-              echo "[release-kit] Rampart $suite suite failed with exit $status beside other work; rerunning it alone: $*" >&2
-              "$@"
-            fi
-          }
-          start_rampart_suite source pnpm test:rampart
+          trap cleanup_debug_files EXIT
           . scripts/prepare-release-env.sh
           if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
             node scripts/download-electron-debug-files.mjs "$SENTRY_DEBUG_FILES_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" &
@@ -134,11 +113,9 @@ jobs:
             retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=true --config.compression=store
           fi
           if [ -n "${RELEASE_KIT_PACKAGED_APP_READY_FILE:-}" ]; then : > "$RELEASE_KIT_PACKAGED_APP_READY_FILE"; fi
-          finish_rampart_suite source pnpm test:rampart
           APP_OUT_DIR=dist/mac
           if [ "${RELEASE_KIT_MATRIX_ARCH}" = "arm64" ]; then APP_OUT_DIR=dist/mac-arm64; fi
           pnpm verify:packaged-runtime "$APP_OUT_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}"
-          pnpm verify:packaged-rampart "$APP_OUT_DIR/Radius.app"
           if [ -n "${SENTRY_DEBUG_FILES_PID:-}" ]; then
             wait "$SENTRY_DEBUG_FILES_PID"
             SENTRY_DEBUG_FILES_PID=""

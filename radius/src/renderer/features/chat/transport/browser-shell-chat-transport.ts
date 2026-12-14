@@ -1,5 +1,5 @@
 import { startChatSubmissionTrace } from '@renderer/lib/observability/chat-submission-trace'
-import type { ChatAttachment, ChatMessage, ChatRequest, ChatTransport, UIMessageChunk } from '@inspector/contracts'
+import type { ChatMessage, ChatRequest, ChatTransport, UIMessageChunk } from '@inspector/contracts'
 import {
   radiusAgentEventObserverRegistry,
   type CanonicalRadiusAgentEvent,
@@ -8,7 +8,6 @@ import type {
   BrowserShellChatEndPayload,
   BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
-import { chatSteerFileAttachments } from '@shared/chat/steer-attachments'
 
 import { getBrowserShellChatContext } from '../host/browser-shell-chat-context-registry'
 import { browserShellRadiusTurnStore } from '../host/browser-shell-radius-turn-store'
@@ -155,65 +154,6 @@ function summarizeEventBatch(events: CanonicalRadiusAgentEvent[]): Record<string
   }
 }
 
-type RadiusSteerImage = { type: 'image'; data: string; mimeType: string }
-
-type ActiveTurnControl = {
-  turnId: string
-  requestId: string
-  steer: (request: { text: string; message: ChatMessage; images?: RadiusSteerImage[]; attachments?: ChatAttachment[] }) => Promise<void>
-}
-
-const activeTurnControls = new Map<string, ActiveTurnControl>()
-
-function activeTurnControlKey(scopeId: string, sessionId: string): string {
-  return `${scopeId}::${sessionId}`
-}
-
-function imageAttachmentToSteerImage(attachment: ChatAttachment): RadiusSteerImage | null {
-  const dataUrl = attachment.dataUrl
-  if (!dataUrl) return null
-  const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl)
-  if (!match) return null
-  const mimeType = attachment.mimeType || match[1]
-  if (!mimeType.toLowerCase().startsWith('image/') || !match[1].toLowerCase().startsWith('image/')) return null
-  return {
-    type: 'image',
-    mimeType,
-    data: match[2],
-  }
-}
-
-export async function steerActiveBrowserShellChatTurn({
-  scopeId,
-  sessionId,
-  text,
-  message,
-  imageAttachments,
-  attachments,
-  expectedTurnId,
-}: {
-  scopeId: string
-  sessionId: string
-  text: string
-  message: ChatMessage
-  imageAttachments?: ChatAttachment[]
-  attachments?: ChatAttachment[]
-  expectedTurnId?: string
-}): Promise<boolean> {
-  const control = activeTurnControls.get(activeTurnControlKey(scopeId, sessionId))
-  if (!control || (expectedTurnId !== undefined && control.turnId !== expectedTurnId)) return false
-  const images = imageAttachments
-    ?.map(imageAttachmentToSteerImage)
-    .filter((image): image is RadiusSteerImage => Boolean(image))
-  await control.steer({
-    text,
-    message,
-    ...(images?.length ? { images } : {}),
-    ...(attachments?.length ? { attachments: chatSteerFileAttachments({ attachments }) } : {}),
-  })
-  return true
-}
-
 function createAbortError(): Error {
   const error = new Error('Aborted')
   error.name = 'AbortError'
@@ -305,7 +245,6 @@ function withRuntimeRequestFields(
     browserViewContext: request.browserViewContext ?? context.browserViewContext,
     openBrowserTabs: request.openBrowserTabs?.length ? request.openBrowserTabs : context.openBrowserTabs,
     surfaceMode: request.surfaceMode ?? context.surfaceMode,
-    attachedPages: request.attachedPages ?? context.attachedPages,
     agentExecutionMode: context.runtime.agentExecutionMode,
   } as ChatRequest<ChatMessage>
 }
@@ -367,7 +306,6 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
     let processing = Promise.resolve()
     let pendingEvents: CanonicalRadiusAgentEvent[] = []
     let flushScheduled = false
-    const controlKey = activeTurnControlKey(context.identity.scopeId, sessionId)
     let abortListener: (() => void) | undefined
     let turnSubscription: ReturnType<typeof observeBrowserShellChatTurn> | null = null
 
@@ -471,7 +409,6 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
           sessionId,
           turnId,
           events: acceptedEvents,
-          isStreaming: true,
         })
       }
     }
@@ -529,7 +466,6 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
       offEnd = undefined
       turnSubscription?.release()
       turnSubscription = null
-      activeTurnControls.delete(controlKey)
       if (abortListener && options?.signal) {
         options.signal.removeEventListener('abort', abortListener)
         abortListener = undefined
@@ -818,45 +754,16 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
       for (let index = request.messages.length - 1; index >= 0; index -= 1) {
         const message = request.messages[index]
         if (message.role !== 'user' || message.metadata?.delivery === 'steer') continue
-        message.metadata = { ...message.metadata, turnId: activeTurnId, activeTurnIndex: assignedTurnIndex }
+        // The continue handshake can fail before anyone receives the queue.
+        // Publish now when a session owns the request. Standalone consumers
+        // still receive the correction through the ordered stream.
+        if (options?.onTurnAssigned) options.onTurnAssigned(message.id, activeTurnId, assignedTurnIndex)
+        else queue.push({ type: 'update-message', message: {
+          id: message.id, metadata: { ...message.metadata, turnId: activeTurnId, activeTurnIndex: assignedTurnIndex },
+        } })
         break
       }
     }
-    activeTurnControls.set(controlKey, {
-      turnId: activeTurnId,
-      requestId: activeRequestId,
-      steer: async ({ text, message, images, attachments }) => {
-        debugChatSend('chat-transport:steer-request', {
-          requestId: activeRequestId,
-          turnId: activeTurnId,
-          textLength: text.length,
-          imageCount: images?.length ?? 0,
-        })
-        const steerStartedAt = nowMs()
-        const response = await window.browserShell.chatTurnSteer({
-          turnId: activeTurnId,
-          requestId: activeRequestId,
-          message: text,
-          clientMessageId: message.metadata?.clientMessageId,
-          ...(images?.length ? { images } : {}),
-          ...(attachments?.length ? { attachments } : {}),
-        })
-        debugChatSend('chat-transport:steer-response', {
-          requestId: activeRequestId,
-          turnId: activeTurnId,
-          ok: response.ok,
-          error: response.error ?? null,
-          elapsedMs: elapsedSince(steerStartedAt),
-        })
-        if (!response.ok) {
-          throw new Error(response.error ?? 'Failed to steer chat turn')
-        }
-        // Append the steer bubble only after the backend accepted the steer, so
-        // a rejected steer (turn ended; harness refused) leaves no orphan bubble
-        // when the caller re-delivers the message as a queued/next-turn send.
-        queue.push({ type: 'append-message', message })
-      },
-    })
     if (finished || options?.signal?.aborted) {
       cancelTurn()
       throw createAbortError()
@@ -867,7 +774,6 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
       turnId: activeTurnId,
       requestId: activeRequestId,
       activeTurnIndex: assignedTurnIndex,
-      sendStartedAt,
       conversationId: context.identity.conversationId,
       projectPath: context.identity.projectPath ?? context.identity.cwdPath ?? null,
     })

@@ -1,11 +1,6 @@
 import * as React from 'react'
 import { mayHaveUrlScheme } from '../../../../shared/radius-core-surfaces/urls.ts'
 import type { BrowserState, BrowserTab } from './use-contentview-runtime.ts'
-import {
-  EMPTY_TAB_SLOTS,
-  tabSlotsFromTabIds,
-  type TabSlotsState,
-} from '../lib/tab-slots.ts'
 import type {
   TabManager,
   TabManagerSnapshot,
@@ -262,16 +257,4 @@ export function deriveBrowserState(
     title: activeTab?.title || fallback.title,
     tabs,
   }
-}
-
-export function deriveTabSlots(
-  snapshot: TabManagerSnapshot,
-  activeTabId: number | null,
-  previousSlots: TabSlotsState = EMPTY_TAB_SLOTS,
-): TabSlotsState {
-  return tabSlotsFromTabIds(
-    snapshot.tabs.map((tab) => tab.id),
-    activeTabId,
-    previousSlots,
-  )
 }

@@ -18,6 +18,8 @@ class FakeClient extends EventEmitter {
   handlers = new Map<string, (params: unknown, message: CodexJsonRpcMessage) => unknown>()
   turns: Array<{ id: string; status: string; items: unknown[] }> = []
   resumeId = 'child'
+  resumeCwd?: string
+  turnCwd?: string
   owner = true
   receipt = true
   closed = false
@@ -30,11 +32,11 @@ class FakeClient extends EventEmitter {
     if (method === 'thread/read') return { thread: params.threadId === 'parent'
       ? { id: 'parent', turns: [{ id: 'parent-turn', status: 'completed', items: this.owner ? [{ id: 'receipt', type: 'subAgentActivity', kind: 'completed', agentThreadId: 'child' }] : [] }] }
       : { id: 'child', parentThreadId: 'parent', turns: this.turns } } as T
-    if (method === 'thread/resume') return { thread: { id: this.resumeId, parentThreadId: 'parent', turns: this.turns } } as T
+    if (method === 'thread/resume') return { thread: { id: this.resumeId, parentThreadId: 'parent', cwd: this.resumeCwd, turns: this.turns } } as T
     if (method === 'turn/start') {
       this.turns.push({ id: 'followup', status: 'inProgress', items: this.receipt
         ? [{ id: 'user', type: 'userMessage', clientId: params.clientUserMessageId, content: params.input }] : [] })
-      this.emit('notification', { method: 'turn/started', params: { threadId: 'child', turn: { id: 'followup', status: 'inProgress' } } })
+      this.emit('notification', { method: 'turn/started', params: { threadId: 'child', turn: { id: 'followup', status: 'inProgress', cwd: this.turnCwd } } })
       return { turn: { id: 'followup' } } as T
     }
     if (method === 'turn/interrupt') { this.turns.forEach(turn => { turn.status = 'interrupted' }); return {} as T }
@@ -209,5 +211,23 @@ for (const mode of ['approval', 'missing-receipt']) {
     assert.equal(wire.filter(message => message.method === 'turn/start').length, 1)
     assert.equal(wire.some(message => message.method === 'thread/start' || message.method === 'thread/fork'), false)
     if (mode === 'missing-receipt') assert.equal(wire.some(message => message.method === 'turn/interrupt'), true)
+  })
+}
+
+for (const turnOverride of [false, true]) {
+  test(`follow-up file edits use the child's ${turnOverride ? 'turn' : 'resumed thread'} directory`, async t => {
+    const s = setup(t)
+    s.client.resumeCwd = path.join(s.root, 'child-worktree')
+    s.client.turnCwd = turnOverride ? path.join(s.root, 'turn-worktree') : undefined
+    assert.equal((await sendCodexSubagentMessage(request, 'parent', s.store, s.factory, timing)).ok, true)
+    s.client.emit('notification', { method: 'item/completed', params: { threadId: 'child', turnId: 'followup',
+      item: { id: 'edit', type: 'fileChange', status: 'completed', changes: [
+        { path: 'logo.svg', kind: { type: 'add', content: '<svg/>' } },
+      ] },
+    } })
+    s.client.finish()
+    await until(() => s.client.closed)
+    assert.deepEqual(s.store.read('chat', 'child').detail?.runs.at(-1)?.changedFiles?.map(file => file.path),
+      [path.join(s.client.turnCwd ?? s.client.resumeCwd, 'logo.svg')])
   })
 }

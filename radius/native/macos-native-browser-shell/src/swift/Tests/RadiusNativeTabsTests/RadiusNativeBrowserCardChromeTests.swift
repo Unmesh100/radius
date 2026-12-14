@@ -527,7 +527,16 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
     let token = RadiusNativeBrowserCardPresentationGate.Token(shellID: "owned",layoutRevision: 1,nativeLayoutRevision: 2,sequence: 1)
     var gate = RadiusNativeBrowserCardPresentationGate(); gate.prepare(token)
     XCTAssertTrue(gate.acknowledge(token,succeeded: false)); XCTAssertFalse(gate.mayPaint)
+    XCTAssertTrue(gate.pendingRejected)
     XCTAssertFalse(gate.acknowledge(token,succeeded: true)); XCTAssertFalse(gate.mayPaint)
+    let newer = RadiusNativeBrowserCardPresentationGate.Token(shellID: "owned",layoutRevision: 2,nativeLayoutRevision: 3,sequence: 2)
+    gate.prepare(newer)
+    XCTAssertFalse(gate.pendingRejected)
+    XCTAssertFalse(gate.acknowledge(token, succeeded: false))
+    XCTAssertFalse(gate.pendingRejected, "A stale rejection must not cancel a newer handoff")
+    XCTAssertTrue(gate.acknowledge(newer, succeeded: true))
+    XCTAssertFalse(gate.pendingRejected)
+    XCTAssertFalse(gate.acknowledge(token,succeeded: true)); XCTAssertTrue(gate.mayPaint)
     gate.clear(); XCTAssertFalse(gate.acknowledge(token,succeeded: true)); XCTAssertFalse(gate.mayPaint)
   }
 

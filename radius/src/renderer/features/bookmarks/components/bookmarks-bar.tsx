@@ -326,6 +326,7 @@ function BookmarkButton({
           onChange={(event) => onEditValueChange?.(event.target.value)}
           onBlur={onCommitEdit}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
             if (event.key === 'Enter') {
               event.preventDefault()
               onCommitEdit?.()
@@ -416,6 +417,7 @@ function OverflowRenameItem({
         onChange={(event) => onValueChange(event.target.value)}
         onBlur={onCommit}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
           if (event.key === 'Enter') {
             event.preventDefault()
             onCommit()
@@ -518,6 +520,7 @@ export default function BookmarksBar({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       if (event.key === 'Escape') dismissOverflowMenu()
     }
 

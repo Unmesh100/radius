@@ -1,6 +1,23 @@
 import AppKit
 import QuartzCore
 
+extension RadiusNativeGlassEffectView {
+  static func addressBarMaterial() -> RadiusNativeGlassEffectView {
+    let glass = RadiusNativeGlassEffectView(placement: .overlay, cornerRadius: 10)
+    glass.identifier = .init("radius.toolbar.url-glass")
+    glass.autoresizingMask = [.width, .height]
+    glass.effectView.alphaValue = 0.45
+    if let material = glass.effectView as? NSVisualEffectView {
+      material.state = .followsWindowActiveState
+    }
+    return glass
+  }
+
+  func applyAddressBarTheme(_ theme: RadiusNativeURLBarTheme) {
+    appearance = NSAppearance(named: theme.dark || theme.privateBrowsing ? .darkAqua : .aqua)
+  }
+}
+
 /// One persistent URL surface per visible address control. It owns presentation, not browser
 /// state or commands. All supplied coordinates originate in native geometry.
 final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
@@ -20,7 +37,7 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
   var acceptsSpaceInput = true
   private var hintWidth: CGFloat = 0
   private var shortcutsEnabled = false
-  private let glass = RadiusNativeGlassEffectView(placement: .overlay, cornerRadius: 10)
+  private let glass = RadiusNativeGlassEffectView.addressBarMaterial()
   private let popupSeparator = CALayer()
   private var showingActions = false
   private var bookmarkPopoverOpen = false
@@ -29,15 +46,7 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
   override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
-    // A quieter, squarer version of the Settings search field's native glass.
-    // Fade only the material so text, actions, and accessibility fallback stay crisp.
-    glass.identifier = NSUserInterfaceItemIdentifier("radius.toolbar.url-glass")
     glass.frame = bounds
-    glass.autoresizingMask = [.width, .height]
-    glass.effectView.alphaValue = 0.45
-    if let material = glass.effectView as? NSVisualEffectView {
-      material.state = .followsWindowActiveState
-    }
     addSubview(glass)
     layer?.addSublayer(popupSeparator)
     popupSeparator.isHidden = true
@@ -80,7 +89,7 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
     popupSeparator.isHidden = !theme.pagePopup
     popupSeparator.backgroundColor = RadiusNativeTabChromeAppearance.mix(theme.subtleBorder, 0.78,
       .rgb255(154, 167, 187), 0.22).chromeCGColor
-    glass.appearance = NSAppearance(named: theme.dark || theme.privateBrowsing ? .darkAqua : .aqua)
+    glass.applyAddressBarTheme(theme)
     self.shortcutsEnabled = shortcutsEnabled; self.activation = activation; self.actions = actions
     frame = superview?.convert(frameInRoot, from: root) ?? frameInRoot
     if activation.superview !== self { addSubview(activation, positioned: .below, relativeTo: focusHint) }
@@ -101,6 +110,11 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
     setAccessibilityIdentifier("radius.toolbar.url-surface.\(target.identity)")
     isHidden = flags.hidden || flags.editorActive || frameInRoot.isEmpty
     refreshInteraction(animated: false); needsLayout = true
+  }
+
+  var spaceAddressPart: RadiusNativeSpaceAddressPart {
+    let kinds = actions.filter { $0.frameInRoot?.isEmpty == false && !$0.view.isHidden }.map { $0.kind.rawValue }
+    return .init(view: self, controls: ["url-surface"] + kinds, material: glass)
   }
 
   func setSplitMenuOpen(_ open: Bool) {

@@ -63,7 +63,7 @@ function harness() {
     require: (name: string) => { assert(name in dependencies, `Unexpected dependency ${name}`); return dependencies[name] } })
   exports.registerTabSwitcherHandlers()
   const invoke = (channel: string, request: object) => ipc.get(channel)!({ sender: wc }, request)
-  const start = (id = 'session') => invoke(channels.TAB_SWITCHER_START_CHANNEL, { sessionId: id, tabs: [], selectedIndex: 1 })
+  const start = (id = 'session') => invoke(channels.TAB_SWITCHER_START_CHANNEL, { sessionId: id, tabs: [{ tabId: 1 }], selectedIndex: 0 })
   return { app, source, host, unrelated, wc, sent, ended, started, updated, deactivated, start, invoke,
     advance: () => shortcuts.get('Control+Tab')!(),
     poll: () => { for (const fn of [...intervals]) fn() },
@@ -155,4 +155,16 @@ test('renderer end followed by release cannot activate or close a later session'
   h.release(); h.poll(); h.flush()
   assert.deepEqual(h.ended, ['session']); assert.deepEqual(h.sent.map(e => e.kind), ['advance'])
   assert.equal(h.deactivated.size, 0)
+})
+
+test('no eligible previews releases the chord without presenting a native panel', () => {
+  const h = harness()
+  h.advance()
+  assert.equal(h.invoke(channels.TAB_SWITCHER_START_CHANNEL, {
+    sessionId: 'empty', tabs: [], selectedIndex: 0,
+  }), false)
+  assert.deepEqual(h.started, [])
+  assert.equal(h.deactivated.size, 0)
+  h.advance()
+  assert(h.start())
 })

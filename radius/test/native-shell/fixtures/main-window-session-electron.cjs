@@ -106,6 +106,24 @@ app.whenReady().then(async () => {
     await driver.execute({ type: 'select', target: { kind: 'tab', tabId: created.tabId }, expectedRevision: revision, focus: 'preserve' })
     assert.equal(owner.getBrowserTabModelSnapshot().activeTabId, created.tabId)
     assert.equal(owner.webContents.getURL(), '', 'named groups and fenced commands require no host document')
+    const metadata = { radius: { surfaceInstance: 'warm-surface', tabExtras: { profileId: 'creation-profile' } } }
+    const detached = owner.createDetachedBrowserSurface({ url: 'about:blank', partition: 'persist:creation-content', metadata })
+    const folderCreation = new WindowGroupCreationService({ window: owner,
+      policy: { newTabOptions: url => ({ url: url ?? 'radius://newtab' }), confirmBeforeUnload: async () => false },
+      promoteWarm: commit => commit(detached.webContentsHandleId, metadata) ? detached.webContentsHandleId : null,
+      authorize: () => () => true, profileId: () => 'creation-profile', seed: () => null,
+      excludedTabIds: () => new Set(), workspace: () => undefined, focus: async () => {},
+    })
+    const opened = await folderCreation.execute('open', { groupId: named.groupId })
+    assert.equal(opened.tabId, detached.webContentsHandleId)
+    const promoted = owner.getBrowserTabModelSnapshot()
+    assert.equal(promoted.activeTabId, opened.tabId)
+    assert.equal(promoted.ids.indexOf(opened.tabId), promoted.ids.indexOf(created.tabId) + 1)
+    const member = promoted.states.find(tab => tab.id === opened.tabId)
+    assert.equal(member.groupId, named.nativeGroupId)
+    assert.equal(member.metadata.radius.surfaceInstance, 'warm-surface')
+    assert.equal(member.metadata.electronPersistentTab.groupId, named.groupId)
+    folderCreation.dispose()
     groups.dispose()
   }
   restoredCreation.destroy()

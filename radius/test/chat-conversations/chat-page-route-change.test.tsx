@@ -11,19 +11,19 @@ test('route restoration runs once per identity, not per snapshot, attachment ren
   const previous = { window: globalThis.window, document: globalThis.document, act: globals.IS_REACT_ACT_ENVIRONMENT }
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
   const transitions: Array<[string | null, string | null]> = []
-  function Probe({ chatId }: { chatId: string | null }) {
+  function Probe({ chatId, surfaceId }: { chatId: string | null; surfaceId: string | null }) {
     const [restored, setRestored] = useState({ chatId: null as string | null })
     // Like restoreStoredPageState, this callback changes every render and
     // restores array/object state. An unfenced effect loops immediately.
     useChatPageRouteChange(chatId, (previousChatId) => {
       transitions.push([previousChatId, chatId])
       setRestored({ chatId })
-    })
+    }, surfaceId)
     return <span>{restored.chatId ?? 'start'}</span>
   }
   const root = createRoot(dom.window.document.getElementById('root')!)
-  const render = (chatId: string | null) => act(async () => {
-    root.render(<StrictMode><Probe chatId={chatId} /></StrictMode>)
+  const render = (chatId: string | null, surfaceId: string | null = null) => act(async () => {
+    root.render(<StrictMode><Probe chatId={chatId} surfaceId={surfaceId} /></StrictMode>)
   })
   try {
     await render(null)
@@ -36,6 +36,9 @@ test('route restoration runs once per identity, not per snapshot, attachment ren
     await render('first')
     assert.deepEqual(transitions, [[null, 'first'], ['first', 'second'], ['second', null], [null, 'first']])
     assert.equal(dom.window.document.querySelector('span')?.textContent, 'first')
+    await render('first', 'side')
+    await render('first', 'side')
+    assert.deepEqual(transitions.slice(4), [['first', 'first']])
   } finally {
     await act(async () => root.unmount())
     Object.assign(globalThis, { window: previous.window, document: previous.document, IS_REACT_ACT_ENVIRONMENT: previous.act })

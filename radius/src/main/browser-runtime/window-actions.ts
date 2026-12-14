@@ -1,8 +1,10 @@
+import { activeSlotPanes } from '@shared/tabs/adjacent-split-pane'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import { buildActionCatalog } from '@shared/actions/catalog'
 import { TAB_SEARCH_SUBACTION, type ActionsConfiguration } from '@shared/actions/contracts'
 import type { BrowserKeybindingsSnapshot, BrowserShortcutId } from '@shared/shortcuts/contracts'
 import type { BrowserShellProfileRecord } from '@shared/profiles/contracts'
+import type { NativeBrowserShellTab } from '@shared/native-shell/contracts'
 import type { TabSearchRecentlyClosedEntry } from '@shared/tab-search/contracts'
 import type { BrowserShellListWorkspaceFilesRequest, BrowserShellListWorkspaceFilesResponse } from '@shared/files/contracts'
 import { createFilePickerSubactions, filePickerAction, openFilePickerWorkspaces } from '@shared/navigation/omnibox/file-picker'
@@ -11,7 +13,7 @@ import type { OmnibarTabCommands } from '@shared/navigation/omnibox/default-acti
 import type { OmnibarDefaultAction, OmnibarOverlaySuggestion } from '@shared/omnibar-overlay/contracts'
 import { browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
 import { getBrowserTabChromeTitle } from '@shared/tabs/browser-tab-title'
-import { CHROME_BOOKMARKS_URL, CHROME_HISTORY_URL, NEWTAB_URL, isNewtabUrl } from '@shared/internal-pages/urls'
+import { CHROME_BOOKMARKS_URL, CHROME_HISTORY_URL, FOCUSED_NEWTAB_URL, NEWTAB_URL, isNewtabUrl } from '@shared/internal-pages/urls'
 import { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
 import { nativeGroupProject, nativeProductGroups } from './tab-creation-policy'
 import { resolvePinnedTabCloseShortcutTarget } from '@shared/tabs/pinned-tab-close-shortcut'
@@ -21,6 +23,7 @@ export interface WindowActionsEnvironment {
   settings(): { configuration: ActionsConfiguration; bindings: BrowserKeybindingsSnapshot }
   observe(changed: () => void): () => void
   listFiles(request: BrowserShellListWorkspaceFilesRequest): Promise<BrowserShellListWorkspaceFilesResponse>
+  presentedTabs(): ReadonlyArray<Pick<NativeBrowserShellTab, 'tabId' | 'url' | 'favicons'>>
   recentlyClosed(): Promise<TabSearchRecentlyClosedEntry[]>
   /** Only handlers that are actually owned by main in this window. */
   mainCommands: readonly BrowserShortcutId[]
@@ -31,6 +34,7 @@ export interface WindowActionsEnvironment {
 
 export function createWindowActions(promptId: string, environment: WindowActionsEnvironment, port: {
   read(): BrowserWindowModel
+  loadPageFavicon(url: string): Promise<string | null>
   profile(): BrowserShellProfileRecord
   observe(changed: () => void): () => void
   current(): boolean
@@ -76,14 +80,17 @@ export function createWindowActions(promptId: string, environment: WindowActions
     }),
   })
   const tabs = createTabSearchSubactions(promptId, {
-    profileKey, loadRecentlyClosed: loadRecent,
+    profileKey, loadRecentlyClosed: loadRecent, loadPageFavicon: port.loadPageFavicon,
     footerActions: { history: !profile.offTheRecord && profile.allowChromeHistory !== false, bookmarks: profile.allowChromeWebUI !== false },
     readEntries: () => {
       const model = port.read(), byId = new Map(model.states.map(tab => [tab.id, tab]))
+      const presented = new Map(environment.presentedTabs().map(tab => [tab.tabId, tab]))
       return model.ids.flatMap(id => {
         const tab = byId.get(id)
+        const artwork = presented.get(id)
         return tab ? [{ tabId: id, title: getBrowserTabChromeTitle(tab), url: tab.url ?? '', active: id === model.activeTabId,
-          faviconDataUri: tab.favicons?.find(value => value.startsWith('data:image/')) }] : []
+          faviconDataUri: (artwork && artwork.url === tab.url ? artwork.favicons[0] : undefined)
+            ?? tab.favicons?.find(value => value.startsWith('data:image/')) }] : []
       })
     },
     perform: async response => {
@@ -111,6 +118,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
         hasTab: Boolean(tab), hasGroup: Boolean(group), hasProject: group?.kind === 'project-chat' && Boolean(group.projectId),
         isChat: isChatComposerSurfaceUrl(tab?.url ?? ''), isNewChat: isNewtabUrl(tab?.url ?? ''),
         profileCount: environment.profileCount(), spaceCount: environment.spaceCount(),
+        splitNavigation: { panes: activeSlotPanes(model.layout), activeTabId: model.activeTabId },
         tabCount: model.ids.length, tabSlotCount: model.layout.slots.length, activeTabIndex: model.ids.indexOf(tabId ?? -1),
         canGoBack: tab?.canGoBack === true, canGoForward: tab?.canGoForward === true, isLoading: tab?.loading === true,
         canBookmark: false, canOpenHistory: !profile.offTheRecord && profile.allowChromeHistory !== false,
@@ -145,7 +153,8 @@ export function createWindowActions(promptId: string, environment: WindowActions
         await port.performDefault(id === 'chat.new' ? 'new-chat' : id === 'terminal.new' ? 'new-terminal'
           : id === 'tabs.new-in-active-group' ? 'new-chat-in-group' : 'contact-team')
       } else if (id === 'tabs.split-left' || id === 'tabs.split-right') {
-        await port.tabs().splitTabWithUrl(NEWTAB_URL, id === 'tabs.split-left' ? 'left' : 'right', { anchorTabId: requireTab() })
+        const right = id === 'tabs.split-right'
+        await port.tabs().splitTabWithUrl(right ? FOCUSED_NEWTAB_URL : NEWTAB_URL, right ? 'right' : 'left', { anchorTabId: requireTab() })
       } else if (id === 'tabs.new' || id === 'address-bar.focus') {
         await port.execute({ type: 'capability', capability: 'omnibox', command: id === 'tabs.new' ? 'new-tab' : 'focus-address' })
       } else if (id === 'tabs.reopen-closed') {

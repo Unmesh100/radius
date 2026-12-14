@@ -266,17 +266,6 @@ export function claudeCodeCredentialSourceFromRuntimeModel(
   return parseClaudeCodeRuntimeModel(model, credentialSource).credentialSource
 }
 
-/**
- * The short model id (`opus-5`) for the given runtime model, or undefined for
- * the default. Kept for parity with the codex helper naming.
- */
-export function claudeCodeModelFromRuntimeModel(
-  model?: string | null,
-  credentialSource?: string | null,
-): string | undefined {
-  return parseClaudeCodeRuntimeModel(model, credentialSource).modelId
-}
-
 /** The native Claude Agent SDK model id for `Options.model`. */
 export function claudeCodeSdkModelFromRuntimeModel(
   model?: string | null,
@@ -320,16 +309,6 @@ export function supportedIntelligenceLevelsForClaudeCodeRuntimeModel(
   return definition?.supportsThinkingOff === false
     ? levels.filter((level) => level !== 'off')
     : levels
-}
-
-export function intelligenceOptionsForClaudeCodeRuntimeModel(runtimeModelId?: string | null) {
-  return supportedIntelligenceLevelsForClaudeCodeRuntimeModel(runtimeModelId)
-    .map((level) => ({
-      id: level,
-      label: level === 'xhigh'
-        ? 'Extra High'
-        : level.slice(0, 1).toUpperCase() + level.slice(1),
-    }))
 }
 
 export function clampClaudeCodeIntelligenceLevelForRuntimeModel(

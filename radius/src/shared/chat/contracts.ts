@@ -30,6 +30,7 @@ export const CHAT_SET_PERMISSION_MODE_CHANNEL = 'browser-shell:agent-chat:set-pe
 export const CHAT_QUESTION_RESOLVE_CHANNEL = 'browser-shell:agent-chat:question-resolve'
 export const CHAT_PLAN_REPLY_CHANNEL = 'browser-shell:agent-chat:plan-reply'
 export const CHAT_AUTH_FALLBACK_EVENT = 'browser-shell:agent-chat:auth-fallback'
+export const BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL = 'browser-shell:clipboard:read-text'
 export const BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL = 'browser-shell:clipboard:write-text'
 export const BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL = 'browser-shell:file:save-text'
 

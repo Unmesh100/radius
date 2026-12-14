@@ -46,17 +46,53 @@ export interface InspectorWorkspace {
   headSha: string | null
   repository: string | null
   isWorktree: boolean
-  changedFiles: number
-  additions: number
-  deletions: number
+  changedFiles?: number
+  additions?: number
+  deletions?: number
 }
 export type InspectorReviewSelection =
   | { mode: ProjectGitDiffMode; baseBranch?: string | null }
   | { mode: 'last-turn'; turnId: string | null }
 
-export type InspectorDiffStats = Pick<InspectorWorkspace, 'changedFiles' | 'additions' | 'deletions'>
+export type InspectorDiffStats = Required<Pick<InspectorWorkspace, 'changedFiles' | 'additions' | 'deletions'>>
 
-export interface ChatInspectorSnapshot {
+export interface InspectorFileReview {
+  projectPath: string
+  path: string
+  turnId: string
+  label: string
+  additions: number
+  deletions: number
+}
+export interface InspectorChangeSelection {
+  folders: string[]
+  files: string[]
+  reviewPath?: string
+  knownRevision?: string
+}
+export interface InspectorChangesPage {
+  changedFolders?: InspectorChangedFolder[]
+  fileReviews?: InspectorFileReview[]
+  changesRevision?: string
+}
+export interface InspectorChangedFile {
+  reviewCount: number
+  outputOnly?: boolean
+  path: string
+  additions: number
+  deletions: number
+  reviews: InspectorFileReview[]
+}
+export interface InspectorChangedFolder {
+  additions: number
+  deletions: number
+  outputOnly: boolean
+  path: string
+  isGit: boolean
+  files: InspectorChangedFile[]
+}
+
+export interface ChatInspectorSnapshot extends InspectorChangesPage {
   conversationId: string
   workspace: InspectorWorkspace | null
   attachments: InspectorAttachment[]
@@ -70,8 +106,10 @@ export interface ChatInspectorSnapshot {
 export type ChatInspectorRequest = {
   conversationId: string
   workspacePath?: string | null
+  identityOnly?: boolean
   review?: InspectorReviewSelection
 } & (
+  | { action: 'changes'; selection: InspectorChangeSelection }
   | { action: 'get'; refresh?: boolean }
   | { action: 'attach'; kind: InspectorAttachmentKind; target: string; label?: string }
   | { action: 'detach'; kind: InspectorAttachmentKind; key: string }

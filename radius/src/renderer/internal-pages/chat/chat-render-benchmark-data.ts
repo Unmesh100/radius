@@ -21,10 +21,6 @@ export interface ChatRenderBenchmarkConfig {
   renderHiddenPages: boolean
   hiddenTailTurnCount: number
   suspendHiddenAgentContent: boolean
-  deferHistoricalAgentContent: boolean
-  deferredAgentTailTurnCount: number
-  deferredAgentBatchSize: number
-  deferredAgentBatchDelayMs: number
   includeToolWork: boolean
   includeErrors: boolean
   loopStream: boolean
@@ -51,10 +47,6 @@ export const CHAT_RENDER_BENCHMARK_PRESETS = {
     renderHiddenPages: true,
     hiddenTailTurnCount: 8,
     suspendHiddenAgentContent: true,
-    deferHistoricalAgentContent: true,
-    deferredAgentTailTurnCount: 12,
-    deferredAgentBatchSize: 4,
-    deferredAgentBatchDelayMs: 80,
     includeToolWork: true,
     includeErrors: true,
     loopStream: true,
@@ -73,10 +65,6 @@ export const CHAT_RENDER_BENCHMARK_PRESETS = {
     renderHiddenPages: true,
     hiddenTailTurnCount: 8,
     suspendHiddenAgentContent: true,
-    deferHistoricalAgentContent: true,
-    deferredAgentTailTurnCount: 12,
-    deferredAgentBatchSize: 4,
-    deferredAgentBatchDelayMs: 80,
     includeToolWork: true,
     includeErrors: false,
     loopStream: true,
@@ -95,10 +83,6 @@ export const CHAT_RENDER_BENCHMARK_PRESETS = {
     renderHiddenPages: true,
     hiddenTailTurnCount: 8,
     suspendHiddenAgentContent: true,
-    deferHistoricalAgentContent: true,
-    deferredAgentTailTurnCount: 12,
-    deferredAgentBatchSize: 4,
-    deferredAgentBatchDelayMs: 80,
     includeToolWork: true,
     includeErrors: true,
     loopStream: true,
@@ -117,10 +101,6 @@ export const CHAT_RENDER_BENCHMARK_PRESETS = {
     renderHiddenPages: true,
     hiddenTailTurnCount: 8,
     suspendHiddenAgentContent: true,
-    deferHistoricalAgentContent: true,
-    deferredAgentTailTurnCount: 12,
-    deferredAgentBatchSize: 4,
-    deferredAgentBatchDelayMs: 80,
     includeToolWork: true,
     includeErrors: false,
     loopStream: true,

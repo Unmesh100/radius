@@ -10,11 +10,11 @@ import { isWorktreeWorkspace } from '@renderer/features/workspaces/lib/workspace
  *
  *   - `ChatPageShell` canvas + glow blobs   (packages/chat-ui/src/shells/ChatPageShell.tsx)
  *   - `ChatSurfaceLayout` fullscreen frame  (features/chat/components/chat-surface-layout.tsx)
- *   - the start-screen greeting              (main.tsx `startScreenContent`)
+ *   - the start-screen greeting              (use-chat-transcript.tsx `startScreenContent`)
  *   - the composer card + toolbar replicas  (packages/chat-ui/src/composer/ChatInput.tsx:
  *     plus button, model pill, speed toggle, effort indicator, ⌘E focus hint,
  *     send button)
- *   - the "Work in a project" control row   (main.tsx `startComposerProjectControls`)
+ *   - the "Work in a project" control row   (use-chat-project.tsx `startComposerProjectControls`)
  *
  * Destination-specific branch and default-browser presentation come from the
  * same birth seed as React; later host snapshots only refresh that state.
@@ -37,10 +37,7 @@ import {
   registerPrelaunchComposerTextarea,
   setPrelaunchComposerComposing,
 } from './prelaunch-composer'
-import {
-  measureChatInputBackingBottomExtensionPx,
-  measureStartGreetingBottomInsetPx,
-} from '@renderer/features/chat/components/chat-input-backing-geometry'
+import { syncChatInputFrameGeometry } from '@renderer/features/chat/components/chat-input-backing-geometry'
 import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
 import type { ChatPageContextSeed } from '@shared/chat/chat-page-context'
 import type { NewtabTabSnapshot } from '@shared/internal-pages/contracts/chat'
@@ -51,7 +48,7 @@ import { brandIconMarkup, type BrandIconName } from '@inspector/brand-icons/glyp
 
 const BOOT_SHELL_ELEMENT_ID = 'radius-chat-boot-shell'
 
-// Mirrors DEFAULT_INTERNAL_CHAT_ACCENT in main.tsx: the app's first frame
+// Mirrors DEFAULT_INTERNAL_CHAT_ACCENT in use-chat-page-bridge.ts: the app's first frame
 // always uses this accent (profiles:updated retints it later), so the boot
 // shell must too for a seamless swap.
 const DEFAULT_INTERNAL_CHAT_ACCENT = '#8ddfba'
@@ -59,7 +56,7 @@ const DEFAULT_INTERNAL_CHAT_ACCENT = '#8ddfba'
 // Mirrors the ChatInput default placeholder (packages/chat-ui/src/composer/ChatInput.tsx).
 const COMPOSER_PLACEHOLDER = 'Plan, @ for context, / for skills, ...'
 
-// Mirrors `focusHint` in main.tsx (composerController.focusHint). Shown while
+// Mirrors `focusHint` in use-chat-composer.tsx (composerController.focusHint). Shown while
 // the composer is empty and the guest document does not own keyboard focus —
 // the same condition ChatInput uses (its editor-focus event only fires once
 // the document has focus, and Cmd+T focuses the address bar in the chrome).
@@ -426,64 +423,12 @@ function wireComposerTextarea(container: HTMLElement, initialComposerFocus: bool
   syncFocusHint()
 }
 
-// Mirrors useInputFrameHeightVar (features/chat/host/hooks): publish the
-// measured input-frame geometry as the same CSS variables the app computes,
-// so the boot shell's logo/composer land on exactly the settled positions
-// (the CSS fallbacks in browser-shell.css use a fixed 58px half-height that
-// drifts from the measured frame).
-const START_LOGO_GAP_PX = 32
-const START_LOGO_MIN_WIDTH_PX = 56
-const START_LOGO_MAX_WIDTH_PX = 78
-const START_LOGO_WIDTH_VIEWPORT_RATIO = 0.07
-const START_LOGO_HEIGHT_RATIO = 405 / 450
-const START_GROUP_VERTICAL_OFFSET_PX = -8
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max)
-}
-
 function syncBootShellInputFrameGeometry(container: HTMLElement): void {
   const surface = container.querySelector<HTMLElement>('[data-radius-boot-surface]')
   const inputFrame = container.querySelector<HTMLElement>('[data-chat-input-frame]')
   if (!surface || !inputFrame) return
 
-  const inputFrameHeight = inputFrame.getBoundingClientRect().height
-  if (!(inputFrameHeight > 0)) return
-  const nextHeight = Math.ceil(inputFrameHeight)
-  const inputBackingBottomExtension = measureChatInputBackingBottomExtensionPx(inputFrame)
-  const surfaceRect = surface.getBoundingClientRect()
-  const surfaceHeight = surfaceRect.height || window.innerHeight
-  const surfaceWidth = surfaceRect.width || window.innerWidth
-  const logoWidth = clamp(
-    surfaceWidth * START_LOGO_WIDTH_VIEWPORT_RATIO,
-    START_LOGO_MIN_WIDTH_PX,
-    START_LOGO_MAX_WIDTH_PX,
-  )
-  const logoHeight = logoWidth * START_LOGO_HEIGHT_RATIO
-  const bottomOffset = Number.parseFloat(window.getComputedStyle(inputFrame).bottom)
-  const safeBottomOffset = Number.isFinite(bottomOffset) ? bottomOffset : 0
-
-  const groupHeight = logoHeight + START_LOGO_GAP_PX + inputFrameHeight
-  const groupTop = (surfaceHeight - groupHeight) / 2 + START_GROUP_VERTICAL_OFFSET_PX
-  const inputTop = groupTop + logoHeight + START_LOGO_GAP_PX
-  const startBottom = inputTop + inputFrameHeight
-  const restingInputBottom = surfaceHeight - safeBottomOffset
-  const startTranslateY = startBottom - restingInputBottom
-
-  surface.style.setProperty('--chat-input-frame-height', `${nextHeight}px`)
-  surface.style.setProperty('--chat-input-frame-half-height', `${nextHeight / 2}px`)
-  surface.style.setProperty(
-    '--chat-start-greeting-bottom-inset',
-    `${measureStartGreetingBottomInsetPx(inputFrame, inputFrameHeight)}px`,
-  )
-  surface.style.setProperty(
-    '--chat-input-backing-bottom-extension',
-    `${inputBackingBottomExtension}px`,
-  )
-  surface.style.setProperty('--internal-chat-start-logo-height', `${logoHeight}px`)
-  surface.style.setProperty('--internal-chat-start-input-top', `${inputTop + inputFrameHeight / 2}px`)
-  surface.style.setProperty('--internal-chat-start-input-translate-y', `${startTranslateY}px`)
-  surface.style.setProperty('--chat-transcript-bottom-inset', `${Math.max(nextHeight + 16, 96)}px`)
+  syncChatInputFrameGeometry(surface, inputFrame)
 }
 
 /**

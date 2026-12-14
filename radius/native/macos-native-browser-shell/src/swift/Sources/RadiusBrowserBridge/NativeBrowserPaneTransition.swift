@@ -77,6 +77,9 @@ public struct NativeBrowserPaneTransitionFrame: Sendable {
   }
   public func update(_ frames: [NativeBrowserPaneTransitionFrame]) throws { _ = try present(frames, phase: 1) }
   public func isReady(_ frames: [NativeBrowserPaneTransitionFrame]) throws -> Bool { try present(frames, phase: 4) }
+  /// Prepare the destination's child + parent frames while retaining the old
+  /// pose. Native chrome must be committed only after this returns true.
+  public func prepareFinish(_ frames: [NativeBrowserPaneTransitionFrame]) throws -> Bool { try present(frames, phase: 5) }
   public func finish(_ frames: [NativeBrowserPaneTransitionFrame]) throws -> Bool {
     if try present(frames, phase: 3) { active = false; lifetime.active = false; return true }
     return false
@@ -102,12 +105,15 @@ public struct NativeBrowserPaneTransitionFrame: Sendable {
         trailing_actions_width: value.trailingActionsWidth))
     }
     return try client.withPaneTransitionAPI { api, host in
-      try values.withUnsafeBufferPointer { buffer in
+      if phase == 5 && api.capabilities & UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_RESIZE_HANDOFF) == 0 {
+        throw NativeBrowserClientError.missingCapability
+      }
+      return try values.withUnsafeBufferPointer { buffer in
         var command = ElectronNativeBrowserPaneTransitionV1(session_id: id,
           expected_model_revision: snapshot.modelRevision, expected_layout_revision: snapshot.layoutRevision,
           phase: phase, count: UInt32(buffer.count), frames: buffer.baseAddress)
         let status = api.present_pane_transition!(host, &command)
-        if (phase == 3 || phase == 4) && status == UInt32(ELECTRON_NATIVE_BROWSER_BUSY) { return false }
+        if (phase == 3 || phase == 4 || phase == 5) && status == UInt32(ELECTRON_NATIVE_BROWSER_BUSY) { return false }
         guard status == UInt32(ELECTRON_NATIVE_BROWSER_OK) else { throw NativeBrowserFailure(status) }
         return true
       }

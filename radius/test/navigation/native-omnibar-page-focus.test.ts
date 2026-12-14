@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -42,7 +43,7 @@ test('window services publish the focus lease and both chat surfaces honor it', 
   )
   const frameContext = source('src/renderer/features/shell/contexts/browser-shell-frame-context.tsx')
   const newtab = source('src/renderer/internal-pages/newtab/NewTab.tsx')
-  const chat = source('src/renderer/internal-pages/chat/main.tsx')
+  const chat = readChatPageSource('use-chat-page-bridge.ts', 'use-chat-composer.tsx', 'use-chat-focus.ts')
   const contract = source('src/shared/internal-pages/contracts/chat.ts')
   const nativeOverlay = source('native/macos-omnibar-overlay/src/omnibar_overlay_bridge.mm')
 

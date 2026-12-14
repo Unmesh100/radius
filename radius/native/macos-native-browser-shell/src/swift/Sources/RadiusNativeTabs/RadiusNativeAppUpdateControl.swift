@@ -20,6 +20,12 @@ final class RadiusNativeAppUpdateControl: NSView {
   private let control = RadiusNativeUpdateControlView(frame: .zero)
   var button: RadiusNativeSidebarActionButton { control.button }
   private var presentation = RadiusNativeAppUpdatePresentation()
+  private struct Paint: Equatable {
+    let presentation: RadiusNativeAppUpdatePresentation
+    let dark: Bool
+    let pending: Bool
+  }
+  private var lastPaint: Paint?
 
   override var isFlipped: Bool { true }
 
@@ -34,6 +40,9 @@ final class RadiusNativeAppUpdateControl: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func update(_ presentation: RadiusNativeAppUpdatePresentation, dark: Bool, pending: Bool = false) {
+    let paint = Paint(presentation: presentation, dark: dark, pending: pending)
+    guard paint != lastPaint else { return }
+    lastPaint = paint
     self.presentation = presentation
     isHidden = !presentation.visible
     control.update(presentation: .init(visible: presentation.visible,
@@ -55,6 +64,9 @@ final class RadiusNativeAppUpdateControl: NSView {
   private func performUpdate() {
     guard presentation.visible, presentation.enabled, button.isEnabled else { return }
     button.isEnabled = false
+    // A rejected/finished request may republish identical data. Let that
+    // authoritative update restore availability after our local click guard.
+    lastPaint = nil
     onUpdate?(presentation.action)
   }
 }

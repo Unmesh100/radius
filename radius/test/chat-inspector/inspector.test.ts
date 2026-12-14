@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -203,6 +203,38 @@ test('real Git distinguishes a linked worktree and reports local file changes', 
     await writeFile(path.join(worktree, 'new.txt'), 'content')
     const result = await readInspectorWorkspace(worktree)
     assert.equal(result?.isWorktree, true); assert.equal(result?.branch, 'feature'); assert.equal(result?.changedFiles, 1)
+    const identity = await readInspectorWorkspace(worktree, true)
+    assert.equal(identity?.branch, 'feature')
+    assert.equal(identity?.changedFiles, undefined)
+    const baseline = path.join(root, 'baseline')
+    git(['worktree', 'add', '--detach', baseline])
+    const featureSubdir = path.join(worktree, 'src')
+    await mkdir(featureSubdir)
+    const review = await readInspectorWorkspace(root, true, async () => [root, baseline, featureSubdir])
+    assert.equal(review?.path, await realpath(worktree))
+    assert.equal(review?.branch, 'feature')
+    assert.equal((await readInspectorWorkspace(root, true, async () => [baseline, root]))?.branch, 'main')
     assert.equal((await readInspectorWorkspace(root))?.isWorktree, false)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('opening the local change list completes during an outstanding GitHub request', async () => {
+  const started = Promise.withResolvers<void>()
+  const github = Promise.withResolvers<InspectorPullRequest>()
+  const service = new ChatInspectorService({
+    store: new InspectorAttachmentStore(openAgentChatDatabase({ dbPath: ':memory:' })),
+    threadId: () => null, projectPath: () => '/workspace', readWorkspace: async () => workspace,
+    discover: async () => [identity], readPullRequest: () => { started.resolve(); return github.promise },
+    readChanges: async () => ({ changedFolders: [] }),
+  })
+  const status = service.request({ action: 'get', conversationId: 'chat', identityOnly: true })
+  await started.promise
+  try {
+    const local = await service.request({ action: 'changes', conversationId: 'chat', selection: { folders: [], files: [] } })
+    assert.deepEqual(local.changedFolders, [])
+  } finally {
+    github.resolve(pr())
+    await status
+    service.close()
+  }
 })

@@ -7,8 +7,8 @@ const require = createRequire(import.meta.url)
 const { transformSync } = createRequire(require.resolve('tsx/package.json'))('esbuild')
 function evaluate(path: string, dependencies: Record<string, unknown>, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
-  const { code } = transformSync(source, { loader: 'ts', format: 'cjs', define: { 'import.meta.env.DEV': 'false' } })
-  const module = { exports: {} as Record<string, (...args: any[]) => any> }
+  const { code } = transformSync(source, { loader: 'ts', format: 'cjs', supported: { 'dynamic-import': false }, define: { 'import.meta.env.DEV': 'false' } })
+  const module = { exports: {} as Record<string, (...args: unknown[]) => unknown> }
   vm.runInNewContext(code, { module, exports: module.exports, ...globals, require(name: string) {
     assert(name in dependencies, 'Unexpected dependency: ' + name)
     return dependencies[name]
@@ -16,20 +16,26 @@ function evaluate(path: string, dependencies: Record<string, unknown>, globals =
   return module.exports
 }
 
-function fixture(enabled = true, failReplay = false) {
+function fixture(enabled = true, failReplay = false, splitReplay = false) {
   const calls: string[] = []
-  let options: Record<string, any> = {}, replayOptions: unknown
+  let options: Record<string, unknown> = {}, replayOptions: unknown
   const sdk = {
     addBreadcrumb() {}, captureEvent() {}, captureException() {}, captureMessage() {},
     logger: { info() {}, warn() {}, error() {} }, metrics: { count() {}, distribution() {} },
     spanToBaggageHeader() {}, spanToTraceHeader() {}, startInactiveSpan() {}, withActiveSpan() {},
-    init(value: Record<string, any>) { options = value; calls.push('errors'); value.integrations([]) },
+    init(value: { integrations: (defaults: unknown[]) => unknown[] }) { options = value; calls.push('errors'); value.integrations([]) },
     browserTracingIntegration: () => ({}), feedbackIntegration: () => ({}),
     replayIntegration(value: unknown) { calls.push('replay'); replayOptions = value; if (failReplay) throw Error('Replay failed'); return {} },
     addIntegration: () => calls.push('install'), getClient: () => ({ on() {} }), setTag() {},
   }
   const privacy = { maskAllText: true, maskAllInputs: true, blockAllMedia: true }
   const runtime = evaluate('../../src/renderer/lib/observability/sentry-runtime.ts', {
+    get './deferred-replay'() {
+      calls.push('load')
+      return evaluate('../../src/renderer/lib/observability/deferred-replay.ts', {
+        '@sentry/electron/renderer': sdk, './replay-policy': { privateReplayOptions: privacy },
+      })
+    },
     './feedback-correlation': { createFeedbackCorrelation: () => ({ remember() {}, attach() {} }) },
     './replay-policy': { privateReplayOptions: privacy }, '@inspector/logger': { setDiagnosticReporter() {} },
     '@inspector/observability': {}, '@sentry/electron/renderer': sdk, '@sentry/react': { init() {} },
@@ -40,7 +46,7 @@ function fixture(enabled = true, failReplay = false) {
     '@shared/observability/sentry-config': { readRadiusBrowserSentryDsn: () => 'https://public@sentry.invalid/1',
       shouldEnableRadiusBrowserSentry: () => enabled, getRadiusBrowserSentryEnvironment() {}, buildRadiusBrowserSentryRelease() {},
       buildRadiusBrowserSentryTags() {}, RADIUS_BROWSER_SENTRY_IGNORE_ERRORS_RENDERER: [] },
-  }, { window: {}, console: { warn: () => calls.push('warning') },
+  }, { __RADIUS_SPLIT_REPLAY__: splitReplay, window: {}, console: { warn: () => calls.push('warning') },
     __RADIUS_BROWSER_RELEASE_LANE__: 'test', __RADIUS_BROWSER_RELEASE_CHANNEL__: 'test',
     __RADIUS_BROWSER_UPDATE_CHECKS_ENABLED__: false, __RADIUS_BROWSER_SENTRY_DSN__: '',
     __RADIUS_BROWSER_SENTRY_ENABLE_DEV__: false, __RADIUS_BROWSER_VERSION__: '1' })
@@ -53,7 +59,7 @@ test('renderer adapter exposes original telemetry operations without leaking the
   assert.equal(f.runtime.withSentryRenderer(() => { invoked = true }), undefined)
   assert.equal(invoked, false)
   f.runtime.initSentryRenderer({ deferReplay: true })
-  const adapter = f.runtime.withSentryRenderer((sdk: Record<string, unknown>) => sdk)
+  const adapter = f.runtime.withSentryRenderer((sdk: Record<string, unknown>) => sdk) as Record<string, unknown>
   assert.deepEqual(Object.keys(adapter).sort(), [
     'addBreadcrumb', 'captureEvent', 'captureException', 'captureMessage', 'logger', 'metrics',
     'spanToBaggageHeader', 'spanToTraceHeader', 'startInactiveSpan', 'withActiveSpan',
@@ -79,6 +85,20 @@ test('deferred replay keeps early errors and sampling/privacy policy, installs o
   f.runtime.startSentryReplay(); f.runtime.startSentryReplay(); f.runtime.initSentryRenderer()
   assert.deepEqual(f.calls, ['errors', 'replay', 'install'])
   assert.equal(f.replayOptions(), f.privacy)
+})
+
+test('chat loads the optional recorder only once, after handoff, with the same privacy policy', async () => {
+  for (const fail of [false, true]) {
+    const f = fixture(true, fail, true)
+    f.runtime.initSentryRenderer({ deferReplay: true })
+    assert.deepEqual(f.calls, ['errors'])
+    f.runtime.startSentryReplay()
+    f.runtime.startSentryReplay()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    assert.deepEqual(f.calls, ['errors', 'load', 'replay', fail ? 'warning' : 'install'])
+    assert.equal(f.replayOptions(), f.privacy)
+    assert.equal(f.runtime.isSentryRendererEnabled(), true)
+  }
 })
 
 test('ordinary entrypoints retain immediate replay, disabled telemetry installs nothing', () => {

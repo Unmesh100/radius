@@ -23,6 +23,54 @@ function splitLayout(sizes = [1, 1]): TabSlotsState {
   }
 }
 
+test('coalesced complete snapshots recover gaps without another synchronous native read', () => {
+  type Snapshot = BrowserShellElectronWebContentsCurrentWindowSnapshot
+  const listeners: Array<(layout: unknown, revision?: number, snapshot?: Snapshot) => void> = []
+  const service = new RendererNativeTabLayoutReconciliationService({ subscribe: listener => {
+    listeners.push(listener)
+    return () => {}
+  } })
+  let workspaceRevision = 5
+  const recovered: Array<Snapshot | undefined> = []
+  const binding = {
+    enabled: true, getCurrentLayout: () => splitLayout(),
+    getWorkspaceLayoutRevision: () => workspaceRevision,
+    applyLayout: () => assert.fail('Gap recovery must fold the whole tuple'),
+    reconcileWindow: (snapshot?: Snapshot) => {
+      recovered.push(snapshot)
+      workspaceRevision = snapshot?.layoutRevision ?? workspaceRevision
+    },
+  }
+  const next = splitLayout([3, 1])
+  const snapshot = {
+    revision: 10, layoutRevision: 9, ids: [1, 2], activeTabId: 1,
+    membershipComplete: true, handles: [], groups: [], states: [],
+    layout: next, validation: { valid: true, issues: [] },
+  } satisfies Snapshot
+  service.bind({}, binding)
+  listeners[0](next, 9, snapshot)
+  assert.equal(recovered[0], snapshot, 'Pass the exact authoritative delivered tuple')
+  assert.equal(service.getAcceptedRevision(), 9)
+  listeners[0](next, 7, { ...snapshot, layoutRevision: 7 })
+  assert.equal(recovered.length, 1, 'Stale deliveries must not reconcile')
+
+  service.bind({}, binding)
+  listeners[0](next, 15, { ...snapshot, layoutRevision: 15 })
+  assert.equal(recovered.length, 1, 'Old subscription cannot recover the new owner')
+  const gapSnapshot = { ...snapshot, layoutRevision: 13 }
+  for (const invalid of [
+    undefined,
+    { ...gapSnapshot, membershipComplete: false },
+    { ...gapSnapshot, validation: { valid: false, issues: [] } },
+    { ...gapSnapshot, layoutRevision: 14 },
+    { ...gapSnapshot, layout: splitLayout([4, 1]) },
+  ]) {
+    listeners[1](next, 13, invalid)
+    assert.equal(recovered.at(-1), undefined, 'Legacy/incomplete/mismatched hints use native recovery')
+  }
+  assert.equal(recovered.length, 6)
+})
+
 test('focus events wait for the complete native snapshot without advancing its fence', () => {
   let listener: ((layout: unknown, revision?: number) => void) | undefined
   let current = layout([1, 2], 1)

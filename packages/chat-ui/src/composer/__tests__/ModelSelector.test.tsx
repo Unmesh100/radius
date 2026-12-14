@@ -405,4 +405,117 @@ describe('ModelSelector', () => {
     expect(Number.parseFloat(tooltip!.style.top)).toBe(472)
     expect(Number.parseFloat(tooltip!.style.left)).toBe(800)
   })
+
+  it('ignores Return, Esc, arrow, and digit shortcuts while an input method is composing', async () => {
+    const onChange = vi.fn()
+    const scroll = vi.mocked(HTMLElement.prototype.scrollIntoView)
+    await act(async () => {
+      root.render(
+        <ModelSelector
+          value="sonnet-5"
+          options={[
+            { id: 'opus-5', label: 'Opus 5' },
+            { id: 'sonnet-5', label: 'Sonnet 5' },
+          ]}
+          onChange={onChange}
+          onDefaultModelChange={() => {}}
+          enableShortcut={false}
+        />,
+      )
+    })
+
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Select model"]')!
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const input = document.body.querySelector<HTMLInputElement>('input[placeholder="Search models"]')!
+    expect(input).not.toBeNull()
+
+    const press = (target: EventTarget, key: string, isComposing: boolean) => act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', {
+        key,
+        isComposing,
+        keyCode: isComposing ? 229 : 0,
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+
+    const opusStar = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Set Opus 5 as default model"]',
+    )!
+    const sonnetStar = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Set Sonnet 5 as default model"]',
+    )!
+    scroll.mockClear()
+
+    press(input, 'ArrowDown', false)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect((scroll.mock.contexts.at(-1) as HTMLElement | undefined)?.textContent).toContain('Opus 5')
+    expect(opusStar.tabIndex).toBe(0)
+    expect(sonnetStar.tabIndex).toBe(-1)
+
+    // Composing arrow keys must leave the highlighted row unchanged.
+    press(input, 'ArrowDown', true)
+    press(input, 'ArrowUp', true)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(opusStar.tabIndex).toBe(0)
+    expect(sonnetStar.tabIndex).toBe(-1)
+
+    press(input, 'Enter', true)
+    expect(onChange).not.toHaveBeenCalled()
+    press(input, 'Escape', true)
+    expect(document.body.querySelector('#model-selector-dropdown')).not.toBeNull()
+
+    // Non-composing Enter confirms the highlight never moved away from Opus 5.
+    press(input, 'Enter', false)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.calls[0]?.[0]).toBe('opus-5')
+    expect(document.body.querySelector('#model-selector-dropdown')).toBeNull()
+
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const reopenedInput = document.body.querySelector<HTMLInputElement>('input[placeholder="Search models"]')!
+    press(reopenedInput, 'Escape', false)
+    expect(document.body.querySelector('#model-selector-dropdown')).toBeNull()
+
+    // Grouped menu: composing arrows and digit shortcuts must also be ignored.
+    onChange.mockClear()
+    await act(async () => {
+      root.render(
+        <ModelSelector
+          value="gpt-5.5"
+          options={[]}
+          groups={groupedModels}
+          onChange={onChange}
+          enableShortcut={false}
+        />,
+      )
+    })
+
+    const groupedTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="Select model"]')!
+    await act(async () => {
+      groupedTrigger.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(document.body.querySelector('#model-selector-dropdown')).not.toBeNull()
+    scroll.mockClear()
+
+    press(document, 'ArrowDown', false)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    const firstHighlightedRow = scroll.mock.contexts.at(-1)
+
+    press(document, 'ArrowDown', true)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(scroll.mock.contexts.at(-1)).toBe(firstHighlightedRow)
+
+    press(document, '1', true)
+    press(document, '2', true)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(document.body.querySelector('#model-selector-dropdown')).not.toBeNull()
+
+    press(document, '1', false)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('#model-selector-dropdown')).toBeNull()
+  })
 })

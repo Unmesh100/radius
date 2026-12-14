@@ -1,3 +1,4 @@
+import { adjacentSplitPane } from '@shared/tabs/adjacent-split-pane'
 import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
 import { rendererContentFullscreenStore } from '@renderer/features/native-shell/renderer-content-fullscreen-store'
 import { isChatCreationUrl } from '@shared/chat/chat-creation-seed'
@@ -642,10 +643,8 @@ export class RendererTabSplitService {
     if (!slot || slot.id !== snapshot.splits.activeSlotId) return
     // Native tree order is left-to-right, then top-to-bottom for nested splits.
     // Never use tab-strip order or leave the current split at either edge.
-    const leaves = flattenLeaves(slot.root)
-    const index = leaves.findIndex(leaf => leaf.tabId === snapshot.activeTabId)
-    const target = leaves[index + (direction === 'previous' ? -1 : 1)]
-    if (index < 0 || !target) return
+    const target = adjacentSplitPane(flattenLeaves(slot.root), snapshot.activeTabId, direction === 'previous' ? -1 : 1)
+    if (!target) return
     await this.focusSplitCell(target.id)
   }
 

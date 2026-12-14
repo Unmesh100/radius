@@ -14,17 +14,23 @@ export interface RendererNativeTabLayoutReconciliationBinding {
   getCurrentLayout: () => TabSlotsState
   getWorkspaceLayoutRevision: () => number
   logSelectionDebug?: (event: string, detail?: Record<string, unknown>) => void
-  reconcileWindow: () => void
+  reconcileWindow: (snapshot?: BrowserShellElectronWebContentsCurrentWindowSnapshot) => void
 }
+
+type LayoutListener = (
+  layout: unknown,
+  revision?: number,
+  snapshot?: BrowserShellElectronWebContentsCurrentWindowSnapshot,
+) => void
 
 interface RendererNativeTabLayoutReconciliationServiceDependencies {
   subscribe?: (
-    listener: (layout: unknown, revision?: number) => void,
+    listener: LayoutListener,
   ) => (() => void) | null | undefined
 }
 
 function defaultSubscribe(
-  listener: (layout: unknown, revision?: number) => void,
+  listener: LayoutListener,
 ): (() => void) | null | undefined {
   if (
     typeof window === 'undefined'
@@ -38,7 +44,7 @@ function defaultSubscribe(
     return getWindowSession().subscribeNativeSnapshots(snapshot => {
       if (snapshot.layoutRevision === previous) return
       previous = snapshot.layoutRevision
-      listener(snapshot.layout, snapshot.layoutRevision)
+      listener(snapshot.layout, snapshot.layoutRevision, snapshot)
     })
   }
   return window.webContents.onCurrentWindowLayoutChanged(listener)
@@ -147,8 +153,8 @@ export class RendererNativeTabLayoutReconciliationService {
       return
     }
     if (this.unsubscribe) return
-    this.unsubscribe = this.subscribe((layout, revision = 0) => {
-      this.handleLayout(owner, generation, layout as TabSlotsState, revision)
+    this.unsubscribe = this.subscribe((layout, revision = 0, snapshot) => {
+      this.handleLayout(owner, generation, layout as TabSlotsState, revision, snapshot)
     }) ?? null
   }
 
@@ -157,6 +163,7 @@ export class RendererNativeTabLayoutReconciliationService {
     generation: number,
     layout: TabSlotsState,
     revision: number,
+    snapshot?: BrowserShellElectronWebContentsCurrentWindowSnapshot,
   ): void {
     const binding = this.currentBinding(owner, generation)
     if (!binding?.enabled) return
@@ -188,7 +195,13 @@ export class RendererNativeTabLayoutReconciliationService {
         acceptedRevision: decision.acceptedRevision,
         eventRevision: decision.eventRevision,
       })
-      binding.reconcileWindow()
+      // Main-owned delivery already contains the authoritative complete tuple.
+      // Do not synchronously serialize/read it again just because intermediate
+      // layout revisions were coalesced. Legacy hints still require recovery.
+      const completeSnapshot = snapshot?.membershipComplete && snapshot.validation.valid
+        && snapshot.layoutRevision === revision && snapshot.layout === layout
+        ? snapshot : undefined
+      binding.reconcileWindow(completeSnapshot)
       // Recovery folds a complete snapshot, possibly newer than this event.
       // Never overwrite it with the layout that triggered the recovery.
       this.noteAcceptedRevision(binding.getWorkspaceLayoutRevision())

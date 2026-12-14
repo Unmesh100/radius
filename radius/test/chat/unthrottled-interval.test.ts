@@ -114,11 +114,8 @@ test('falls back to setInterval when Worker is unavailable', async () => {
   }
 })
 
-test('turn resume polls are worker-driven so hidden-window timer throttling cannot starve the lease', async () => {
+test('transport resume polls are worker-driven so hidden-window timer throttling cannot starve the lease', async () => {
   const transport = await readFile(join(rendererRoot, 'transport/browser-shell-chat-transport.ts'), 'utf8')
-  const hydration = await readFile(join(rendererRoot, 'host/browser-shell-chat-turn-hydration.ts'), 'utf8')
   assert.match(transport, /stopResumePoll = setUnthrottledInterval\(\(\) => \{\s*void resumeFromJournal\(\)/)
   assert.doesNotMatch(transport, /resumePollTimer = setInterval/)
-  assert.match(hydration, /const stopPoll = setUnthrottledInterval\(\(\) => \{\s*void resume\(\)/)
-  assert.doesNotMatch(hydration, /window\.setInterval\(\(\) => \{\s*void resume\(\)/)
 })

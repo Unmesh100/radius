@@ -20,14 +20,12 @@ constexpr CGFloat kCardCornerRadius = 22.0;
 constexpr CGFloat kCardHorizontalPadding = 12.0;
 constexpr CGFloat kCardVerticalPadding = 16.0;
 constexpr CGFloat kItemHorizontalSpacing = 12.0;
-constexpr CGFloat kItemVerticalSpacing = 18.0;
 constexpr CGFloat kThumbnailWidth = 168.0;
 constexpr CGFloat kThumbnailHeight = 105.0;
 constexpr CGFloat kLabelTopGap = 8.0;
 constexpr CGFloat kLabelHeight = 16.0;
 constexpr CGFloat kGroupLabelTopGap = 1.0;
 constexpr CGFloat kGroupLabelHeight = 14.0;
-constexpr NSInteger kTwoRowThreshold = 6;
 constexpr CGFloat kCardMaxWidthRatio = 0.94;
 
 NSString* const kBoundsKey = @"bounds";
@@ -781,39 +779,13 @@ napi_value CreateBoolean(napi_env env, bool value) {
   const CGFloat cardOuterWidth = NSWidth(probe.frame);
   const CGFloat cardOuterHeight = NSHeight(probe.frame);
 
-  // Layout intent: 1 row for <6 tabs, 2 even-ish rows for 6+ tabs.
-  NSInteger desiredRows = tabCount >= kTwoRowThreshold ? 2 : 1;
-  NSInteger columns =
-      (NSInteger)ceil((double)tabCount / (double)desiredRows);
-
-  // Then cap by what physically fits across the window so things never
-  // overflow on narrow screens.
-  const CGFloat maxContainerWidth = containerSize.width * kCardMaxWidthRatio;
-  const CGFloat maxRowInnerWidth =
-      maxContainerWidth - kCardHorizontalPadding * 2.0;
-  NSInteger maxColumnsByWidth = (NSInteger)floor(
-      (maxRowInnerWidth + kItemHorizontalSpacing) /
-      (cardOuterWidth + kItemHorizontalSpacing));
-  if (maxColumnsByWidth < 1) {
-    maxColumnsByWidth = 1;
-  }
-  if (columns > maxColumnsByWidth) {
-    columns = maxColumnsByWidth;
-  }
-  if (columns < 1) {
-    columns = 1;
-  }
-  const NSInteger rows =
-      (NSInteger)ceil((double)tabCount / (double)columns);
-
-  const CGFloat rowsHeight =
-      rows * cardOuterHeight + (rows - 1) * kItemVerticalSpacing;
-  const CGFloat rowsWidth =
-      columns * cardOuterWidth + (columns - 1) * kItemHorizontalSpacing;
-  const CGFloat panelWidth =
-      rowsWidth + kCardHorizontalPadding * 2.0;
-  const CGFloat panelHeight =
-      rowsHeight + kCardVerticalPadding * 2.0;
+  const CGFloat naturalWidth = tabCount * cardOuterWidth +
+                               (tabCount - 1) * kItemHorizontalSpacing;
+  const CGFloat availableWidth = MAX(1.0, containerSize.width * kCardMaxWidthRatio -
+                                            2.0 * kCardHorizontalPadding);
+  const CGFloat scale = MIN(1.0, availableWidth / naturalWidth);
+  const CGFloat panelWidth = naturalWidth * scale + 2.0 * kCardHorizontalPadding;
+  const CGFloat panelHeight = cardOuterHeight * scale + 2.0 * kCardVerticalPadding;
 
   const CGFloat panelOriginX =
       floor((containerSize.width - panelWidth) * 0.5);
@@ -829,36 +801,14 @@ napi_value CreateBoolean(napi_env env, bool value) {
   _cardBlurView.frame =
       NSMakeRect(panelOriginX, panelOriginY, panelWidth, panelHeight);
 
-  const CGFloat firstRowY = panelOriginY + kCardVerticalPadding;
-
+  const CGFloat originX = panelOriginX + kCardHorizontalPadding;
+  const CGFloat originY = panelOriginY + kCardVerticalPadding;
   for (NSInteger i = 0; i < tabCount; i++) {
-    const NSInteger row = i / columns;
-    const NSInteger col = i % columns;
-
-    // Center the last (possibly partial) row within the panel.
-    NSInteger itemsInThisRow = columns;
-    if (row == rows - 1) {
-      const NSInteger remainder = tabCount - row * columns;
-      if (remainder > 0) {
-        itemsInThisRow = remainder;
-      }
-    }
-    const CGFloat rowWidth = itemsInThisRow * cardOuterWidth +
-                             (itemsInThisRow - 1) * kItemHorizontalSpacing;
-    const CGFloat rowOriginX =
-        floor(panelOriginX + (panelWidth - rowWidth) * 0.5);
-
-    const CGFloat cardX =
-        rowOriginX + col * (cardOuterWidth + kItemHorizontalSpacing);
-    const CGFloat cardY =
-        firstRowY + row * (cardOuterHeight + kItemVerticalSpacing);
-
     BSTabSwitcherCard* card = [[BSTabSwitcherCard alloc] initWithTab:tabs[i]
                                                   usesDarkAppearance:_usesDarkAppearance];
-    NSRect cardFrame = card.frame;
-    cardFrame.origin.x = cardX;
-    cardFrame.origin.y = cardY;
-    card.frame = cardFrame;
+    card.frame = NSMakeRect(originX + i * (cardOuterWidth + kItemHorizontalSpacing) * scale,
+      originY, cardOuterWidth * scale, cardOuterHeight * scale);
+    card.bounds = NSMakeRect(0, 0, cardOuterWidth, cardOuterHeight);
     [self addSubview:card];
     [_cards addObject:card];
   }

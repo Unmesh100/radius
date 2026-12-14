@@ -5,6 +5,7 @@ import { buildChatTurnRestorationSource } from '@inspector/chat-core'
 import {
   buildChatTurnLayoutPlan,
   getCachedChatTurnLayoutPlanFromSource,
+  getCachedChatUserMessageHeight,
   invalidateChatTurnLayoutCaches,
   layoutChatFileSummaryHeight,
   layoutChatUserMessageHeight,
@@ -39,6 +40,66 @@ function assistantRun(text: string): AgentRunEntry {
 }
 
 describe('deterministic chat turn layout', () => {
+  it('reuses a full pass of 5,000 user heights when the capped bubble width is unchanged', () => {
+    let calls = 0
+    const measurer: ChatTextMeasurer = {
+      measure(text, font) {
+        calls++
+        return deterministicMeasurer.measure(text, font)
+      },
+    }
+    const entries = Array.from({ length: 5_000 }, (_, id) => ({ text: 'Prompt ' + id }))
+    const heights = (width: number) => entries.map(entry => getCachedChatUserMessageHeight(entry, width, { measurer }))
+    const first = heights(760)
+    const initialCalls = calls
+    expect(initialCalls).toBeGreaterThan(0)
+    expect(heights(1024)).toEqual(first)
+    expect(calls).toBe(initialCalls)
+    invalidateChatTurnLayoutCaches()
+    getCachedChatUserMessageHeight(entries[0]!, 1024, { measurer })
+    expect(calls).toBeGreaterThan(initialCalls)
+  })
+
+  it('remeasures changed content, available space, attachments and typography', () => {
+    const input = { text: 'W'.repeat(30), contentAsHTML: false, attachments: [] as string[] }
+    const options = { measurer: deterministicMeasurer, fontFamily: 'Test Sans', intraTurn: false }
+    const height = (width = 320) => {
+      const actual = getCachedChatUserMessageHeight(input, width, options)
+      expect(actual).toBe(layoutChatUserMessageHeight(input, width, options))
+      return actual
+    }
+    const wide = height(760)
+    expect(height()).toBeGreaterThan(wide)
+    input.text = '<p>abc</p>'.repeat(6)
+    const literal = height()
+    input.contentAsHTML = true
+    const parsed = height()
+    expect(parsed).toBeGreaterThan(literal)
+    input.attachments.push('a')
+    expect(height()).toBeGreaterThan(parsed)
+    options.intraTurn = true
+    height()
+    options.measurer = { measure: (_, font) => font.endsWith('Test Sans') ? 500 : 1 }
+    input.text = 'abc def'
+    const large = height()
+    options.fontFamily = 'Other'
+    expect(height()).toBeLessThan(large)
+    options.measurer = { measure: () => 500 }
+    expect(height()).toBe(large)
+  })
+
+  it.each(['Hello123  abc 456', "Don't split 3.14", '例文です 👋🏾 voilà'])(
+    'preserves browser word boundaries for %s',
+    (text) => {
+      const units: string[] = []
+      layoutChatUserMessageHeight({ text }, 760, {
+        measurer: { measure(unit) { units.push(unit); return 1 } },
+      })
+      const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
+      expect(units).toEqual(Array.from(segmenter.segment(text), part => part.segment))
+    },
+  )
+
   it.each([320, 640])('keeps truncated reconnect rows at 28px at %ipx width', (width) => {
     const run: AgentRunEntry = {
       key: 'run', runId: 'run', turnIndex: 1,

@@ -51,7 +51,6 @@
         exists: route.exists,
         isStreaming: session.isStreaming === true,
         messageCount: typeof session.messageCount === 'number' ? session.messageCount : null,
-        agentRunCount: Array.isArray(session.agentRuns) ? session.agentRuns.length : 0,
         hasError: typeof session.errorMessage === 'string' && session.errorMessage.length > 0
       };
     }

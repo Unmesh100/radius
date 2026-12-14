@@ -1,5 +1,5 @@
 import type { BrowserShortcutId } from '@shared/shortcuts/contracts'
-import { CHROME_HISTORY_URL } from '@shared/internal-pages/urls'
+import { CHROME_HISTORY_URL, FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import {
   rendererFindInPageService,
   type RendererFindInPageService,
@@ -115,7 +115,9 @@ export class RendererNativeBrowserShortcutService {
       case 'tabs.split-right':
       case 'tabs.split-down':
         if (activeTabId === null || !snapshot.tabs.some((tab) => tab.tabId === activeTabId)) return
-        this.runAsync(id, snapshot.splitTabWithNewTab(id === 'tabs.split-down' ? 'down' : 'right', { anchorTabId: activeTabId }))
+        this.runAsync(id, id === 'tabs.split-down'
+          ? snapshot.splitTabWithNewTab('down', { anchorTabId: activeTabId })
+          : snapshot.splitTabWithUrl(FOCUSED_NEWTAB_URL, 'right', { anchorTabId: activeTabId }))
     }
   }
 

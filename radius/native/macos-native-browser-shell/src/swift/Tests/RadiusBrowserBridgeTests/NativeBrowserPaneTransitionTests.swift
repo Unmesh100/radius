@@ -10,16 +10,17 @@ final class FakePaneTransition {
   var frames: [ElectronNativeBrowserPaneTransitionFrameV1] = []
   var finishStatus: UInt32 = 0
   var readyStatus: UInt32 = 0
+  var prepareStatus: UInt32 = 0
 }
 extension FakeBrowser {
   static var transitionAPI: ElectronNativeBrowserAPIv1 {
     var api = viewportAPI
-    api.capabilities |= UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_TRANSITION)
+    api.capabilities |= UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_TRANSITION) | UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_RESIZE_HANDOFF)
     api.present_pane_transition = { host, input in
       let fake = FakeBrowser.from(host).paneTransition, value = input!.pointee
       fake.phases.append(value.phase); fake.sessions.append(value.session_id)
       fake.frames = Array(UnsafeBufferPointer(start: value.frames, count: Int(value.count)))
-      return value.phase == 3 ? fake.finishStatus : value.phase == 4 ? fake.readyStatus : 0
+      return value.phase == 3 ? fake.finishStatus : value.phase == 4 ? fake.readyStatus : value.phase == 5 ? fake.prepareStatus : 0
     }
     return api
   }
@@ -86,6 +87,28 @@ extension FakeBrowser {
     XCTAssertNotNil(lease)
     lease = nil
     XCTAssertEqual(fake.paneTransition.phases, [0, 2])
+  }
+
+  func testResizePreflightRequiresCapabilityAndDoesNotReleaseTheLease() throws {
+    let fake = FakeBrowser()
+    var api = FakeBrowser.transitionAPI
+    api.capabilities &= ~UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_RESIZE_HANDOFF)
+    let oldClient = try NativeBrowserClient(nativeContentView: fake.nativeView, api: api)
+    let old = try NativeBrowserPaneTransition(client: oldClient, frames: [frame(100)], expecting: oldClient.readSnapshot())
+    XCTAssertThrowsError(try old.prepareFinish([frame(100)]))
+    XCTAssertEqual(fake.paneTransition.phases, [0], "Never send an unknown phase to an older fork")
+    old.cancel(); try oldClient.close()
+    let client = try NativeBrowserClient(nativeContentView: fake.nativeView, api: FakeBrowser.transitionAPI)
+    defer { try? client.close() }
+    let lease = try NativeBrowserPaneTransition(client: client, frames: [frame(100)], expecting: client.readSnapshot())
+    fake.paneTransition.prepareStatus = UInt32(ELECTRON_NATIVE_BROWSER_BUSY)
+    XCTAssertFalse(try lease.prepareFinish([frame(100)]))
+    XCTAssertTrue(lease.active)
+    fake.paneTransition.prepareStatus = 0
+    XCTAssertTrue(try lease.prepareFinish([frame(100)]))
+    XCTAssertTrue(lease.active, "Chrome is not committed yet")
+    XCTAssertTrue(try lease.finish([frame(100)]))
+    XCTAssertFalse(lease.active)
   }
 }
 

@@ -7,6 +7,7 @@ import type { ProfileStoreData } from './types'
 import { nuxProfileDebug } from '@main/features/nux/nux-profile-debug'
 
 export type ProfileRegistry = {
+  hasProfile: (profileId: string) => boolean
   listProfiles: () => BrowserShellProfileRecord[]
   getProfile: (profileId: string) => BrowserShellProfileRecord | null
   getDefaultProfileId: () => string | null
@@ -80,6 +81,7 @@ export function createProfileRegistry(
   }
 
   return {
+    hasProfile: profileId => profiles.some(profile => profile.id === profileId),
     listProfiles() {
       refreshDefault()
       return sortProfiles(profiles.map(view), defaultProfileId)

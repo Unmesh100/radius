@@ -761,7 +761,7 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
     const request = scopedArgs[0] as Parameters<typeof browserShell.chatInspector>[0]
     const snapshot = await browserShell.chatInspector(request)
     // The sidebar badges read this chat through this window's own client.
-    if (request.action !== 'get' && request.action !== 'open-worktree') refreshChatInspector(readHostChatInspector, request.conversationId)
+    if (request.action !== 'changes' && request.action !== 'get' && request.action !== 'open-worktree') refreshChatInspector(readHostChatInspector, request.conversationId)
     return snapshot
   }
   if (path === 'agent.sendSubagentMessage') {

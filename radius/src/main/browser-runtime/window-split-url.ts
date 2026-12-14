@@ -15,7 +15,7 @@ export function windowSplitUrlCreator(window: NativeSessionWindow,
     const prepared = prepareWindowSplitUrl(model, tabId, url, tabExtras, profile, seed)
     const placement = { splitTabId: tabId, direction, ...(size === undefined ? {} : { size }),
       ...(activeTab === undefined ? {} : { activeTab }) }
-    const defaults = policy.newTabOptions(prepared.url, placement)
+    const defaults = policy.newTabOptions(prepared.url, placement, model)
     const options = { ...defaults, url: prepared.transferUrl ? 'about:blank' : prepared.url,
       metadata: browserShellMetadataWithTabExtras(defaults.metadata,
         browserShellTabExtrasFromMetadata(prepared.metadata), false) }

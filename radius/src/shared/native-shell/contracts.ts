@@ -530,6 +530,7 @@ export type NativeBrowserShellIntent = NativeBrowserShellIntentEnvelope & (
   | { action: 'run-app-update'; updateAction: 'download-update' | 'install-update' }
   | { action: 'open-space-context-menu'; spaceId: string; anchorRect: NativeBrowserShellAnchorRect }
   | { action: 'reorder-spaces'; spaceIds: string[] }
+  | { action: 'warm-space'; spaceId: string }
   | { action: 'select-space'; spaceId: string }
   | { action: 'create-space'; draftId: string; profileId: string; name: string; color: string }
   | { action: 'cancel-space-creation'; draftId: string }

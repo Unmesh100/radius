@@ -7,6 +7,7 @@ import type { BrowserWindow } from 'electron'
 import * as contracts from '../../src/shared/shortcuts/contracts'
 import type { BrowserShellProfileRecord } from '../../src/shared/profiles/contracts'
 import type { BrowserShortcutDispatchOptions } from '../../src/main/lib/browser-shortcuts'
+import { activeSlotPanes, adjacentSplitPane } from '../../src/shared/tabs/adjacent-split-pane'
 import { createProfileSpaceShortcutHandlers } from '../../src/main/features/profiles/window-manager/profile-space-shortcuts'
 import { ProfileSpacesController } from '../../src/main/features/profiles/window-manager/profile-spaces-controller'
 import { getNativeUpdatePresentation } from '../../src/shared/updates/native-update-presentation'
@@ -48,7 +49,8 @@ class Window {
   isDestroyed() { return this.destroyed }
 }
 
-function fixture(commandIds: readonly contracts.BrowserShortcutId[] = ids) {
+function fixture(commandIds: readonly contracts.BrowserShortcutId[] = ids,
+  focusAdjacentPane: (window: Window, direction: -1 | 1) => Promise<unknown> | undefined = () => undefined) {
   const registered = new Map<string, () => void>()
   const windows = [new Window(1, 'a'), new Window(2, 'a')]
   let focused: Window | null = windows[0]
@@ -79,6 +81,7 @@ function fixture(commandIds: readonly contracts.BrowserShortcutId[] = ids) {
     resolveWindow: options => options.targetWindow as unknown as Window ?? (options.source === 'menu' ? focused : null),
     isBrowserWindow: window => window.mode === 'browser',
     spaceIds: window => projectProfileSpaces(profiles, window.profile).map(space => space.id),
+    focusAdjacentPane,
     spaces: controller,
     onError: error => errors.push(error),
   })
@@ -135,6 +138,39 @@ function fixture(commandIds: readonly contracts.BrowserShortcutId[] = ids) {
     fail: () => { failure = true },
   }
 }
+
+test('arrows traverse the active split in tree order and switch Spaces only at its edges', async () => {
+  const leaf = (id: number) => ({ kind: 'leaf' as const, id: String(id), tabId: id })
+  const panes = activeSlotPanes({ activeSlotId: 'split', focusedCellId: '9', slots: [
+    { id: 'other', root: leaf(10) },
+    { id: 'split', root: { kind: 'split', axis: 'horizontal', id: 'outer', children: [
+      leaf(9), { kind: 'split', axis: 'vertical', id: 'inner', children: [leaf(2), leaf(5)] },
+    ] } },
+  ] })
+  let selected = 9
+  const f = fixture(ids, (source, direction) => {
+    if (source.profile !== 'a') return
+    const target = adjacentSplitPane(panes, selected, direction)
+    if (!target) return
+    selected = target.tabId
+    return Promise.resolve()
+  })
+  const press = async (key: string) => { f.registered.get('Command+Alt+' + key)!(); await flush() }
+  for (const [key, expected] of [['Right', 2], ['Left', 9], ['Right', 2], ['Right', 5]] as const) {
+    await press(key)
+    assert.equal(selected, expected)
+    assert.deepEqual(f.presented, [])
+  }
+  await press('Right')
+  await press('Left')
+  assert.deepEqual(f.presented, ['a->b', 'b->a'])
+  await press('Left')
+  assert.equal(selected, 2)
+  await press('Left')
+  assert.equal(selected, 9)
+  await press('Left')
+  assert.deepEqual(f.presented, ['a->b', 'b->a', 'a->c'])
+})
 
 test('actual shortcut dispatcher switches the focused surface in dot order and honors remapping/disable', async () => {
   const f = fixture(), a = f.windows[0]
@@ -255,7 +291,7 @@ test('numbered commands use the current Space order and retain remappable IDs', 
   const source = new Window(1, 'a'), selected: string[] = []
   let order = ['a', 'b', 'c']
   const handlers = createProfileSpaceShortcutHandlers({ resolveWindow: () => source, isBrowserWindow: () => true,
-    spaceIds: () => order, spaces: { activeWindowFor: () => source, switchTo: async (_window: Window, id: string) => { selected.push(id) } } as never,
+    focusAdjacentPane: () => undefined, spaceIds: () => order, spaces: { activeWindowFor: () => source, switchTo: async (_window: Window, id: string) => { selected.push(id) } } as never,
     onError: error => { throw error } })
   const options = { source: 'menu' } as BrowserShortcutDispatchOptions
   handlers['profiles.switch-2']!(options); await flush()

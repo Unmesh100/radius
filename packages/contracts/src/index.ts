@@ -433,7 +433,11 @@ export interface ChatTransport<
   send(request: TRequest, options?: { signal?: AbortSignal }): Promise<Response>
   sendEvents?(
     request: TRequest,
-    options?: { signal?: AbortSignal },
+    options?: {
+      signal?: AbortSignal
+      /** The host can assign a turn before the stream is available to consume. */
+      onTurnAssigned?: (messageId: string, turnId: string, activeTurnIndex: number) => void
+    },
   ): Promise<AsyncIterable<UIMessageChunk<TMessage, TMetadata>>>
 }
 

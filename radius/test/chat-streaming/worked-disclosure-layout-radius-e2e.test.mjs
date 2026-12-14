@@ -299,7 +299,7 @@ test('Worked disclosure preserves text geometry during animation', {
     const b = window.__radiusChatRenderBenchmark;
     b.setConfig({ pageCount: 1, visiblePageCount: 1, turnsPerPage: 3,
       assistantTargetChars: 120, toolsPerTurn: 1, streamingPageCount: 0,
-      includeToolWork: true, includeErrors: false, deferHistoricalAgentContent: false });
+      includeToolWork: true, includeErrors: false });
     await b.settle(20);
     const scroll = document.querySelector('[data-streaming-style-part="chat-scroll-container"]');
     scroll.scrollTop = scroll.scrollHeight;

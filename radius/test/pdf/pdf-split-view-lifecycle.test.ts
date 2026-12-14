@@ -63,12 +63,12 @@ test('queued split updates tolerate a disposed subtree and retry when a document
   assert(calls[0].includes('setSplitViewFitWidth(true)'))
 })
 
-test('a disposed child does not prevent policy reaching remaining live PDF frames', () => {
+test('null and disposed children do not prevent policy reaching remaining live PDF frames', () => {
   let calls = 0
   const dead = { get url(): string { throw disposed() } }
   const live = { url: viewerUrl, executeJavaScript: async () => { calls++; return true } }
   const page = Object.assign(new EventEmitter(), {
-    id: 2, isDestroyed: () => false, mainFrame: { framesInSubtree: [dead, live] },
+    id: 2, isDestroyed: () => false, mainFrame: { framesInSubtree: [null, dead, live] },
   })
   const { api, flush } = harness(page)
   api.initializePdfSplitView(true)

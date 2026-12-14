@@ -222,13 +222,15 @@ export function registerTabSwitcherHandlers(): void {
       ) {
         return false
       }
+      if (request.tabs.length === 0 || rampartPreviewPolicy().enabled) {
+        finishCtrlSwitcherSessionFromMain({ kind: 'cancel' }, window)
+        return false
+      }
       const handle = profileSpaceHost(window).getNativeWindowHandle()
       const bounds = getWindowContentBounds(window)
       const ok = switcherBridge.startSession(request.sessionId, handle, {
         bounds,
-        tabs: rampartPreviewPolicy().enabled
-          ? request.tabs.map(tab => ({ ...tab, preview: undefined, thumbnail: undefined, previewLayout: undefined }))
-          : request.tabs,
+        tabs: request.tabs,
         selectedIndex: request.selectedIndex,
       })
       if (ok) {
@@ -253,12 +255,11 @@ export function registerTabSwitcherHandlers(): void {
       if (!window || activeSessions.get(request.sessionId)?.windowId !== window.id) {
         return false
       }
+      if (rampartPreviewPolicy().enabled) return false
       const bounds = getWindowContentBounds(window)
       const ok = switcherBridge.updateSession(request.sessionId, {
         bounds,
-        tabs: rampartPreviewPolicy().enabled
-          ? request.tabs.map(tab => ({ ...tab, preview: undefined, thumbnail: undefined, previewLayout: undefined }))
-          : request.tabs,
+        tabs: request.tabs,
         selectedIndex: request.selectedIndex,
       })
       return ok

@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
 
 import type { AgentRunEntry } from '@inspector/chat-core'
+import { ChatRowOffsets } from '../chatTurnVirtualization'
+import * as layout from '../chatTurnDeterministicLayout'
 import { ChatScrollableTranscript } from '../ChatScrollableTranscript'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -104,6 +106,8 @@ describe('transcript measurements during scrollback', () => {
   it.each(['turn only', 'turn then row', 'row then turn'] as const)(
     'retains new heights without changing the scroll model until settlement: %s', async (order) => {
       const { scroll, row, turn, measurement } = await startScroll()
+      const rebuild = vi.spyOn(ChatRowOffsets, 'fromHeights')
+      const estimate = vi.spyOn(layout, 'getCachedChatUserMessageHeight')
       const beforeHeight = row.style.height
       const beforeScrollTop = scroll.scrollTop
       await act(async () => {
@@ -123,6 +127,8 @@ describe('transcript measurements during scrollback', () => {
       expect(scroll.scrollTop).toBe(beforeScrollTop)
       await act(async () => { vi.advanceTimersByTime(140) })
       expect(row.style.height).toBe('901px')
+      expect(rebuild).not.toHaveBeenCalled()
+      expect(estimate.mock.calls.every(([user]) => user === users.at(-1))).toBe(true)
       expect(scroll.scrollTop).toBeCloseTo(beforeScrollTop + 901 - Number.parseFloat(beforeHeight))
 
       // The retained turn measurement must also survive a background suspension.

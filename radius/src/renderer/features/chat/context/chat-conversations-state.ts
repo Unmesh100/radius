@@ -239,15 +239,6 @@ export function persistChatConversationsState(state: ChatConversationsState): vo
   }
 }
 
-export function shouldUseLegacyDefaultConversation(): boolean {
-  return false
-}
-
-export function markLegacyDefaultConversationMigrated(): void {
-  // Browser-shell chat storage was intentionally reset for the host
-  // rearchitecture. Legacy default conversations are not migrated.
-}
-
 export function dedupeConversations(
   conversations: BrowserShellChatConversation[],
 ): BrowserShellChatConversation[] {

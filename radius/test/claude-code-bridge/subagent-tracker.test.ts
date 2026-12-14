@@ -21,7 +21,7 @@ function setup() {
   }, close: () => { tracker.close(); rmSync(root, { recursive: true, force: true }) } }
 }
 const launch = (tool = 'launch', name = 'UI probe') => ({ type: 'assistant', parent_tool_use_id: null,
-  message: { id: `msg-${tool}`, content: [{ type: 'tool_use', id: tool, name: 'Agent', input: { description: name, subagent_type: 'general-purpose' } }] } })
+  message: { id: `msg-${tool}`, content: [{ type: 'tool_use', id: tool, name: 'Agent', input: { description: name, prompt: 'Review this layout.', subagent_type: 'general-purpose' } }] } })
 const start = (run = '001', tool = 'launch', id = 'child') => ({ type: 'system', subtype: 'task_started', task_id: id,
   run_id: run, tool_use_id: tool, task_type: 'local_agent', subagent_type: 'general-purpose', description: 'UI probe', is_backgrounded: false })
 const childText = (text: string, tool = 'launch', id = 'child', uuid?: string) => ({ type: 'assistant', agent_id: id,
@@ -49,6 +49,7 @@ test('native foreground child captures tools, output, text and model without dup
       message: { content: [{ type: 'tool_result', tool_use_id: 'launch', content: 'CHILD_FINAL' }] } }), [])
     const detail = s.store.read('chat', claudeSubagentId('native', 'child')).detail!
     assert.equal(detail.name, 'UI probe')
+    assert.equal(detail.initialPrompt, 'Review this layout.')
     assert.equal(detail.agentType, 'general-purpose')
     assert.equal(detail.model, 'claude-haiku-5-5')
     assert.equal(detail.status, 'completed')
@@ -224,7 +225,8 @@ test('history recovery proves native ownership and does not start or resume an S
   const calls: string[] = []
   const sdk = { listSubagents: async () => { calls.push('list'); return ['owned'] }, getSubagentMessages: async () => {
     calls.push('read')
-    return [{ type: 'assistant', uuid: 'm', session_id: 'native', parent_tool_use_id: null, parent_agent_id: null,
+    return [{ type: 'user', uuid: 'input', message: { content: 'Recovered assignment' } },
+      { type: 'assistant', uuid: 'm', session_id: 'native', parent_tool_use_id: null, parent_agent_id: null,
       message: { id: 'm', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'RECOVERED' }] } }] as never
   } }
   assert.equal(await readExistingClaudeSubagent('native', claudeSubagentId('foreign', 'owned'), sdk), undefined)
@@ -233,5 +235,6 @@ test('history recovery proves native ownership and does not start or resume an S
   assert.deepEqual(calls, ['list'])
   const result = await readExistingClaudeSubagent('native', claudeSubagentId('native', 'owned'), sdk)
   assert.match(JSON.stringify(result?.runs), /RECOVERED/)
+  assert.equal(result?.initialPrompt, 'Recovered assignment')
   assert.equal(result?.model, 'claude-haiku-5-5')
 })

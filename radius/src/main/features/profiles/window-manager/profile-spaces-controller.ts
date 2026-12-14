@@ -131,6 +131,11 @@ export class ProfileSpacesController<W extends ProfileSpaceWindow> {
     return surface?.published ?? new Set()
   }
 
+  retainedWindow(source: W, spaceId: string): W | undefined {
+    const target = this.surfaces.get(source.id)?.windows.get(spaceId)
+    return target && !target.isDestroyed() ? target : undefined
+  }
+
   invalidatePage(window: W): void {
     const surface = this.surfaces.get(window.id)
     if (!surface) return

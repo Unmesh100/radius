@@ -25,7 +25,7 @@ build-mac-unsigned:
 	cd radius && pnpm build:mac:unsigned
 
 lint:
-	cd radius && pnpm lint:eslint
+	cd radius && pnpm lint:eslint && pnpm lint:native
 
 test:
 	cd radius && pnpm test

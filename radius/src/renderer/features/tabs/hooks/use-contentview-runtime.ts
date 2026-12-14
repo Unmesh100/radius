@@ -6324,8 +6324,8 @@ export function useContentViewRuntime(options: {
         getCurrentLayout: () => workspaceModel.getLatest().splits,
         getWorkspaceLayoutRevision: () => workspaceModel.getLatest().nativeLayoutRevision,
         logSelectionDebug: logTabSelectionDebug,
-        reconcileWindow: () => {
-          const snapshot = getWebContentsNamespace().getCurrentWindowSnapshot()
+        reconcileWindow: (pushedSnapshot) => {
+          const snapshot = pushedSnapshot ?? getWebContentsNamespace().getCurrentWindowSnapshot()
           reconcileNativeWindowHandles(snapshot.ids, snapshot)
         },
       },

@@ -4,8 +4,8 @@ import { GitBranch, Layers, ChevronRight, ExternalLink, X, Paperclip, ListChecks
 import type { SubagentSummary } from '@inspector/chat-core'
 import type { ActivePlanProgress } from '../plan-progress/plan-progress-model'
 import type { CitationSourceSnapshot } from '../components/citation-hydration-helpers'
-import { pullRequestIndicator, pullRequestStatusLabel, type ChatInspectorApi, type InspectorAttachment, type InspectorPullRequest, type InspectorReviewSelection } from '@shared/chat/inspector'
-import { parseProjectGitDiffPageUrl, type ProjectGitDiffPageUrlPayload } from '@shared/internal-pages/urls'
+import { pullRequestIndicator, pullRequestStatusLabel, type ChatInspectorApi, type InspectorAttachment, type InspectorPullRequest } from '@shared/chat/inspector'
+import type { ProjectGitDiffPageUrlPayload } from '@shared/internal-pages/urls'
 import { getSubagentFaviconDataUri } from '@shared/tabs/page-favicon'
 import { projectLabelForRootPath } from '@shared/workspaces/project-record'
 import { useChatInspector } from './inspector-client'
@@ -19,7 +19,7 @@ export function InspectorPrIcon({ pr }: { pr: InspectorPullRequest }) {
 }
 function Section({ title, icon, children, count, collection = false }: { title: string; icon?: React.ReactNode; children: React.ReactNode; count?: React.ReactNode; collection?: boolean }) {
   const [open, setOpen] = React.useState(false)
-  return <details className="chat-inspector-section" data-collection={collection || undefined} open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{icon}<span>{title}</span>{count !== undefined ? <span className="chat-inspector-count">{count}</span> : null}<ChevronRight size={12} aria-hidden="true" /></summary><div className="chat-inspector-section-content">{children}</div></details>
+  return <details className="chat-inspector-section" data-collection={collection || undefined} open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{icon}<span>{title}</span>{count !== undefined ? <span className="chat-inspector-count">{count}</span> : null}<ChevronRight size={12} aria-hidden="true" /></summary><div className="chat-inspector-section-content">{open && children}</div></details>
 }
 function Collection({ size, title, children }: {
   size: number
@@ -40,7 +40,6 @@ export interface ChatInspectorProps {
   onOpenSubagent: (threadId: string) => void
   isStreaming?: boolean
   onOpenTarget: (target: string, kind: 'url' | 'file') => void | Promise<unknown>
-  reviewTabs?: readonly { url: string }[]
   onOpenChanges?: (projectPath: string, review: ProjectGitDiffPageUrlPayload | undefined) => void
   plan?: ActivePlanProgress | null
   backgroundTasks?: React.ReactNode
@@ -48,17 +47,8 @@ export interface ChatInspectorProps {
 }
 export function ChatInspector(props: ChatInspectorProps) {
   const { conversationId, api, workspacePath, agents } = props
-  const reviewTarget = React.useMemo(() => props.reviewTabs
-    ?.map(tab => parseProjectGitDiffPageUrl(tab.url))
-    .findLast(target => target?.conversationId === conversationId && target.projectPath === workspacePath) ?? undefined,
-  [props.reviewTabs, conversationId, workspacePath])
-  const hasTurn = Boolean(reviewTarget?.turnId || reviewTarget?.turnFiles?.length)
-  const mode = reviewTarget?.mode ?? (hasTurn ? 'last-turn' : 'branch')
-  const baseBranch = reviewTarget?.baseBranch
-  const turnId = reviewTarget?.turnId ?? null
-  const review = React.useMemo<InspectorReviewSelection>(() => mode === 'last-turn' ? { mode, turnId } : { mode, baseBranch }, [mode, baseBranch, turnId])
-  const { snapshot, loading, error, client } = useChatInspector(api, conversationId, workspacePath, review)
   const [expanded, setExpanded] = React.useState(false)
+  const { snapshot, loading, error, client } = useChatInspector(api, conversationId, workspacePath)
   const panel = React.useRef<HTMLElement>(null)
   const panelBody = React.useRef<HTMLDivElement>(null)
   const [actionError, setActionError] = React.useState<string | null>(null)
@@ -134,12 +124,6 @@ export function ChatInspector(props: ChatInspectorProps) {
   const attachments = snapshot?.attachments.filter(attachment => attachment.kind !== 'pull_request') ?? []
   const workspace = snapshot?.workspace
   const branchLabel = workspace ? workspace.branch ?? 'Detached HEAD' : 'Summary'
-  const turnFiles = reviewTarget?.turnFiles
-  const stats = snapshot?.reviewStats ?? (mode === 'last-turn' && turnFiles?.length ? {
-    changedFiles: turnFiles.length,
-    additions: turnFiles.reduce((total, file) => total + file.additions, 0),
-    deletions: turnFiles.reduce((total, file) => total + file.deletions, 0),
-  } : null)
   const pullRequests = snapshot?.pullRequests ?? []
   const discoveredPullRequests = snapshot?.discoveredPullRequests ?? []
   const renderPullRequest = (pr: InspectorPullRequest) => {
@@ -160,8 +144,7 @@ export function ChatInspector(props: ChatInspectorProps) {
   }
   const branchContent = <>
     {workspace?.isWorktree ? <Workflow size={16} aria-hidden="true" /> : workspace ? <GitBranch size={14} aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
-    <span>{branchLabel}</span>
-    {stats ? <small><span data-diff="addition">+{stats.additions}</span>{' '}<span data-diff="deletion">−{stats.deletions}</span></small> : null}
+    <span>{workspace ? `Review branch · ${branchLabel}` : branchLabel}</span>
   </>
   const chatTitle = props.chatTitle?.trim() || 'New Chat'
   const folderName = workspacePath ? projectLabelForRootPath(workspacePath) : null
@@ -213,8 +196,8 @@ export function ChatInspector(props: ChatInspectorProps) {
           type="button"
           className="chat-inspector-heading"
           title={workspace.path}
-          aria-label={`Open changes for ${branchLabel}.${stats ? ` ${stats.changedFiles} changed files, ${stats.additions} additions, ${stats.deletions} deletions` : ''}`}
-          onClick={() => props.onOpenChanges?.(workspace.path, reviewTarget)}
+          aria-label={`Review branch ${branchLabel}`}
+          onClick={() => props.onOpenChanges?.(workspace.path, { projectPath: workspace.path, mode: 'branch' })}
         >
           {branchContent}
         </button>

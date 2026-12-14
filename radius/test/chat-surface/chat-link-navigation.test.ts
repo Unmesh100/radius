@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -463,14 +464,18 @@ test('chat link routing is wired through chat surfaces, internal chat pages, and
   const routingService = readSource('src/renderer/features/tabs/runtime/renderer-chat-link-navigation-service.ts')
 
   assert.match(chatSurface, /<ChatLinkNavigationBoundary>/)
-  assert.match(chatSurface, /onOpenLink: handleOpenLink/)
+  assert.match(internalChat, /onOpenLink: handleOpenLink/)
   assert.match(toolHost, /resolveChatLinkNavigationTarget\(href, \{ workspacePath \}\)/)
   assert.match(toolHost, /const normalizeMarkdownHref[\s\S]*?resolveChatFileReference\(href, \{ workspacePath \}\)/)
   assert.match(toolHost, /const fileLinkFromMarkdownHref[\s\S]*?resolveChatFileReference\(href, \{ workspacePath \}\)/)
   assert.match(toolHost, /buildRadiusCoreFileViewerPageUrl\(\{[\s\S]*?filePath,[\s\S]*?workspacePath:/)
-  assert.match(internalChat, /type: 'open-link'/)
+  assert.match(readSource('src/renderer/internal-pages/chat/use-chat-page-bridge.ts'), /type: 'open-link'/)
+  assert.match(readSource('src/renderer/internal-pages/chat/subagent-internal-page.tsx'), /type: 'open-link'/)
   assert.match(bridge, /const sourceTabId = getTab\(\)\?\.tabId \?\? null/)
-  assert.match(bridge, /resolveChatLinkNavigationTarget\(url\)/)
+  const url = 'https://example.com/docs'
+  assert.deepEqual(toChatPageCommand({ type: 'open-link', target: { kind: 'web', url } }),
+    { type: 'open-link', target: resolveChatLinkNavigationTarget(url) })
+  assert.equal(toChatPageCommand({ type: 'open-link', target: { kind: 'internal-split', url } }), null)
   assert.match(tabsContext, /rendererChatLinkNavigationService\.openChatLink/)
   assert.match(routingService, /openChatLinkInTabs\(request/)
   assert.match(routingService, /binding\.source\.getSnapshot\(\)\.splitLayout\.slots/)

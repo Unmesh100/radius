@@ -36,6 +36,19 @@ function readMarkdown(source: string) {
 }
 
 export function prepareMarkdownEditing(source: string) {
+  // The editor serializes Markdown with \n. Edit a file that uses CRLF throughout
+  // as LF and restore CRLF in the draft, so a saved edit does not mix line endings
+  // and a \r inside a wrapped paragraph does not block rendered editing.
+  const crlf = source.includes('\r\n') && !/(?<!\r)\n/u.test(source)
+  if (!crlf) return prepareLfMarkdownEditing(source)
+  const editing = prepareLfMarkdownEditing(source.replace(/\r\n/gu, '\n'))
+  return editing && {
+    document: editing.document,
+    getDraft: (serialized: string) => editing.getDraft(serialized).replace(/\n/gu, '\r\n'),
+  }
+}
+
+function prepareLfMarkdownEditing(source: string) {
   try {
     const original = readMarkdown(source)
     if (original.unsafeToLoad) return null

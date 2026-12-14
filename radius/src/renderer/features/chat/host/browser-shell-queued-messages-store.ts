@@ -1,21 +1,7 @@
 /**
- * THE queue for chat messages, host-renderer-wide: one per-conversation store
- * (keyed scopeId:conversationId) and one drain loop serving every surface —
- * host composers and internal chat pages (via the chat
- * command bridge's queue commands, projected back as snapshot chips).
- *
- * Queued messages used to live in per-surface component state, which meant
- * they were discarded on conversation switch and only drained while their
- * surface was mounted and active. Real workflows queue a message and switch
- * tabs expecting the conversation to keep chaining turns in the background —
- * so the queue lives here, and the store drains it by watching the streaming
- * session state and sending through BrowserShellStreamingSessionService
- * directly, whether or not any surface is mounted.
- *
- * Surfaces enqueue fully-contextualized entries (prepared send + chatContext
- * snapshot) and run their interactive extras (title generation, activity
- * marking) at ENQUEUE time; the drain itself is uniform and headless. A
- * mounted composer's registration only lifts retry suspensions.
+ * One host-owned queue per conversation. A queued message keeps its original
+ * context even after the user switches tabs or the source page is destroyed.
+ * Session watchers drain the queue without a mounted composer.
  */
 
 import type {
@@ -35,7 +21,6 @@ import { stripTransientAttachmentData } from '@renderer/features/chat/input/brow
 import { pageReferencesFromTabAttachments } from '@renderer/features/chat/input/browser-shell-page-references'
 
 import { BrowserShellStreamingSessionService } from './browser-shell-streaming-session'
-import type { PreparedChatSend } from './hooks/use-chat-send'
 
 // Derive the send option/body types from the service's own method signature.
 // Importing SendMessageOptions from '@inspector/chat-core' here resolves a
@@ -44,8 +29,14 @@ import type { PreparedChatSend } from './hooks/use-chat-send'
 type ServiceSendOptions = NonNullable<Parameters<typeof BrowserShellStreamingSessionService.sendMessage>[3]>
 type ServiceSendBody = NonNullable<ServiceSendOptions['body']>
 
-/** Give up background-draining an entry after this many failed sends; a
- * returning composer clears the suspension and retries interactively. */
+interface PreparedChatSend {
+  text: string
+  metadata: ChatMessageMetadata
+  runtime?: BrowserShellRuntimeSelection
+  body: ServiceSendBody
+}
+
+/** Keep failed messages available for editing without retrying indefinitely. */
 const MAX_BACKGROUND_SEND_ATTEMPTS = 3
 
 export type QueuedConversationMessage = {
@@ -53,8 +44,6 @@ export type QueuedConversationMessage = {
   scopeId: string
   sessionId: string
   conversationId: string
-  /** Which surface queued it: a host composer or an internal chat page. */
-  origin: 'composer' | 'page'
   /** Display text for the composer's queue chips. */
   text: string
   steerError?: string
@@ -64,15 +53,10 @@ export type QueuedConversationMessage = {
   quoteAttachments: BrowserShellChatQuoteAttachment[]
   queuedAtMs: number
   prepared: PreparedChatSend
-  /**
-   * Context snapshot from queue time. Drains stamp runtime metadata and the
-   * host body from this, mirroring the interactive send paths
-   * (use-chat-send handleSendPrepared + mergeOptionsWithHostBody for host
-   * composers; handleSendCommand for chat pages).
-   */
+  /** Capture context at enqueue time so subsequent model or tab changes cannot redirect a message. */
   chatContext: BrowserShellChatContextPayload
   backgroundSendAttempts: number
-  /** Set once drain retries are exhausted; cleared when a composer returns. */
+  /** Skip automatic sends once this entry exhausts its retries. */
   suspended?: boolean
 }
 
@@ -97,18 +81,12 @@ function queueKey(scopeId: string, conversationId: string): string {
   return `${scopeId}:${conversationId}`
 }
 
-/**
- * Mirror of use-browser-shell-chat-session's mergeOptionsWithHostBody, typed
- * against the serializable context payload the store snapshots at queue time
- * (the hook's version is typed against the live host context, which is a
- * structurally-identical but nominally distinct type).
- */
 function bodyWithChatContext(
   body: PreparedChatSend['body'],
   context: BrowserShellChatContextPayload,
 ): ServiceSendBody {
   return {
-    ...(body as ServiceSendBody),
+    ...body,
     model: body.model ?? context.runtime.model,
     provider: body.provider ?? context.runtime.provider,
     credentialSource: body.credentialSource ?? context.runtime.credentialSource,
@@ -144,7 +122,7 @@ function defaultStreamingProbe(): StreamingProbe {
           ...entry.prepared.metadata,
           provider: stampedRuntime.provider,
           model: stampedRuntime.model,
-        } as ChatMessageMetadata,
+        },
       }
       await BrowserShellStreamingSessionService.sendMessage(
         entry.scopeId,
@@ -161,7 +139,6 @@ export class BrowserShellQueuedMessagesStore {
   private readonly queues = new Map<string, readonly QueuedConversationMessage[]>()
   private readonly draining = new Set<string>()
   private readonly steerReservations = new Set<string>()
-  private readonly composerRegistrations = new Map<string, number>()
   private readonly sessionWatchers = new Map<string, () => void>()
   private readonly listeners = new Set<() => void>()
   private readonly probe: StreamingProbe
@@ -218,44 +195,15 @@ export class BrowserShellQueuedMessagesStore {
     this.setQueue(queueKey(scopeId, conversationId), [])
   }
 
-  /**
-   * A mounted composer registers presence for its conversation. The store owns
-   * ALL draining (there is no separate interactive drain path); registration
-   * only lifts retry suspensions — the user coming back to the conversation is
-   * the signal to try suspended messages again.
-   */
-  registerComposer(scopeId: string, conversationId: string): () => void {
-    const key = queueKey(scopeId, conversationId)
-    this.composerRegistrations.set(key, (this.composerRegistrations.get(key) ?? 0) + 1)
-    const current = this.queues.get(key)
-    if (current?.some((entry) => entry.suspended)) {
-      this.setQueue(key, current.map((entry) => (
-        entry.suspended ? { ...entry, suspended: false, backgroundSendAttempts: 0 } : entry
-      )))
-      this.maybeDrain(key)
-    }
-    let released = false
-    return () => {
-      if (released) return
-      released = true
-      const count = this.composerRegistrations.get(key) ?? 0
-      if (count <= 1) {
-        this.composerRegistrations.delete(key)
-      } else {
-        this.composerRegistrations.set(key, count - 1)
-      }
-    }
-  }
-
-  /** Single-flight guard shared by the composer drain and the background drain. */
-  beginDrain(scopeId: string, conversationId: string): boolean {
+  /** Only one background send per conversation can be in flight. */
+  private beginDrain(scopeId: string, conversationId: string): boolean {
     const key = queueKey(scopeId, conversationId)
     if (this.draining.has(key)) return false
     this.draining.add(key)
     return true
   }
 
-  endDrain(scopeId: string, conversationId: string): void {
+  private endDrain(scopeId: string, conversationId: string): void {
     this.draining.delete(queueKey(scopeId, conversationId))
   }
 
@@ -308,7 +256,7 @@ export class BrowserShellQueuedMessagesStore {
   /**
    * The single drain loop for every conversation and every surface, mounted
    * or not — the sole path from "queued" to "sent". It fires from the session
-   * watcher (streaming-state changes), enqueues, suspension-clears, and its
+   * watcher (streaming-state changes), enqueues, explicit requests, and its
    * own completion chain.
    */
   private maybeDrain(key: string): void {
@@ -324,7 +272,6 @@ export class BrowserShellQueuedMessagesStore {
       queuedMessageId: next.id,
       scopeId: next.scopeId,
       conversationId: next.conversationId,
-      origin: next.origin,
       queuedForMs: Date.now() - next.queuedAtMs,
       attempt: next.backgroundSendAttempts + 1,
       textLength: next.text.length,
@@ -337,13 +284,12 @@ export class BrowserShellQueuedMessagesStore {
           queuedMessageId: next.id,
           scopeId: next.scopeId,
           conversationId: next.conversationId,
-          origin: next.origin,
           attempt: attempts,
           suspended,
           reason: error instanceof Error ? error.message : String(error),
         })
         // Never drop the message: requeue it, suspended after repeated
-        // failures so we stop hammering — a returning composer retries it.
+        // failures so the user can still edit or remove it.
         this.requeueFront({ ...next, backgroundSendAttempts: attempts, suspended })
       })
       .finally(() => {
@@ -373,7 +319,6 @@ export function enqueuePageChatMessage(
     scopeId: context.identity.scopeId,
     sessionId: context.identity.sessionId,
     conversationId: context.identity.conversationId,
-    origin: 'page',
     text: message.displayText,
     ...(message.steerError ? { steerError: message.steerError } : {}),
     inputText: message.inputText ?? message.displayText,
@@ -381,7 +326,6 @@ export function enqueuePageChatMessage(
     quoteAttachments: message.quoteAttachments ?? [],
     prepared: {
       text: message.text,
-      displayText: message.displayText,
       ...(message.runtime ? { runtime: message.runtime } : {}),
       metadata: {
         pageReferences: pageReferencesFromTabAttachments(message.tabAttachments ?? []),

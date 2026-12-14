@@ -994,8 +994,8 @@ public struct RadiusNativeSplitGeometryLayout: Equatable, Sendable {
 ///
 /// These constants intentionally encode the current visual axioms rather than
 /// reading DOM coordinates: the browser card already supplies the outer margin,
-/// so splits add no second inset at the sidebar-facing edge. Other pane edges
-/// retain a three-point inset; adjacent children have an eight-point resize lane.
+/// so splits share its top, bottom, and sidebar-facing edges. Interior edges
+/// and the trailing edge keep a three-point inset around each pane.
 /// The Electron-owned split tree and sizes remain authoritative; AppKit owns
 /// the resulting presentation geometry.
 public enum RadiusNativeSplitPaneGeometryEngine {
@@ -1141,15 +1141,12 @@ public enum RadiusNativeSplitPaneGeometryEngine {
     }
   }
 
-  /// Share the sidebar-facing edge with single-pane chrome. Hit padding belongs
-  /// to the resize control, never to page layout. Internal divider gaps stay put.
   static func paneFrame(_ frame: CGRect, outerBounds: CGRect) -> CGRect {
-    var result = inset(frame, by: childInset)
-    if frame.minX == outerBounds.minX {
-      result.size.width += result.minX - frame.minX
-      result.origin.x = frame.minX
-    }
-    return result
+    let inner = inset(frame, by: childInset)
+    let left = frame.minX == outerBounds.minX ? frame.minX : inner.minX
+    let top = frame.minY == outerBounds.minY ? frame.minY : inner.minY
+    let bottom = frame.maxY == outerBounds.maxY ? frame.maxY : inner.maxY
+    return CGRect(x: left, y: top, width: inner.maxX - left, height: bottom - top)
   }
 
   private static func resolvedSizes(_ sizes: [Double]?, count: Int) -> [Double] {

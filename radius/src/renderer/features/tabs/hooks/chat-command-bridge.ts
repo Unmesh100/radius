@@ -1,42 +1,32 @@
 import type {
   BrowserTabContext,
-  BrowserTabAttachmentDescriptor,
   ChatAttachment,
   ChatMessage,
-  MentionContextDescriptor,
 } from '@inspector/contracts'
 import type { StreamingSessionState } from '@inspector/chat-core'
 import {
   CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
-  type ChatPageReadyCapabilities,
   type ChatPageCommand,
   type ChatPageCommandResult,
   type ChatPageConversationSnapshot,
   type ChatPageGitSnapshot,
   type ChatPageProjectSnapshot,
-  type ChatPageReviewDiffFile,
   type ChatPageSeedSnapshot,
   type ChatPageSnapshot,
 } from '@shared/internal-pages/contracts/chat'
-import { computeChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
-import { capAgentRunsForSnapshot } from '@shared/internal-pages/chat-snapshot-agentruns-cap'
+import { computeChatSnapshotSignature, sameChatSnapshot, type ChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
 import type { CommandOutcome } from '@shared/internal-pages/chat-command-handling'
 import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import {
-  resolveChatLinkNavigationTarget,
   type ChatLinkNavigationTarget,
 } from '@shared/chat/link-navigation'
 import { buildRadiusCoreProjectGitDiffPageUrl } from '@shared/internal-pages/urls'
 import type {
   BrowserShellBrowserViewContext,
-  BrowserShellChatQuoteAttachment,
   BrowserShellPermissionMode,
-  BrowserShellPermissionReplyPayload,
   BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
-import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
-  isPiCodexIntelligenceLevel,
   type PiCodexIntelligenceLevel,
 } from '@shared/pi/codex-runtime-settings'
 import {
@@ -67,10 +57,6 @@ import { browserShellRadiusTurnStore } from '@renderer/features/chat/host/browse
 import { waitForBrowserShellSteerTarget } from '@renderer/features/chat/host/browser-shell-steer-target'
 import { browserShellPendingSteersStore } from '@renderer/features/chat/host/browser-shell-pending-steers-store'
 import { webMessageBuilder } from '@renderer/features/chat/transport/web-message-builder'
-import {
-  hydrateBrowserShellChatTurnJournal,
-  subscribeHydratedBrowserShellActiveTurn,
-} from '@renderer/features/chat/host/browser-shell-chat-turn-hydration'
 import { browserShellChatPersistence } from '@renderer/features/chat/transport/browser-shell-chat-persistence'
 import { mergeRestoredChatHistory } from '@renderer/features/chat/transport/merge-restored-chat-history'
 import { maybeGenerateConversationTitle } from '@renderer/features/chat/services/chat-title-service'
@@ -100,7 +86,6 @@ import { debugProjectGitBranchSync } from '@renderer/features/project-git/debug/
 import { setProjectGitDiffTabStatsFromFiles } from '@renderer/features/tabs/state/project-git-diff-tab-stats-store'
 import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-extras-store'
 import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
-import { normalizeRuntimeSelection } from '@shared/internal-pages/newtab-presentation-seed'
 import { fanOutInternalPageMessage } from '@renderer/features/tabs/internal-pages/newtab-host-bridge-helpers'
 import { postReviewDiffTurnFilesToSplit } from '@renderer/features/tabs/internal-pages/post-review-diff-turn-files'
 import { postAppearanceToInternalPage } from '@renderer/shared/appearance/internal-page-appearance-registry'
@@ -112,8 +97,7 @@ import {
 import type { BrowserTab } from '../runtime/browser-tab-model'
 import type { WebContentsHandle } from '../runtime/tab-manager'
 import type { AppearanceSnapshot } from '@shared/appearance/contracts'
-
-type InternalPageMessagePayload = Record<string, unknown>
+import { summarizeChatPageCommand, toChatPageCommand } from './chat-page-command'
 
 export type InternalPageThemeWebContents = WebContentsHandle & {
   internalPages?: {
@@ -139,83 +123,6 @@ export type ChatBridgeWebContents = WebContentsHandle & {
     whenReady?: () => Promise<unknown>
   }
   sendToInternalPage?: (channel: string, payload?: unknown) => void
-}
-
-function summarizeChatPageCommand(command: ChatPageCommand | null): Record<string, unknown> {
-  if (!command) return { parsed: false }
-  if (command.type === 'send' || command.type === 'steer') {
-    return {
-      parsed: true,
-      type: command.type,
-      chatId: command.chatId,
-      clientMessageId: command.clientMessageId ?? null,
-      textLength: command.text.length,
-      hasHtmlContent: Boolean(command.htmlContent),
-      mentionContextCount: command.mentionContexts?.length ?? 0,
-      imageAttachmentCount: command.imageAttachments?.length ?? 0,
-      quoteAttachmentCount: command.quoteAttachments?.length ?? 0,
-      tabAttachmentCount: command.tabAttachments?.length ?? 0,
-      isResubmit: command.type === 'send' && Boolean(command.resubmit),
-      resubmitMessageIndex: command.type === 'send' ? command.resubmit?.messageIndex ?? null : null,
-      runtimeProvider: command.runtime?.provider ?? null,
-      runtimeModel: command.runtime?.model ?? null,
-      runtimeRevision: command.runtime?.revision ?? null,
-    }
-  }
-  if (command.type === 'open-review-diff') {
-    return {
-      parsed: true,
-      type: command.type,
-      chatId: command.chatId,
-      projectPath: command.projectPath,
-      projectLabel: command.projectLabel ?? null,
-      turnId: command.turnId ?? null,
-      turnIndex: command.turnIndex ?? null,
-      initialFilePath: command.initialFilePath ?? null,
-      fileCount: command.files.length,
-      filePaths: command.files.map((file) => file.path).slice(0, 25),
-    }
-  }
-  if (command.type === 'open-link') {
-    return {
-      parsed: true,
-      type: command.type,
-      targetKind: command.target.kind,
-      url: command.target.url,
-    }
-  }
-  if (command.type === 'set-default-chat-model') {
-    return {
-      parsed: true,
-      type: command.type,
-      model: command.model,
-    }
-  }
-  if (command.type === 'set-default-chat-effort') {
-    return {
-      parsed: true,
-      type: command.type,
-      effort: command.effort,
-    }
-  }
-  if (command.type === 'set-default-chat-permissions') {
-    return {
-      parsed: true,
-      type: command.type,
-      permissionMode: command.permissionMode,
-    }
-  }
-  if ('chatId' in command) {
-    return {
-      parsed: true,
-      type: command.type,
-      chatId: command.chatId,
-    }
-  }
-  return {
-    parsed: true,
-    type: command.type,
-  }
 }
 
 const chatSnapshotRefreshByWebContentsId = new Map<number, () => void>()
@@ -251,20 +158,6 @@ export function postAppearanceStateToInternalPage(
   postProfileStateToInternalPage(wc, profilePayload)
 }
 
-function toMessagePayload(payload: unknown): InternalPageMessagePayload {
-  return payload !== null && typeof payload === 'object' ? payload as InternalPageMessagePayload : {}
-}
-
-function toChatAttachments(value: unknown): ChatAttachment[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const attachments = value.filter((item): item is ChatAttachment => (
-    item !== null &&
-    typeof item === 'object' &&
-    typeof (item as Partial<ChatAttachment>).originalName === 'string'
-  ))
-  return attachments.length > 0 ? attachments : undefined
-}
-
 function queuedEditImageAttachments(entry: QueuedConversationMessage): ChatAttachment[] {
   const attachments = entry.prepared.body.attachments
     ?? entry.prepared.metadata?.attachments
@@ -272,82 +165,6 @@ function queuedEditImageAttachments(entry: QueuedConversationMessage): ChatAttac
     ?? entry.prepared.metadata?.imageAttachments
     ?? []
   return stripTransientAttachmentData(attachments)
-}
-
-function toQuoteAttachments(value: unknown): BrowserShellChatQuoteAttachment[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const attachments = value.flatMap((item) => {
-    const record = toMessagePayload(item)
-    const id = typeof record.id === 'string' ? record.id.trim() : ''
-    const text = typeof record.text === 'string' ? record.text.trim().slice(0, 20_000) : ''
-    return id && text ? [{ id, text }] : []
-  }).slice(0, 10)
-  return attachments.length > 0 ? attachments : undefined
-}
-
-function toReviewDiffFiles(value: unknown): ChatPageReviewDiffFile[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((item) => {
-    const record = toMessagePayload(item)
-    const path = typeof record.path === 'string' ? record.path.trim() : ''
-    if (!path) return []
-    const projectPath = typeof record.projectPath === 'string' ? record.projectPath.trim() : ''
-    const additions = Number(record.additions)
-    const deletions = Number(record.deletions)
-    const firstChangedLine = Number(record.firstChangedLine)
-    return [{
-      path,
-      ...(projectPath ? { projectPath } : {}),
-      additions: Number.isFinite(additions) ? additions : 0,
-      deletions: Number.isFinite(deletions) ? deletions : 0,
-      ...(typeof record.displayDiffContent === 'string' ? { displayDiffContent: record.displayDiffContent } : {}),
-      ...(typeof record.diffContent === 'string' ? { diffContent: record.diffContent } : {}),
-      ...(Number.isFinite(firstChangedLine) ? { firstChangedLine } : {}),
-    }]
-  })
-}
-
-function toTabAttachments(value: unknown): BrowserTabAttachmentDescriptor[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const attachments = value.filter((item): item is BrowserTabAttachmentDescriptor => (
-    item !== null &&
-    typeof item === 'object' &&
-    Array.isArray((item as Partial<BrowserTabAttachmentDescriptor>).tabIds)
-  ))
-  return attachments.length > 0 ? attachments : undefined
-}
-
-function toRuntimeSelectionPatch(value: unknown): Partial<BrowserShellRuntimeSelection> | undefined {
-  const record = toMessagePayload(value)
-  const patch: Partial<BrowserShellRuntimeSelection> = {}
-  if (typeof record.provider === 'string' && record.provider.trim()) {
-    patch.provider = record.provider.trim() as BrowserShellRuntimeSelection['provider']
-  }
-  if (typeof record.model === 'string' && record.model.trim()) {
-    patch.model = record.model.trim()
-  }
-  if (typeof record.credentialSource === 'string' && record.credentialSource.trim()) {
-    patch.credentialSource = record.credentialSource.trim()
-  }
-  if (typeof record.intelligenceLevel === 'string') {
-    patch.intelligenceLevel = record.intelligenceLevel as BrowserShellRuntimeSelection['intelligenceLevel']
-  }
-  if (typeof record.speed === 'string') {
-    patch.speed = record.speed as BrowserShellRuntimeSelection['speed']
-  }
-  if (record.agentExecutionMode === 'project' || record.agentExecutionMode === 'no-project-browsing') {
-    patch.agentExecutionMode = record.agentExecutionMode
-  }
-  if (record.chatMode === 'agent' || record.chatMode === 'plan') {
-    patch.chatMode = record.chatMode
-  }
-  if (typeof record.permissionMode === 'string') {
-    patch.permissionMode = record.permissionMode as BrowserShellRuntimeSelection['permissionMode']
-  }
-  if (typeof record.revision === 'number' && Number.isFinite(record.revision)) {
-    patch.revision = record.revision
-  }
-  return Object.keys(patch).length > 0 ? patch : undefined
 }
 
 /** Convert a chat image attachment's data URL into the steer image wire shape. */
@@ -361,230 +178,6 @@ function toSteerImage(
   const mimeType = attachment.mimeType || match[1]
   if (!mimeType.toLowerCase().startsWith('image/') || !match[1].toLowerCase().startsWith('image/')) return null
   return { type: 'image', mimeType, data: match[2] }
-}
-
-function toChatPageCommand(payload: unknown): ChatPageCommand | null {
-  const message = toMessagePayload(payload)
-  const type = typeof message.type === 'string' ? message.type : ''
-  if (type === 'ready') {
-    const rawCapabilities = message.capabilities && typeof message.capabilities === 'object'
-      ? message.capabilities as Record<string, unknown>
-      : null
-    const surfaceOwnedTurnHydration = rawCapabilities?.surfaceOwnedTurnHydration
-    const capabilities: ChatPageReadyCapabilities | undefined =
-      typeof surfaceOwnedTurnHydration === 'number' && Number.isFinite(surfaceOwnedTurnHydration)
-        ? { surfaceOwnedTurnHydration: Math.max(0, Math.floor(surfaceOwnedTurnHydration)) }
-        : undefined
-    return {
-      type,
-      chatId: typeof message.chatId === 'string' ? message.chatId : null,
-      ...(capabilities ? { capabilities } : {}),
-    }
-  }
-  if (type === 'preview-tab') {
-    const tabId = typeof message.tabId === 'number' && Number.isFinite(message.tabId)
-      ? message.tabId
-      : null
-    return {
-      type,
-      tabId,
-    }
-  }
-  if (
-    type === 'focus-chat-action' &&
-    typeof message.browserTabId === 'number' &&
-    Number.isSafeInteger(message.browserTabId) &&
-    (message.actionKind === 'question' || message.actionKind === 'plan') &&
-    typeof message.actionId === 'string' &&
-    message.actionId.trim()
-  ) {
-    return {
-      type,
-      browserTabId: message.browserTabId,
-      actionKind: message.actionKind,
-      actionId: message.actionId.trim(),
-    }
-  }
-  if ((type === 'send' || type === 'steer') && typeof message.chatId === 'string') {
-    const text = typeof message.text === 'string' ? message.text : ''
-    if (!text.trim()) return null
-    const runtime = toRuntimeSelectionPatch(message.runtime)
-    return {
-      type,
-      chatId: message.chatId,
-      ...(type === 'steer' && typeof message.expectedTurnId === 'string' ? { expectedTurnId: message.expectedTurnId } : {}),
-      ...(message.preserveDraft === true ? { preserveDraft: true } : {}),
-      ...(type === 'send' && message.codexContextRecovery === 'image-limit'
-        ? { codexContextRecovery: 'image-limit' as const } : {}),
-      ...(typeof message.clientMessageId === 'string' ? { clientMessageId: message.clientMessageId } : {}),
-      ...(runtime ? { runtime } : {}),
-      text,
-      ...(typeof message.htmlContent === 'string' ? { htmlContent: message.htmlContent } : {}),
-      ...(Array.isArray(message.mentionContexts)
-        ? { mentionContexts: message.mentionContexts as MentionContextDescriptor[] }
-        : {}),
-      ...(toChatAttachments(message.imageAttachments)
-        ? { imageAttachments: toChatAttachments(message.imageAttachments) }
-        : {}),
-      ...(toQuoteAttachments(message.quoteAttachments)
-        ? { quoteAttachments: toQuoteAttachments(message.quoteAttachments) }
-        : {}),
-      ...(toTabAttachments(message.tabAttachments)
-        ? { tabAttachments: toTabAttachments(message.tabAttachments) }
-        : {}),
-      ...(typeof toMessagePayload(message.resubmit).messageIndex === 'number'
-        ? {
-            resubmit: {
-              messageIndex: Math.max(0, Math.floor(toMessagePayload(message.resubmit).messageIndex as number)),
-            },
-          }
-        : {}),
-    }
-  }
-  if (type === 'queue' && typeof message.chatId === 'string') {
-    const text = typeof message.text === 'string' ? message.text : ''
-    if (!text.trim()) return null
-    const runtime = toRuntimeSelectionPatch(message.runtime)
-    const quoteAttachments = toQuoteAttachments(message.quoteAttachments)
-    return {
-      type,
-      chatId: message.chatId,
-      ...(typeof message.clientMessageId === 'string' ? { clientMessageId: message.clientMessageId } : {}),
-      ...(runtime ? { runtime } : {}),
-      text,
-      ...(typeof message.inputText === 'string' ? { inputText: message.inputText } : {}),
-      ...(typeof message.htmlContent === 'string' ? { htmlContent: message.htmlContent } : {}),
-      ...(Array.isArray(message.mentionContexts)
-        ? { mentionContexts: message.mentionContexts as MentionContextDescriptor[] }
-        : {}),
-      ...(toChatAttachments(message.imageAttachments)
-        ? { imageAttachments: toChatAttachments(message.imageAttachments) }
-        : {}),
-      ...(quoteAttachments ? { quoteAttachments } : {}),
-      ...(toTabAttachments(message.tabAttachments)
-        ? { tabAttachments: toTabAttachments(message.tabAttachments) }
-        : {}),
-    }
-  }
-  if (
-    (type === 'queue-steer' || type === 'queue-remove')
-    && typeof message.chatId === 'string'
-    && typeof message.queuedMessageId === 'string'
-  ) {
-    return { type, chatId: message.chatId, queuedMessageId: message.queuedMessageId }
-  }
-  if (type === 'queue-clear' && typeof message.chatId === 'string') {
-    return { type, chatId: message.chatId }
-  }
-  if (
-    (
-      type === 'cancel' ||
-      type === 'continue' ||
-      type === 'set-draft' ||
-      type === 'select-runtime' ||
-      type === 'update-runtime' ||
-      type === 'generate-title'
-    ) &&
-    typeof message.chatId === 'string'
-  ) {
-    if (type === 'set-draft') {
-      return { type, chatId: message.chatId, value: typeof message.value === 'string' ? message.value : '' }
-    }
-    if (type === 'select-runtime' || type === 'update-runtime') {
-      const runtime = toMessagePayload(message.runtime)
-      return type === 'select-runtime' && message.userPick === true
-        ? { type, chatId: message.chatId, runtime, userPick: true }
-        : { type, chatId: message.chatId, runtime }
-    }
-    if (type === 'generate-title') {
-      const userMessage = typeof message.userMessage === 'string' ? message.userMessage.trim() : ''
-      if (!userMessage) return null
-      return { type, chatId: message.chatId, userMessage }
-    }
-    return { type, chatId: message.chatId }
-  }
-  if (type === 'select-start-runtime') {
-    const runtime = normalizeRuntimeSelection(message.runtime)
-    const revision = toMessagePayload(message.runtime).revision
-    return runtime ? { type, runtime: { ...runtime, ...(typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0 ? { revision } : {}) }, ...(message.userPick === true ? { userPick: true } : {}) } : null
-  }
-  if (type === 'set-default-chat-model') {
-    const model = typeof message.model === 'string' ? message.model.trim() : ''
-    if (!model) return null
-    return { type, model }
-  }
-  if (type === 'set-default-chat-effort') {
-    if (typeof message.effort !== 'string' || !isPiCodexIntelligenceLevel(message.effort)) return null
-    return { type, effort: message.effort }
-  }
-  if (type === 'set-default-chat-permissions') {
-    if (!isBrowserShellPermissionMode(message.permissionMode)) return null
-    return { type, permissionMode: message.permissionMode }
-  }
-  if (type === 'open-link') {
-    const target = toMessagePayload(message.target)
-    const kind = target.kind
-    const url = typeof target.url === 'string' ? target.url.trim() : ''
-    if ((kind !== 'web' && kind !== 'internal-split') || !url) return null
-    const normalizedTarget = resolveChatLinkNavigationTarget(url)
-    if (!normalizedTarget || normalizedTarget.kind !== kind) return null
-    return {
-      type,
-      target: normalizedTarget satisfies ChatLinkNavigationTarget,
-    }
-  }
-  if (type === 'open-review-diff' && typeof message.chatId === 'string') {
-    return {
-      type,
-      chatId: message.chatId,
-      projectPath: typeof message.projectPath === 'string' ? message.projectPath : null,
-      projectLabel: typeof message.projectLabel === 'string' ? message.projectLabel : null,
-      turnId: typeof message.turnId === 'string' ? message.turnId : null,
-      turnIndex: typeof message.turnIndex === 'number' && Number.isSafeInteger(message.turnIndex) && message.turnIndex >= 0
-        ? message.turnIndex
-        : null,
-      initialFilePath: typeof message.initialFilePath === 'string' ? message.initialFilePath : null,
-      files: toReviewDiffFiles(message.files),
-    }
-  }
-  if (type === 'open-settings') {
-    return {
-      type,
-      ...(typeof message.section === 'string' ? { section: message.section } : {}),
-    }
-  }
-  if (type === 'permission-reply') {
-    const payload = toMessagePayload(message.payload)
-    if (
-      typeof payload.requestId === 'string' &&
-      typeof payload.permissionId === 'string' &&
-      typeof payload.decision === 'string'
-    ) {
-      const answers = toQuestionAnswers(payload.answers)
-      return {
-        type,
-        payload: {
-          requestId: payload.requestId,
-          permissionId: payload.permissionId,
-          decision: payload.decision as BrowserShellPermissionReplyPayload['decision'],
-          ...(typeof payload.guidance === 'string' ? { guidance: payload.guidance } : {}),
-          ...(answers ? { answers } : {}),
-        },
-      }
-    }
-  }
-  return null
-}
-
-/** Question-card answers: a plain string→string record, else dropped. */
-function toQuestionAnswers(value: unknown): Record<string, string> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const answers: Record<string, string> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry !== 'string') return null
-    answers[key] = entry
-  }
-  return Object.keys(answers).length > 0 ? answers : null
 }
 
 type ChatHost = ReturnType<typeof useBrowserShellChatHost>
@@ -822,7 +415,6 @@ export function installChatCommandBridge(
   let disposed = false
   let unsubscribeSession: (() => void) | null = null
   let unsubscribeRadiusTurn: (() => void) | null = null
-  let unsubscribeHydratedActiveTurn: (() => void) | null = null
   let unsubscribeProjectGitLiveStatus: (() => void) | null = null
   let liveProjectGitPath: string | null = null
   let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -848,7 +440,17 @@ export function installChatCommandBridge(
     clearTimeout(hostReadySnapshotFallbackTimer)
     hostReadySnapshotFallbackTimer = null
   }
+  // One delivery per document. Keeping only the latest signature releases
+  // old transcript strings when this view navigates to another conversation.
+  const deliveredSnapshot: {
+    signature?: ChatSnapshotSignature
+    messageRevision?: string
+    supportsMessageReferences?: boolean
+  } = {}
   const resetDocumentReadyState = () => {
+    deliveredSnapshot.signature = undefined
+    deliveredSnapshot.messageRevision = undefined
+    deliveredSnapshot.supportsMessageReferences = false
     pageReadyForDocument = false
     completedConversationLookups.clear()
     clearHostReadySnapshotFallback()
@@ -857,21 +459,19 @@ export function installChatCommandBridge(
   let pendingChatActionFocusRequestId = 0
   const pendingChatActionFocusTimerIds = new Set<number>()
   const handledClientMessageIds = new Set<string>()
+  // Both IPC paths can deliver an in-flight command across bridge setup.
+  // A queued steer explicitly releases its id when the user retries.
+  const isDuplicateMessage = (command: Extract<ChatPageCommand, { type: 'send' | 'steer' | 'queue' }>) => {
+    const { chatId, clientMessageId } = command
+    if (!clientMessageId) return false
+    if (handledClientMessageIds.has(clientMessageId)) {
+      logChatSendDebug(`chat-bridge:${command.type}-command-deduped`, { chatId, clientMessageId })
+      return true
+    }
+    handledClientMessageIds.add(clientMessageId)
+    return false
+  }
   const lastFaviconStatusByConversationId = new Map<string, 'streaming' | 'done' | null>()
-  // Last chat:snapshot content signature delivered per conversation. The host
-  // re-runs sendChatSnapshot many times for one page load (the ready/hydrate
-  // cascade) and on every streaming session tick; shipping the snapshot serializes
-  // the WHOLE transcript into a JS source string in the host renderer (the burst
-  // that exhausted the renderer's V8 heap and crash-looped the window). We skip a
-  // send whose rendered content is byte-identical to the last one delivered.
-  // handleReady clears the entry so a (re)mounted page is always re-delivered.
-  const lastSnapshotSignatureByConversationId = new Map<string, string>()
-  // Unknown is intentionally lightweight: native readiness can race ahead of
-  // the page's ready command, and assuming "legacy" in that gap would put the
-  // dangerous fallback on the very first snapshot. An explicit ready without
-  // the capability opts an older bundle into the bounded compatibility path.
-  let turnHydrationMode: 'unknown' | 'surface-owned' | 'legacy' = 'unknown'
-
   const bindProjectGitLiveStatus = (projectPath: string | null) => {
     const normalizedProjectPath = projectPath?.trim() || null
     if (liveProjectGitPath === normalizedProjectPath) return
@@ -929,16 +529,17 @@ export function installChatCommandBridge(
     selected?: SelectedConversation,
     context?: MaybeChatContext,
     seed?: ChatPageSeedSnapshot,
-    sessionState?: Pick<StreamingSessionState<ChatMessage>, 'messages' | 'isStreaming' | 'error' | 'lifecycle'>,
+    sessionState?: Pick<StreamingSessionState<ChatMessage>, 'messages' | 'messageChange' | 'isStreaming' | 'error' | 'lifecycle'>,
   ) => {
     const { conversationFaviconStatusById, getBrowserTabExtras, setConversationHoverPreviewText } = getDeps()
     const activeTab = getTab()
     const storedFaviconStatus = chatId ? conversationFaviconStatusById[chatId] ?? null : null
-    const confirmedMessages = sessionState?.messages ?? (context
-      ? BrowserShellStreamingSessionService.getMessages(context.identity.scopeId, context.identity.sessionId)
-      : [])
+    const state = sessionState ?? (context
+      ? BrowserShellStreamingSessionService.getSession(context.identity.scopeId, context.identity.sessionId)?.state
+      : undefined)
+    const confirmedMessages = state?.messages ?? []
     const messages = context
-      ? browserShellPendingSteersStore.project(context.identity.scopeId, context.identity.sessionId, confirmedMessages)
+      ? browserShellPendingSteersStore.project(context.identity.scopeId, context.identity.sessionId, confirmedMessages, state?.messageChange)
       : confirmedMessages
     if (context && messages.length === 0 && (
       pendingHistoryLoads.has(sessionKeyForContext(context)) || initializingHistorySessions.has(sessionKeyForContext(context))
@@ -977,8 +578,6 @@ export function installChatCommandBridge(
     }
     const pendingActiveTurnIndex = resolvePendingReplacementIndex(sessionState?.lifecycle)
     const surfaceBinding = getSurfaceBinding()
-    const rawAgentRuns = radiusTurnSnapshot?.agentRuns ?? []
-    const includeLegacyAgentRuns = turnHydrationMode === 'legacy'
     const snapshotTabId = selected?.browserTabId ?? activeTab?.tabId
     // A draft seeded from a remembered pick reports it, so its page never
     // falls back to a shared default that a later pick elsewhere could move.
@@ -1016,7 +615,7 @@ export function installChatCommandBridge(
         messageCount: messages.length,
         messages,
         // The active turn id lets the surface attach its local reducer to the
-        // raw event stream. Modern pages never receive agentRuns here.
+        // raw event stream.
         activeTurnId: radiusTurnSnapshot?.activeTurnId ?? null,
         activeTurnIndex: radiusTurnSnapshot?.activeTurnIndex ?? pendingActiveTurnIndex,
       },
@@ -1057,24 +656,14 @@ export function installChatCommandBridge(
     }
     const baseSession = basePayload.session
     if (!baseSession) return
-    // Drop a send whose rendered content is identical to the last one already
-    // delivered for this conversation. Posting serializes the whole transcript
-    // into a JS source string in the host renderer; the page-load ready/hydrate
-    // cascade fires sendChatSnapshot ~8x with byte-identical payloads, and that
-    // burst is what exhausted the renderer V8 heap and crash-looped the window.
-    // handleReady clears the entry first so a (re)mounted page is never starved.
-    // Compute identity against the existing store graph before constructing
-    // the capped fallback. For modern pages this signature is lightweight; for
-    // old pages the shallow wrapper lets the existing agent-run fold detect a
-    // changed journal without cloning it first.
-    const signaturePayload = includeLegacyAgentRuns
-      ? {
-          ...basePayload,
-          session: { ...baseSession, agentRuns: rawAgentRuns },
-        }
-      : basePayload
-    const snapshotSignature = computeChatSnapshotSignature(signaturePayload)
-    if (chatId && lastSnapshotSignatureByConversationId.get(chatId) === snapshotSignature) {
+    const snapshotSignature = computeChatSnapshotSignature(basePayload, deliveredSnapshot.signature,
+      state?.messageChange && {
+        ...state.messageChange,
+        confirmed: confirmedMessages.length,
+        projection: messages === confirmedMessages ? undefined : messages,
+      })
+    const sameMessages = deliveredSnapshot.signature?.messages === snapshotSignature.messages
+    if (chatId && sameMessages && sameChatSnapshot(deliveredSnapshot.signature, snapshotSignature)) {
       debugProjectGitBranchSync('chat-host:snapshot-skipped-unchanged', {
         browserTabId: activeTab?.tabId ?? null,
         chatId,
@@ -1089,16 +678,17 @@ export function installChatCommandBridge(
       })
       return
     }
-    if (chatId) lastSnapshotSignatureByConversationId.set(chatId, snapshotSignature)
-    const payload: ChatPageSnapshot = includeLegacyAgentRuns
-      ? {
-          ...basePayload,
-          session: {
-            ...baseSession,
-            agentRuns: capAgentRunsForSnapshot(rawAgentRuns),
-          },
-        }
-      : basePayload
+    // Only an opted-in document can reuse a prefix. The signature includes
+    // the binding, so a different session or a forced replay always starts at 0.
+    if (chatId && messages.length && deliveredSnapshot.supportsMessageReferences) {
+      const baseRevision = deliveredSnapshot.messageRevision
+      const start = snapshotSignature.unchangedMessageCount
+      baseSession.messageRevision = sameMessages && baseRevision ? baseRevision : crypto.randomUUID()
+      if (baseRevision && start > 0) {
+        baseSession.messagePatch = { baseRevision, start, messages: messages.slice(start) }
+        delete baseSession.messages
+      }
+    }
     logChatSendDebug('chat-bridge:send-snapshot', {
       browserTabId: activeTab?.tabId ?? -1,
       webContentsId: wc.id,
@@ -1106,8 +696,7 @@ export function installChatCommandBridge(
       exists,
       isStreaming,
       messageCount: messages.length,
-      agentRunCount: radiusTurnSnapshot?.agentRuns.length ?? 0,
-      hasError: Boolean(payload.session?.errorMessage),
+      hasError: Boolean(baseSession.errorMessage),
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
       currentBranch: git.currentBranch,
@@ -1118,7 +707,9 @@ export function installChatCommandBridge(
       runtimeChatMode: context?.runtime.chatMode ?? 'agent',
     })
     setRadiusCoreSurfaceChatConversationScope(wc, chatId)
-    wc.internalPages?.postMessage?.('chat:snapshot', payload)
+    wc.internalPages?.postMessage?.('chat:snapshot', basePayload)
+    deliveredSnapshot.messageRevision = baseSession.messageRevision
+    deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
     debugProjectGitBranchSync('chat-host:snapshot-sent', {
       browserTabId: activeTab?.tabId ?? null,
       chatId,
@@ -1266,58 +857,6 @@ export function installChatCommandBridge(
     return { identity: selected, context }
   }
 
-  const bindHydratedActiveTurn = (context: ResolvedChatContext) => {
-    unsubscribeHydratedActiveTurn?.()
-    unsubscribeHydratedActiveTurn = subscribeHydratedBrowserShellActiveTurn({
-      scopeId: context.identity.scopeId,
-      sessionId: context.identity.sessionId,
-      conversationId: context.identity.conversationId,
-    })
-  }
-
-  const hydrateTurnJournal = async (
-    selected: ActiveConversationIdentity,
-    context: ResolvedChatContext,
-    seed?: ChatPageSeedSnapshot,
-  ) => {
-    // The current internal page owns bounded event hydration and reduction.
-    // Only an explicitly detected old bundle needs the host-side fallback.
-    if (turnHydrationMode !== 'legacy') return
-    const existingTurnSnapshot = browserShellRadiusTurnStore.getSnapshot(
-      context.identity.scopeId,
-      context.identity.sessionId,
-    )
-    if (existingTurnSnapshot.activeTurnHydrated && existingTurnSnapshot.isStreaming) {
-      bindHydratedActiveTurn(context)
-    }
-    if (existingTurnSnapshot.isStreaming || existingTurnSnapshot.state.events.length > 0) return
-
-    try {
-      const hydrated = await hydrateBrowserShellChatTurnJournal({
-        conversationId: selected.conversation.id,
-        projectPath: context.identity.projectPath ?? context.identity.cwdPath ?? null,
-        scopeId: context.identity.scopeId,
-        sessionId: context.identity.sessionId,
-      })
-      if (!hydrated) return
-      bindHydratedActiveTurn(context)
-      const latestSession = latestSessionForSnapshot(selected, context)
-      sendChatSnapshot(
-        latestSession.identity.conversation.id,
-        true,
-        latestSession.identity.conversation.label,
-        latestSession.identity,
-        latestSession.context,
-        seed,
-      )
-    } catch (error) {
-      warnChatSendDebug('chat-bridge:hydrate-turn-journal-failed', {
-        chatId: selected.conversation.id,
-        message: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }
-
   const refreshSessionHistory = (
     selected: ActiveConversationIdentity,
     context: ResolvedChatContext,
@@ -1391,7 +930,6 @@ export function installChatCommandBridge(
     // subscriptions: that re-pushes/flickers the surface and can drop an
     // in-flight send. selectedSession/context were already refreshed above.
     if (sameSessionLive) {
-      if (turnHydrationMode === 'legacy') void hydrateTurnJournal(selected, context, seed)
       if (refreshHistory) await refreshSessionHistory(selected, context, seed)
       return
     }
@@ -1445,24 +983,11 @@ export function installChatCommandBridge(
       },
       context.identity.cwdPath,
     )
-    // The surface now reduces agent runs locally from the raw turn event
-    // stream, so the host no longer pushes a snapshot on every reduced event
-    // (the high-frequency, paint-coupled push that froze streaming). We only
-    // notify the surface when the turn LIFECYCLE changes — a turn starts
-    // (activeTurnId appears, so the surface can subscribe) or ends — which is
-    // low-frequency and safe.
-    let lastTurnLifecycleKey: string | null = null
+    // Only turn lifecycle changes publish here. Pages consume event batches directly.
     unsubscribeRadiusTurn = browserShellRadiusTurnStore.subscribe(
       context.identity.scopeId,
       context.identity.sessionId,
       () => {
-        const turnSnapshot = browserShellRadiusTurnStore.getSnapshot(
-          context.identity.scopeId,
-          context.identity.sessionId,
-        )
-        const lifecycleKey = `${turnSnapshot.activeTurnId ?? ''}|${turnSnapshot.activeTurnIndex ?? ''}|${turnSnapshot.isStreaming}|${turnSnapshot.end ? 'ended' : 'live'}`
-        if (lifecycleKey === lastTurnLifecycleKey) return
-        lastTurnLifecycleKey = lifecycleKey
         const latestSession = latestSessionForSnapshot(selected, context)
         sendChatSnapshot(
           latestSession.identity.conversation.id,
@@ -1474,7 +999,6 @@ export function installChatCommandBridge(
         )
       },
     )
-    if (turnHydrationMode === 'legacy') void hydrateTurnJournal(selected, context, seed)
 
     await refreshSessionHistory(selected, context, seed)
   }
@@ -1541,7 +1065,7 @@ export function installChatCommandBridge(
     // React's own ready for the same document keep the entry: the byte-identical
     // multi-hundred-KB transcript would otherwise be serialized into the page
     // once per retry while the page is still parsing its first copy.
-    if (effectiveChatId && replayDocumentState) lastSnapshotSignatureByConversationId.delete(effectiveChatId)
+    if (replayDocumentState) deliveredSnapshot.signature = undefined
     logChatSendDebug('chat-bridge:ready', {
       browserTabId: activeTab.tabId,
       webContentsId: wc.id,
@@ -1723,20 +1247,7 @@ export function installChatCommandBridge(
       browserShellQueuedMessagesStore.requeueFront({ ...fallbackQueuedMessage, ...(reason ? { steerError: reason } : {}) })
       settleQueueSteerReservation()
     }
-    // The bridge receives each chat:command twice (internalPages.onMessage +
-    // the raw-IPC listener). handleSendCommand dedupes by clientMessageId;
-    // steer must too, or one steer becomes two chatTurnSteer calls (two
-    // "Steered conversation" notices + two duplicated bubbles).
-    if (command.clientMessageId) {
-      if (handledClientMessageIds.has(command.clientMessageId)) {
-        logChatSendDebug('chat-bridge:steer-command-deduped', {
-          chatId: command.chatId,
-          clientMessageId: command.clientMessageId,
-        })
-        return { handled: true }
-      }
-      handledClientMessageIds.add(command.clientMessageId)
-    }
+    if (isDuplicateMessage(command)) return { handled: true }
     const session = ensureCommandSession(command.chatId, command.runtime, 'steer')
     if (!session) {
       restoreFallbackQueuedMessage()
@@ -1872,7 +1383,7 @@ export function installChatCommandBridge(
             provider: session.context.runtime.provider,
             model: session.context.runtime.model,
             ...(command.clientMessageId ? { clientMessageId: command.clientMessageId } : {}),
-            // Mark as a steer (matches use-chat-send.ts) so the transcript treats
+            // Mark as a steer so the transcript treats
             // it as an intra-turn user entry: rendered INLINE within the active
             // turn's agent content at the right position.
             delivery: 'steer',
@@ -1916,16 +1427,7 @@ export function installChatCommandBridge(
       browserTabId: getTab()?.tabId ?? -1,
       ...summarizeChatPageCommand(command),
     })
-    if (command.clientMessageId) {
-      if (handledClientMessageIds.has(command.clientMessageId)) {
-        logChatSendDebug('chat-bridge:send-command-deduped', {
-          chatId: command.chatId,
-          clientMessageId: command.clientMessageId,
-        })
-        return
-      }
-      handledClientMessageIds.add(command.clientMessageId)
-    }
+    if (isDuplicateMessage(command)) return
     const session = ensureCommandSession(command.chatId, command.runtime, 'send')
     if (!session) {
       warnChatSendDebug('chat-bridge:send-command-no-session', {
@@ -2206,16 +1708,7 @@ export function installChatCommandBridge(
   const handleQueueCommand = (
     command: Extract<ChatPageCommand, { type: 'queue' }>,
   ): CommandOutcome => {
-    if (command.clientMessageId) {
-      if (handledClientMessageIds.has(command.clientMessageId)) {
-        logChatSendDebug('chat-bridge:queue-command-deduped', {
-          chatId: command.chatId,
-          clientMessageId: command.clientMessageId,
-        })
-        return { handled: true }
-      }
-      handledClientMessageIds.add(command.clientMessageId)
-    }
+    if (isDuplicateMessage(command)) return { handled: true }
     const session = ensureCommandSession(command.chatId, command.runtime, 'send')
     if (!session) return { handled: false, reason: 'queue: no session for chat' }
     const trimmed = command.text.trim()
@@ -2324,11 +1817,10 @@ export function installChatCommandBridge(
     [K in ChatPageCommand['type']]: (command: Extract<ChatPageCommand, { type: K }>) => CommandOutcome
   } = {
     ready: (command) => {
-      turnHydrationMode =
-        (command.capabilities?.surfaceOwnedTurnHydration ?? 0) >=
-          CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
-          ? 'surface-owned'
-          : 'legacy'
+      deliveredSnapshot.supportsMessageReferences =
+        (command.capabilities?.surfaceOwnedTurnHydration ?? 0) >= CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
+        && command.capabilities?.messageReferences === true
+      if (command.requireMessages) deliveredSnapshot.signature = undefined
       handleReady(command.chatId, true, 'page')
       return { handled: true }
     },
@@ -2682,22 +2174,15 @@ export function installChatCommandBridge(
   }
   // Every installed bridge hears these window events; only the bridge whose
   // own tab is targeted posts to its page.
-  const onNewtabTerminalToggle = (event: Event) => {
+  const onTerminalToggle = (event: Event) => {
     const detail = (event as CustomEvent<{ browserTabId?: number; focusIfOpen?: boolean }>).detail
-    const matchesOwnTab = detail?.browserTabId === getTab()?.tabId
-    if (!matchesOwnTab) return
+    if (detail?.browserTabId !== getTab()?.tabId) return
     postTerminalToggleToInternalPage({ focusIfOpen: detail?.focusIfOpen === true })
   }
-  const onProjectTerminalToggle = (event: Event) => {
-    const detail = (event as CustomEvent<{ browserTabId?: number; focusIfOpen?: boolean }>).detail
-    const matchesOwnTab = detail?.browserTabId === getTab()?.tabId
-    if (!matchesOwnTab) return
-    postTerminalToggleToInternalPage({ focusIfOpen: detail?.focusIfOpen === true })
+  for (const channel of ['browser-shell:newtab-terminal-toggle', 'browser-shell:project-terminal-toggle']) {
+    window.addEventListener(channel, onTerminalToggle)
+    commandCleanups.push(() => window.removeEventListener(channel, onTerminalToggle))
   }
-  window.addEventListener('browser-shell:newtab-terminal-toggle', onNewtabTerminalToggle)
-  window.addEventListener('browser-shell:project-terminal-toggle', onProjectTerminalToggle)
-  commandCleanups.push(() => window.removeEventListener('browser-shell:newtab-terminal-toggle', onNewtabTerminalToggle))
-  commandCleanups.push(() => window.removeEventListener('browser-shell:project-terminal-toggle', onProjectTerminalToggle))
   const rawWebContents = wc as InternalPageRawIpcWebContents
   if (
     typeof rawWebContents.addEventListener === 'function' &&
@@ -2760,7 +2245,7 @@ export function installChatCommandBridge(
 
   // whenReady() and observeState() both report the *same* initial ready event
   // when the bridge installs before the contentview is ready (a fresh load),
-  // which would run handleReady — and thus bindLiveSession/hydrateTurnJournal —
+  // which would run handleReady — and thus bindLiveSession —
   // twice in one tick. Dedupe with a per-load flag that is reset whenever the
   // page leaves the ready state (a reload), so reload recovery still re-fires.
   let readyHandledForCurrentLoad = false
@@ -2784,7 +2269,6 @@ export function installChatCommandBridge(
     hasReadyChatDocument = false
     readyHandledForCurrentLoad = false
     lastObservedReady = false
-    turnHydrationMode = 'unknown'
     historyBindingGeneration += 1
     loadedHistorySessions.clear()
     resetDocumentReadyState()
@@ -2805,7 +2289,6 @@ export function installChatCommandBridge(
     // flag so the next becameReady transition recovers the restored chat.
     if (!ready) {
       readyHandledForCurrentLoad = false
-      turnHydrationMode = 'unknown'
       if (lastObservedReady) {
         hasReadyChatDocument = false
         historyBindingGeneration += 1
@@ -2877,7 +2360,6 @@ export function installChatCommandBridge(
     disposed = true
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
-    unsubscribeHydratedActiveTurn?.()
     unsubscribeProjectGitLiveStatus?.()
     if (saveTimer) clearTimeout(saveTimer)
     if (activeTabSnapshotRefreshTimer) clearTimeout(activeTabSnapshotRefreshTimer)

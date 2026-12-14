@@ -128,3 +128,26 @@ test('system notices survive the out-of-order rebuild exactly once', () => {
     'Compaction failed: Not enough messages to compact.',
   ])
 })
+
+test('run metadata follows appends, duplicate delivery, backfill, late hints and reset', () => {
+  const reducer = new RadiusAgentEventReducer()
+  const hints = new Map<string, number>()
+  reducer.applyRetained([turnEvents[2]])
+  const first = reducer.getRunMetadata('run-1', hints)
+  assert.equal(first?.turnId, 'turn-1')
+  assert.equal(first?.turnIndex, undefined)
+  assert.equal(first?.eventCount, 1)
+  reducer.applyRetained([turnEvents[2], turnEvents[3]])
+  assert.equal(reducer.getRunMetadata('run-1', hints)?.eventCount, 2)
+  reducer.applyRetained([turnEvents[1], event(1, 'turn.started', { origin: 'agent', parentTurnIndex: 2 })])
+  hints.set('turn-1', 5)
+  assert.deepEqual(reducer.getRunMetadata('run-1', hints), {
+    turnId: 'turn-1', turnIndex: 5, revision: 4, eventCount: 4, parentTurnIndex: 2,
+  })
+  hints.set('turn-1', 0)
+  assert.equal(reducer.getRunMetadata('run-1', hints)?.turnIndex, 0)
+  reducer.reset()
+  assert.equal(reducer.getRunMetadata('run-1', hints), undefined)
+  reducer.applyRetained([turnEvents[0]])
+  assert.equal(reducer.getRunMetadata('run-1', hints)?.parentTurnIndex, undefined)
+})

@@ -74,13 +74,27 @@ test('reconnect rows match their deterministic geometry', { timeout: 120_000 }, 
   assert.equal(measurements.length, 6)
   for (const measurement of measurements) {
     await t.test(`${measurement.mode}, ${measurement.width}px`, () => {
-      assert.equal(measurement.rowHeights.length, 4, 'All reconnect notices stay visible')
-      assert.equal(measurement.active, measurement.mode === 'active')
-      if (measurement.mode !== 'active') assert.equal(measurement.expanded, 'false')
-      assert.deepEqual(measurement.gaps, [8, 8, 8, 8],
-        'The first row below the header/divider must match subsequent row gaps')
-      assert.deepEqual(measurement.lineHeights, [20, 20, 20, 20])
       assert.deepEqual(measurement.expectedHeights, [28, 28, 28, 28])
+      if (measurement.mode === 'pending') {
+        assert.equal(measurement.title, null)
+        assert.equal(measurement.expanded, undefined)
+        assert.deepEqual(measurement.rowHeights, [])
+        assert.deepEqual(measurement.skeletonHeights, [measurement.expectedContentHeight],
+          'One placeholder reserves the full response without duplicating reconnect notices')
+        return
+      }
+      assert.deepEqual(measurement.skeletonHeights, [])
+      if (measurement.mode === 'active') {
+        assert.match(measurement.title, /^Working for /)
+        assert.equal(measurement.expanded, undefined, 'The active status is static')
+      } else {
+        assert.equal(measurement.title, 'Worked')
+        assert.equal(measurement.expanded, 'false')
+      }
+      assert.equal(measurement.rowHeights.length, 4, 'All reconnect notices stay visible')
+      assert.deepEqual(measurement.gaps, [8, 8, 8, 8],
+        'The first row below the header must match subsequent row gaps')
+      assert.deepEqual(measurement.lineHeights, [20, 20, 20, 20])
       assert.deepEqual(measurement.rowHeights, measurement.expectedHeights,
         'Rendered row heights must match the virtualization layout plan')
     })

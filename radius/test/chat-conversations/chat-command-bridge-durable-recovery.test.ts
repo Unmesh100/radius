@@ -39,7 +39,7 @@ function fixture() {
   const sandbox = {
     historyBindingGeneration: 0, disposed: false, pageReadyForDocument: false,
     pendingConversationLookups: new Map<string, Promise<void>>(), completedConversationLookups: new Set<string>(),
-    lastSnapshotSignatureByConversationId: new Map(), wc: { id: 77 },
+    deliveredSnapshot: {}, wc: { id: 77 },
     getTab: () => tab, getDeps: () => deps, getSurfaceBinding: () => undefined,
     parseChatPageUrl, isChatPageUrl, getBrowserTabChromeTitle: () => 'Saved chat',
     clearHostReadySnapshotFallback: noop, dispatchNewtabReady: noop,

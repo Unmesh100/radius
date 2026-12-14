@@ -1310,3 +1310,65 @@ test('suppresses successful SessionStart:resume hook noise during post-move cont
   assert.equal(failed[0]?.kind, 'tool.completed')
   assert.equal(failed[0]?.status, 'failed')
 })
+
+test('file previews decode split escapes, ignore nested keys and isolate parallel tool calls', () => {
+  const adapter = new ClaudeCodeCanonicalEventNormalizer('run', true)
+  const stream = (event: object) => adapter.normalize({ type: 'stream_event', event } as SDKMessage)
+  const open = (index: number, name: string) => stream({
+    type: 'content_block_start', index, content_block: { type: 'tool_use', id: 'tool-' + index, name, input: {} },
+  })
+  const feed = (index: number, partial_json: string) => stream({
+    type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json },
+  })
+
+  assert.deepEqual(open(0, 'Write'), [])
+  assert.deepEqual(open(1, 'Edit'), [])
+  assert.deepEqual(open(2, 'Bash'), [])
+  assert.deepEqual(feed(2, '{"file_path":"ignore.txt","command":"ls"}'), [])
+  const path = 'C:\\project\\quote " and ✨.ts'
+  const input = { nested: [{ file_path: 'wrong' }], content: '{"file_path":"fake"}', file_path: path }
+  const json = JSON.stringify(input)
+  const firstHalf = json.slice(0, -5)
+  for (const char of firstHalf) assert.deepEqual(feed(0, char), [])
+  assert.deepEqual(feed(1, '{"pa'), [])
+  const other = feed(1, 'th":"real.md",')
+  assert.equal(other[0].kind, 'tool.started')
+  assert.equal(other[0].payload?.toolId, 'tool-1')
+  assert.deepEqual(other[0].payload?.args, { path: 'real.md' })
+  const preview = [...json.slice(-5)].flatMap(char => feed(0, char))
+  assert.equal(preview.length, 1)
+  assert.equal(preview[0].kind, 'tool.started')
+  assert.equal(preview[0].payload?.toolId, 'tool-0')
+  assert.deepEqual(preview[0].payload?.args, { file_path: path })
+  assert.deepEqual(stream({ type: 'content_block_stop', index: 0 })[0].payload?.args, input)
+  assert.deepEqual(feed(1, '"old_string":"original"'), [])
+  stream({ type: 'message_start', message: { id: 'next' } })
+  assert.deepEqual(stream({ type: 'content_block_stop', index: 1 }), [])
+})
+
+test('file activity waits for a path even with other initial arguments, and shows an initial path immediately', () => {
+  const adapter = new ClaudeCodeCanonicalEventNormalizer('run', true)
+  const open = (index: number, input: Record<string, string>) => adapter.normalize({
+    type: 'stream_event',
+    event: {
+      type: 'content_block_start', index,
+      content_block: { type: 'tool_use', id: 'edit-' + index, name: 'Edit', input },
+    },
+  } as SDKMessage)
+  assert.deepEqual(open(0, { old_string: 'before' }), [])
+  const named = open(1, { file_path: 'known.ts' })
+  assert.equal(named.length, 1)
+  assert.equal(named[0].kind, 'tool.started')
+  assert.deepEqual(named[0].payload?.args, { file_path: 'known.ts' })
+})
+
+test('aggregate arguments win over a provisional path and are not repeated on block stop', () => {
+  const adapter = new ClaudeCodeCanonicalEventNormalizer('run', true)
+  const stream = (event: object) => adapter.normalize({ type: 'stream_event', event } as SDKMessage)
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'Write', id: 'w', input: {} } })
+  stream({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file_path":"preview.ts","content":' } })
+  const input = { file_path: 'actual.ts', content: 'complete' }
+  const full = adapter.normalize(assistantToolUse({ toolId: 'w', toolName: 'Write', input }))
+  assert.deepEqual(full[0].payload?.args, input)
+  assert.deepEqual(stream({ type: 'content_block_stop', index: 0 }), [])
+})

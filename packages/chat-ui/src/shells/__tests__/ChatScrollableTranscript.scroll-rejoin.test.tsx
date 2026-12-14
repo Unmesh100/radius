@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
 
 import type { AgentRunEntry } from '@inspector/chat-core'
+import { AgentStreamingContext } from '../../contexts/AgentStreamingContext'
+import * as layout from '../chatTurnDeterministicLayout'
+import * as virtualization from '../chatTurnVirtualization'
 import { ChatScrollableTranscript } from '../ChatScrollableTranscript'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -128,6 +131,100 @@ describe('scroll follow rejoin threshold', () => {
     expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP)
     return scroll
   }
+
+  it('starts observing the viewport when the empty state is replaced by history', async () => {
+    await act(async () => {
+      root.render(<ChatScrollableTranscript
+        userMessageEntries={[]}
+        agentRunEntries={[]}
+        renderUserMessage={renderUser}
+        renderAgentItem={renderAgent}
+        renderEmptyState={() => <p>Empty</p>}
+        virtualizeTurnGroups={virtualize}
+        scrollToBottomOnMount
+      />)
+    })
+    expect(container.textContent).toBe('Empty')
+    const scroll = await mountAtBottom()
+    scrollHeight += 200
+    await act(async () => { scroll.appendChild(document.createElement('div')) })
+    await act(async () => flushFrames())
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP + 200)
+  })
+
+  it('honors a wheel gesture between a structural update and its scheduled bottom pin', async () => {
+    const scroll = await mountAtBottom()
+    await act(async () => { scroll.appendChild(document.createElement('div')) })
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+      scroll.scrollTop = MAX_SCROLL_TOP - 100
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 100)
+  })
+
+  it('isolates streamed text from mounted replies and offscreen layout, then accepts history replacement', async () => {
+    const estimate = vi.spyOn(layout, 'getCachedChatUserMessageHeight')
+    const offsets = vi.spyOn(virtualization.ChatRowOffsets, 'fromHeights')
+    const rendered = vi.fn()
+    function Reply({ text }: { text: string }) {
+      const { isStreaming } = React.useContext(AgentStreamingContext)
+      rendered(text)
+      return <p>{text} {isStreaming ? 'busy' : 'idle'}</p>
+    }
+    const renderReply = (item: AgentRunEntry['items'][number]) =>
+      item.kind === 'assistant' ? <Reply text={item.text} /> : null
+    const runs = makeRuns('first', false)
+    const update = async (text: string, isStreaming = true) => {
+      const next = [...runs.slice(0, -1), makeRuns(text, !isStreaming).at(-1)!]
+      await act(async () => root.render(<ChatScrollableTranscript
+        userMessageEntries={users}
+        agentRunEntries={next}
+        renderUserMessage={renderUser}
+        renderAgentItem={renderReply}
+        isStreaming={isStreaming}
+        virtualizeTurnGroups={virtualize}
+        scrollToBottomOnMount
+        suppressEmptyState
+      />))
+    }
+    await update('first')
+    expect(container.textContent).toContain('Answer 28 busy')
+    expect(estimate).toHaveBeenCalled()
+    rendered.mockClear()
+    estimate.mockClear()
+    offsets.mockClear()
+    await update('next token')
+    expect(container.textContent).toContain('next token busy')
+    expect(rendered.mock.calls.flat()).toEqual(['next token'])
+    expect(estimate).not.toHaveBeenCalled()
+    expect(offsets).not.toHaveBeenCalled()
+
+    const replacement = makeRuns()[28]!
+    runs[28] = { ...replacement, items: [{ kind: 'assistant', runId: replacement.runId,
+      segmentId: 'answer-28', key: 'answer-28', text: 'Restored!', isFinal: true }] }
+    await update('more')
+    expect(container.textContent).toContain('Restored! busy')
+    expect(container.textContent).toContain('more busy')
+    await update('complete', false)
+    expect(container.textContent).toContain('Restored! idle')
+    expect(container.textContent).toContain('complete idle')
+  })
+
+  it('reuses row offsets while only the viewport moves', async () => {
+    const offsets = vi.spyOn(virtualization.ChatRowOffsets, 'fromHeights')
+    const scroll = await mountAtBottom()
+    expect(offsets).toHaveBeenCalled()
+    offsets.mockClear()
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -600 }))
+      scroll.scrollTop -= 600
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(offsets).not.toHaveBeenCalled()
+  })
 
   it('does not snap back to the bottom on a small downward scroll 30px above the bottom when idle', async () => {
     const scroll = await mountAtBottom(false)
@@ -394,6 +491,21 @@ describe('scroll follow rejoin threshold', () => {
       })
       return Number.parseFloat(tailRow(scroll).style.height) || 0
     }
+
+    it('remeasures a growing reply without estimating historical turns again', async () => {
+      const scroll = await mountAtBottom(true)
+      await settle(scroll)
+      const estimate = vi.spyOn(layout, 'getCachedChatUserMessageHeight')
+      const turn = tailRow(scroll).querySelector<HTMLElement>('[data-chat-turn-group="true"]')!
+      const observer = observers.find(entry => entry.targets.has(turn))!
+      Object.defineProperty(turn, 'offsetHeight', { configurable: true, value: 850 })
+      await act(async () => {
+        observer.callback([{ target: turn } as ResizeObserverEntry], {} as ResizeObserver)
+        reportTailHeight(scroll, 850)
+      })
+      expect(tailRow(scroll).style.height).toBe('850px')
+      expect(estimate).not.toHaveBeenCalled()
+    })
 
     it('reserves the grown tail and pins the bottom before paint when a stopped turn flushes', async () => {
       const scroll = await mountAtBottom(true)

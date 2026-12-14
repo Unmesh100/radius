@@ -77,7 +77,7 @@ test('terminal clone identity is fresh while explicit transfer retains instances
 
 test('main URL creation uses one semantic native placement and never calls a renderer or repairs rejection', async () => {
   const calls: Record<string, unknown>[] = []
-  const window = { isDestroyed: () => false, getBrowserTabModelSnapshot: model,
+  const window = { isDestroyed: () => false, getBrowserTabObservationToken: () => null, getBrowserTabModelSnapshot: model,
     getBrowserTab: (id: number) => ({ id, focused: true }),
     applyBrowserTabModelTransaction() { throw Error('No repair') }, requestCloseBrowserTab() { throw Error('No fallback') },
     createPlacedBrowserTab(options: Record<string, unknown>) {
@@ -106,7 +106,7 @@ test('terminal transfer is inert until its native id exists and late authorizati
   for (const change of ['none', 'revoked', 'navigated', 'closed'] as const) {
     const native = model(), calls: unknown[][] = []
     let allowed = true
-    const window = { isDestroyed: () => false, getBrowserTabModelSnapshot: () => native,
+    const window = { isDestroyed: () => false, getBrowserTabObservationToken: () => null, getBrowserTabModelSnapshot: () => native,
       applyBrowserTabModelTransaction() { throw Error('No repair') }, requestCloseBrowserTab() { throw Error('No fallback') },
       getBrowserTab: (id: number) => native.states.some(tab => tab.id === id) ? { id, webContentsHandleId: id, focused: true } : null,
       createPlacedBrowserTab(options: Record<string, unknown>) {
@@ -142,6 +142,7 @@ for (const kind of ['terminal', 'chat', 'web'] as const) {
       let created = false
       const window = { isDestroyed: () => created && change === 'destroyed',
         getBrowserTabModelSnapshot: model,
+        getBrowserTabObservationToken: () => null,
         applyBrowserTabModelTransaction() { throw Error('No repair') },
         requestCloseBrowserTab() { throw Error('No fallback') },
         getBrowserTab: (id: number) => change === 'closed' ? null : { id, focused: change !== 'switched' },

@@ -97,7 +97,7 @@ export function generalSettingsUpdateRow(state: BrowserShellUpdateState): Native
   return { id: 'general-update', label: `Radius ${state.currentVersion}`, leadingIcon: 'app-icon',
     description: `${detail}${recency}${state.updateChecksEnabled && !state.canDownload && !state.canInstall ? ' Checks every hour.' : ''}`.trim(),
     buttonLabel: view.action === 'check-for-updates' && view.enabled ? 'Check Now' : view.buttonLabel,
-    buttonEnabled: view.enabled, statusAccessory: view.statusAccessory, reserveStatusAccessory: true,
+    buttonEnabled: view.enabled, statusAccessory: view.statusAccessory,
     actionPayload: { type: view.action },
   }
 }

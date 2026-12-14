@@ -71,8 +71,8 @@ test('first submitted message stays visible across acceptance and start-screen c
   const report = stdout.split('\n').find((line) => line.startsWith(marker))
   assert.ok(report, `Missing browser measurements: ${stdout}`)
   const measurements = JSON.parse(report.slice(marker.length))
-  assert.equal(measurements.length, 8)
+  assert.equal(measurements.length, 12)
   assert.deepEqual(measurements.map((measurement: { height: number; reduced: boolean; confirmAt: number }) =>
     [measurement.height, measurement.reduced, measurement.confirmAt]),
-  [700, 1200].flatMap(height => [false, true].flatMap(reduced => [100, 560].map(time => [height, reduced, time]))))
+  [700, 1200].flatMap(height => [false, true].flatMap(reduced => [40, 100, 560].map(time => [height, reduced, time]))))
 })

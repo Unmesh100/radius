@@ -683,25 +683,26 @@ function DiffPanelStatusMessage({
   subtitle,
 }: {
   title: string
-  subtitle: string
+  subtitle?: string
 }) {
   return (
     <div className="absolute inset-0 flex min-h-0 flex-col items-center justify-center px-6 text-center">
       <div className="text-[13px] font-medium leading-5 text-neutral-700 dark:text-neutral-200">
         {title}
       </div>
-      <div className="mt-1 text-[12px] leading-5 text-neutral-400 dark:text-neutral-500">
-        {subtitle}
-      </div>
+      {subtitle && (
+        <div className="mt-1 text-[12px] leading-5 text-neutral-400 dark:text-neutral-500">
+          {subtitle}
+        </div>
+      )}
     </div>
   )
 }
 
-function getEmptyDiffCopy(mode: ProjectGitDiffMode, turnActive?: boolean): { title: string; subtitle: string } {
+function getEmptyDiffCopy(mode: ProjectGitDiffMode, turnActive?: boolean): { title: string; subtitle?: string } {
   if (turnActive) {
     return {
       title: 'No edits in this turn',
-      subtitle: 'Pi did not report file edits',
     }
   }
   if (mode === 'staged') {

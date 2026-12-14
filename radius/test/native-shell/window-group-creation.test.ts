@@ -15,7 +15,7 @@ function fixture() {
     } } }) }], layout: { slots: [], activeSlotId: null, focusedCellId: null } }
   const calls: Record<string, unknown>[] = [], focused: number[] = [], excluded = new Set<number>()
   let allowed = true, profile = 'profile', closed = false
-  const window = { isDestroyed: () => closed, getBrowserTabModelSnapshot: () => model,
+  const window = { isDestroyed: () => closed, getBrowserTabObservationToken: () => null, getBrowserTabModelSnapshot: () => model,
     getBrowserTab: (id: number) => model.ids.includes(id) ? { id, focused: model.activeTabId === id } : null,
     applyBrowserTabModelTransaction() { throw Error('No renderer repair') }, requestCloseBrowserTab() { throw Error('No fallback') },
     createPlacedBrowserTab(options: Record<string, unknown>) {

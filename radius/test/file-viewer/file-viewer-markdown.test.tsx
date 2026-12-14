@@ -50,6 +50,34 @@ test('editing rendered Markdown preserves the source of unchanged blocks', () =>
   }
 })
 
+test('editing rendered Markdown keeps CRLF line endings', () => {
+  const original = '# Report\r\n\r\nFirst paragraph.\r\n\r\nSecond paragraph.\r\n\r\nThird paragraph.\r\n'
+  const draft = prepareMarkdownEditing(original)
+  assert.ok(draft)
+  const editor = new Editor({ element: null, extensions: markdownEditorExtensions, content: draft.document })
+  try {
+    assert.equal(draft.getDraft(editor.getMarkdown()), original)
+    editor.commands.insertContentAt(7, { type: 'text', text: ' updated' })
+    assert.equal(draft.getDraft(editor.getMarkdown()), original.replace('# Report', '# Report updated'))
+  } finally {
+    editor.destroy()
+  }
+})
+
+test('CRLF Markdown with wrapped paragraphs stays editable', () => {
+  const original = '# Notes\r\n\r\nA paragraph that wraps\r\nonto a second line.\r\n\r\n- one\r\n- two\r\n'
+  const draft = prepareMarkdownEditing(original)
+  assert.ok(draft, 'CRLF line endings alone must not force source editing')
+  const editor = new Editor({ element: null, extensions: markdownEditorExtensions, content: draft.document })
+  try {
+    assert.equal(draft.getDraft(editor.getMarkdown()), original)
+    editor.commands.insertContentAt(6, { type: 'text', text: ' and todos' })
+    assert.equal(draft.getDraft(editor.getMarkdown()), original.replace('# Notes', '# Notes and todos'))
+  } finally {
+    editor.destroy()
+  }
+})
+
 test('rendered editing falls back to source when Markdown would lose content', () => {
   assert.equal(prepareMarkdownEditing('<details><summary>Notes</summary></details>'), null)
   assert.equal(prepareMarkdownEditing('![Diagram](./diagram.png)'), null)

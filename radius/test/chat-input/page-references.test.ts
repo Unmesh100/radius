@@ -6,10 +6,7 @@ import {
   buildPageReferencesForSend,
   pageReferencesFromTabAttachments,
 } from '../../src/renderer/features/chat/input/browser-shell-page-references.ts'
-import {
-  buildResubmitMessageInput,
-  buildResubmitSendOptions,
-} from '../../src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.helpers.ts'
+import { buildTabAttachments } from '../../src/renderer/internal-pages/chat/chat-send-payload.ts'
 
 test('buildPageReferencesForSend uses the current browser tab when there are no explicit tab mentions', () => {
   const result = buildPageReferencesForSend({
@@ -209,23 +206,19 @@ test('multi-tab mentions expand into one sent page reference per website', () =>
 })
 
 test('resubmitting a sent page reference rebuilds browser-tab attachments', () => {
-  const options = buildResubmitSendOptions({
-    model: 'gpt-test',
-    provider: 'pi',
-    mentionContexts: [
-      {
-        path: 'browser-tab',
-        kind: 'browser-tab',
-        id: 'tab:9',
-        tabId: 'tab:9',
-        label: 'Docs',
-        url: 'https://docs.example.com',
-        favicon: 'https://docs.example.com/favicon.ico',
-      },
-    ],
-  })
+  const attachments = buildTabAttachments([
+    {
+      path: 'browser-tab',
+      kind: 'browser-tab',
+      id: 'tab:9',
+      tabId: 'tab:9',
+      label: 'Docs',
+      url: 'https://docs.example.com',
+      favicon: 'https://docs.example.com/favicon.ico',
+    },
+  ])
 
-  assert.deepEqual(options.body?.tabAttachments, [
+  assert.deepEqual(attachments, [
     {
       kind: 'browser-tab',
       tabId: 'tab:9',
@@ -263,13 +256,9 @@ test('resubmitting a grouped tab mention preserves embedded member tabs', () => 
     embeddedTabIds: 'tab:1,tab:3',
   }
 
-  const options = buildResubmitSendOptions({
-    model: 'gpt-test',
-    provider: 'pi',
-    mentionContexts: [groupMention],
-  })
+  const attachments = buildTabAttachments([groupMention])
 
-  assert.deepEqual(options.body?.tabAttachments, [
+  assert.deepEqual(attachments, [
     {
       kind: 'tab-group',
       tabIds: ['tab:1', 'tab:3'],
@@ -292,19 +281,6 @@ test('resubmitting a sent page reference preserves the transcript attachment met
     favicon: 'https://docs.example.com/favicon.ico',
   }
 
-  const input = buildResubmitMessageInput({
-    combinedMessage: 'What is on this page?',
-    metadata: {
-      htmlContent: '<p>What is on this page?</p>',
-      pageReferences: [pageReference],
-    },
-  })
-
-  assert.deepEqual(input, {
-    text: 'What is on this page?',
-    metadata: {
-      htmlContent: '<p>What is on this page?</p>',
-      pageReferences: [pageReference],
-    },
-  })
+  const attachments = buildTabAttachments([pageReference])
+  assert.deepEqual(pageReferencesFromTabAttachments(attachments), [pageReference])
 })

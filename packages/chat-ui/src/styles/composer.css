@@ -1,11 +1,16 @@
 /* Composer measurements follow the reference: a 28px shell, 32px controls,
    and one quiet toolbar. Keep these shared by boot DOM and React. */
+.chat-input-card,
+[data-chat-input-shell] {
+  container-type: inline-size;
+  container-name: chat-composer;
+}
+
 .chat-input-card {
   --chat-input-bg: #fff;
   --chat-input-send-hover-bg: color-mix(in srgb, var(--theme-fg-primary, #191919) 94%, var(--chat-input-bg));
   --chat-input-border: rgba(0, 0, 0, 0.08);
   --chat-input-shadow: 0 2px 5px #00000004, 0 8px 40px #00000004;
-  container-type: inline-size;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -18,6 +23,34 @@
 .chat-input-card [data-chat-composer-editor-row],
 .chat-input-card [data-radius-boot-composer-editor-row] {
   min-height: 54px;
+}
+
+[data-chat-composer-focus-hint-visible] .chat-input-scroll {
+  padding-inline-end: 6rem;
+}
+
+/* Placeholder text is paint-only. A narrow split must not wrap it into a
+   second, partially clipped line or grow the empty editor's measured height. */
+[data-chat-composer-editor-row] .ProseMirror p.is-editor-empty:first-child {
+  position: relative;
+}
+[data-chat-composer-editor-row] .ProseMirror p.is-editor-empty:first-child::before {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  float: none;
+  height: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* CSS participates in the same resized frame as the editor. A React effect
+   or ResizeObserver state update can leave an obsolete 96px reservation on
+   a slow renderer's first narrow frame. */
+@container chat-composer (max-width: 330px) {
+  [data-chat-composer-focus-hint] { display: none; }
+  [data-chat-composer-focus-hint-visible] .chat-input-scroll { padding-inline-end: 0.25rem; }
 }
 
 .chat-input-card .chat-input-send {

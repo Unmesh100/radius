@@ -1,6 +1,6 @@
 {
   "name": "RadiusNativeBrowserShell",
-  "protocolVersion": 57,
+  "protocolVersion": 58,
   "channels": {
     "show": "native-browser-shell:show",
     "update": "native-browser-shell:update",
@@ -331,7 +331,7 @@
     ]
   },
   "stateFixture": {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "revision": 17,
     "nativeRevision": 13,
     "nativeLayoutRevision": 5,
@@ -1176,6 +1176,11 @@
       "action": "reorder-spaces",
       "fields": ["spaceIds"],
       "example": {"spaceIds": ["work", "personal"]}
+    },
+    {
+      "action": "warm-space",
+      "fields": ["spaceId"],
+      "example": {"spaceId": "work"}
     },
     {
       "action": "select-space",

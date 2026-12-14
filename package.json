@@ -4,6 +4,7 @@
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "scripts": {
+    "doctor": "node radius/scripts/doctor.mjs",
     "build": "turbo run build",
     "dev": "pnpm --filter ./radius run dev",
     "lint": "turbo run lint",

@@ -118,3 +118,42 @@ test('optional local provider cancels retired work without any browser mutation 
   stop(); finish('Retired'); await delay(5)
   assert.deepEqual(responses, [])
 })
+
+test('registration and title commit validate native pages even when observations lag', async () => {
+  let cached: BrowserWindowModel = {
+    revision: 1, layoutRevision: 1, ids: [1], activeTabId: 1,
+    states: [{ id: 1, title: 'Hiking Equipment', url: 'https://site.com/gear', loading: false }],
+    groups: [], layout: { activeSlotId: null, focusedCellId: null, slots: [] },
+  }
+  const fresh: BrowserWindowModel = {
+    revision: 2, layoutRevision: 2, ids: [1], activeTabId: 1,
+    states: [{ id: 1, groupId: 7, title: 'Hiking Equipment', url: 'https://site.com/gear', loading: false }],
+    groups: [{ id: 7, title: 'Group 1', collapsed: false,
+      metadataJson: JSON.stringify({ radius: { group: { id: 'new', kind: 'user' } } }) }],
+    layout: { activeSlotId: null, focusedCellId: null, slots: [] },
+  }
+  const calls: Array<{ finish(title: string): void }> = []
+  let readFreshCount = 0
+  let committed = false
+  const titles = new WindowGroupTitles({
+    read: () => structuredClone(cached),
+    readFresh: () => { readFreshCount++; cached = structuredClone(fresh); return structuredClone(fresh) },
+    subscribe: () => () => {},
+    authorize: () => () => true,
+    privateWindow: () => false,
+    excludedTabIds: () => new Set(),
+    generate: () => new Promise(finish => { calls.push({ finish }) }),
+    transaction: () => { committed = true; return { success: true, error: '' } },
+  }, 0)
+  try {
+    titles.register('new', 7, 'Group 1')
+    await wait(() => calls.length === 1)
+    assert.equal(readFreshCount, 1)
+    fresh.states[0].url = 'https://site.com/new-page'
+    calls[0].finish('Previous page')
+    await wait(() => readFreshCount === 2)
+    assert.equal(committed, false)
+  } finally {
+    titles.dispose()
+  }
+})

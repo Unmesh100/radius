@@ -7,7 +7,7 @@ export interface GroupTitleSnapshot {
 }
 export type GroupTitleGenerator = (tabs: readonly GroupTitleTab[], signal: AbortSignal, context?: GroupTitleContext) => Promise<string>
 export interface AutomaticGroupTitleModel {
-  getLatest(): GroupTitleSnapshot
+  getLatest(fresh?: boolean): GroupTitleSnapshot
   subscribe(listener: () => void): () => void
   canAutomaticallyNameGroup(id: string): boolean
   automaticallyNamedGroupTabIds(id: string): readonly number[] | undefined
@@ -148,7 +148,8 @@ export function startGroupTitleCoordinator(
             group.nativeGroupId ? { tabIds: input.tabIds, nativeGroupId: group.nativeGroupId } : undefined) }
           catch { title = groupTitleWithEmoji(localGroupTitle(input.tabs)) }
           if (disposed || controller.signal.aborted || !model.canAutomaticallyNameGroup(group.id)) return
-          const latest = model.getLatest()
+          const latest = model.getLatest(true)
+          if (disposed || controller.signal.aborted) return
           const current = latest.groups.find((candidate) => candidate.id === group.id)
           if (!current || groupTitleInput(latest, current, namedMembers)?.fingerprint !== input.fingerprint) return
           // Synchronous validation + native write: a late reply cannot rename a

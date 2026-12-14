@@ -160,10 +160,19 @@ export class AgentTabsOwnershipStore {
   }
 
   /** Tab ids of agent-OWNED tabs — excluded from session persistence. */
+  isOwned(tabId: number): boolean {
+    const owners = this.records.get(tabId)
+    if (!owners) return false
+    for (const record of owners.values()) {
+      if (record.ownership === 'owned') return true
+    }
+    return false
+  }
+
   ownedTabIds(): Set<number> {
     const owned = new Set<number>()
-    for (const [tabId, owners] of this.records) {
-      if ([...owners.values()].some((record) => record.ownership === 'owned')) owned.add(tabId)
+    for (const tabId of this.records.keys()) {
+      if (this.isOwned(tabId)) owned.add(tabId)
     }
     return owned
   }

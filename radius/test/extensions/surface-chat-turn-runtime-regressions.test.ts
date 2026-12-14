@@ -335,6 +335,22 @@ test('the live turn is never requested as a viewport projection', async (t) => {
   )
 })
 
+test('a temporary journal failure retries only after the turn re-enters the viewport', async (t) => {
+  const api = new FakeChatTurnApi()
+  api.projectionResponses.set(3, { ok: false, turns: [], error: 'Events still pending' })
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  runtime.beginConversation('conversation-1')
+  await flush()
+  await runtime.ensureRichTurns([3])
+  api.projectionResponses.set(3, projectionResponse(3))
+  await runtime.ensureRichTurns([3])
+  assert.equal(api.projectionCalls().length, 1)
+  await runtime.ensureRichTurns([])
+  await runtime.ensureRichTurns([3])
+  assert.equal(api.projectionCalls().length, 2)
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnIndex), [3])
+})
+
 test('a transient projection failure is retried on the next viewport intent', async (t) => {
   const api = new FakeChatTurnApi()
   api.projectionResponses.set(3, projectionResponse(3))
@@ -541,4 +557,97 @@ test('live IPC callbacks are reduced once per presentation frame', async (t) => 
     runtime.getSnapshot().agentRuns.at(-1)?.items.find((item) => item.kind === 'assistant')?.text,
     'one two',
   )
+})
+
+test('bounded history reduces once and an empty hydration leaves the initial snapshot alone', async (t) => {
+  const api = new FakeChatTurnApi()
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  const initial = runtime.getSnapshot()
+  runtime.beginConversation('conversation-1')
+  await flush()
+  assert.equal(runtime.getSnapshot(), initial)
+
+  const apply = t.mock.method(RadiusAgentEventReducer.prototype, 'applyRetained')
+  api.hydrateResponse = { ok: true, turns: [hydratedTurn(0), hydratedTurn(1), hydratedTurn(2)] }
+  runtime.beginConversation('conversation-1')
+  await flush()
+  assert.equal(apply.mock.callCount(), 1)
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnId), ['turn-0', 'turn-1', 'turn-2'])
+})
+
+test('overlapping resume batches do not publish unchanged rows or plans', async (t) => {
+  const api = new FakeChatTurnApi()
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  runtime.beginConversation('conversation-1')
+  runtime.setVolatileInputs('turn-live', 'session-1', 0)
+  await flush()
+  const initial = runtime.getSnapshot()
+  const events = [
+    event('turn-live', 1, 'turn.started'),
+    event('turn-live', 2, 'message.delta', { itemId: 'answer', text: 'Start' }),
+  ]
+  api.emitEvents('turn-live', events)
+  await flushCoalescedCommit()
+  const live = runtime.getSnapshot()
+  assert.notEqual(live.agentRuns, initial.agentRuns)
+  assert.equal(live.planProgress, initial.planProgress)
+  const notify = t.mock.fn()
+  runtime.subscribe(notify)
+  api.emitEvents('turn-live', events)
+  await flushCoalescedCommit()
+  assert.equal(notify.mock.callCount(), 0)
+  assert.equal(runtime.getSnapshot(), live)
+  api.emitEvents('turn-live', [event('turn-live', 3, 'message.delta', { itemId: 'answer', text: ' here' })])
+  await flushCoalescedCommit()
+  assert.equal(notify.mock.callCount(), 1)
+  assert.equal(runtime.getSnapshot().agentRuns[0].items.find(item => item.kind === 'assistant')?.text, 'Start here')
+})
+
+test('a shared layout and viewport request stages the rich projection once', async (t) => {
+  const api = new FakeChatTurnApi()
+  api.projectionResponses.set(4, projectionResponse(4))
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  runtime.beginConversation('conversation-1')
+  await flush()
+  const stage = t.mock.method(runtime as unknown as { stageViewportProjection: () => boolean }, 'stageViewportProjection')
+  await Promise.all([
+    runtime.preloadLayoutPlans([4], { layoutWidth: 760 }),
+    runtime.ensureRichTurns([4], { layoutWidth: 760 }),
+  ])
+  assert.equal(stage.mock.callCount(), 1)
+  assert.equal(runtime.getSnapshot().agentRuns[0].turnIndex, 4)
+  assert.ok(runtime.getSnapshot().viewportLayoutPlansByTurnIndex.has(4))
+})
+
+test('a late turn index keeps the already streamed events for that very turn', async (t) => {
+  const api = new FakeChatTurnApi()
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  runtime.beginConversation('conversation-1')
+  runtime.setVolatileInputs('turn-live', 'session-1')
+  await flush()
+  api.emitEvents('turn-live', [
+    event('turn-live', 1, 'turn.started'),
+    event('turn-live', 2, 'message.delta', { itemId: 'active', text: 'Already here' }),
+  ])
+  await flushCoalescedCommit()
+  runtime.setVolatileInputs('turn-live', 'session-1', 4)
+  const [live] = runtime.getSnapshot().agentRuns
+  assert.equal(live?.turnIndex, 4)
+  assert.equal(live.items.find(item => item.kind === 'assistant')?.text, 'Already here')
+})
+
+test('slow discovery cannot overwrite a newer live stream with a historical end', async (t) => {
+  const api = new FakeChatTurnApi()
+  api.hydrateResponse = { ok: true, turns: [{ ...hydratedTurn(0), end: { ok: true, reason: 'completed' } }] }
+  let resolve!: (value: unknown) => void
+  api.activeTurnForConversation = () => new Promise(done => { resolve = done })
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  runtime.beginConversation('conversation-1')
+  runtime.setVolatileInputs(null, 'session-1')
+  await flush()
+  runtime.setVolatileInputs('turn-live', 'session-1', 1)
+  resolve({ ok: true, turnId: null })
+  await flush()
+  assert.equal(runtime.getSnapshot().end, null)
+  assert.equal(runtime.getSnapshot().isStreaming, true)
 })

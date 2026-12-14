@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -172,7 +173,7 @@ test('browser-shell file and skill mentions share one baseline-aligned token lay
   assert.doesNotMatch(stylesSource, /browser-shell-skill-mention button\s*\{/)
 })
 
-test('browser-shell file mentions reuse Seti icons in the menu and mention chip', () => {
+test('browser-shell file mentions reuse the shared path icon in the menu and mention chip', () => {
   const fileIconSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-file-icon.tsx',
   )
@@ -183,8 +184,7 @@ test('browser-shell file mentions reuse Seti icons in the menu and mention chip'
     'src/renderer/features/chat/input/browser-shell-tab-mention-suggestion.tsx',
   )
 
-  assert.match(fileIconSource, /getSetiIconData\(path\)/)
-  assert.match(fileIconSource, /colorClass/)
+  assert.match(fileIconSource, /<ChatPathIcon path=\{path\} className=\{className\}/)
   assert.match(mentionNodeSource, /<BrowserShellFileIcon path=\{attrs\.path \?\? attrs\.id \?\? label\} \/>/)
   assert.match(mentionSuggestionSource, /<BrowserShellFileIcon path=\{file\.path\} \/>/)
 })
@@ -241,10 +241,9 @@ test('browser-shell empty skill suggestions can submit as literal text', () => {
   const skillSuggestionSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-skill-suggestion.tsx',
   )
-  const chatSurfaceSource = readRadiusSource(
-    'src/renderer/features/chat/components/chat-surface.tsx',
+  const internalChatSource = readChatPageSource(
+    'use-chat-composer.tsx', 'chat-editor-content.ts', 'use-chat-attachments.tsx',
   )
-  const internalChatSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
   const newtabSource = readRadiusSource('src/renderer/internal-pages/newtab/NewTab.tsx')
 
   assert.match(skillSuggestionSource, /export function isBrowserShellSkillSuggestionSendBlocked/)
@@ -252,7 +251,6 @@ test('browser-shell empty skill suggestions can submit as literal text', () => {
   // Disabled harness-command rows must not count toward the Enter block.
   assert.match(skillSuggestionSource, /recordSkillSuggestionItems\(editor, query, countSelectableSuggestionItems\(items\)\)/)
   assert.match(skillSuggestionSource, /recordSkillSuggestionItems\(props\.editor, props\.query, countSelectableSuggestionItems\(props\.items\)\)/)
-  assert.match(chatSurfaceSource, /return isBrowserShellSkillSuggestionSendBlocked\(editor\)/)
   assert.match(internalChatSource, /return isBrowserShellSkillSuggestionSendBlocked\(editor\)/)
   assert.match(newtabSource, /isBrowserShellSkillSuggestionSendBlocked\(inputRef\.current\)/)
 })
@@ -261,23 +259,18 @@ test('browser-shell composer lifecycle explicitly exits body-level suggestions',
   const exitHelperSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-editor-suggestions.ts',
   )
-  const chatSurfaceSource = readRadiusSource(
-    'src/renderer/features/chat/components/chat-surface.tsx',
+  const internalChatSource = readChatPageSource(
+    'use-chat-composer.tsx', 'chat-editor-content.ts', 'use-chat-attachments.tsx',
   )
-  const internalChatSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
   const newtabSource = readRadiusSource('src/renderer/internal-pages/newtab/NewTab.tsx')
 
   assert.match(exitHelperSource, /exitSuggestion\(view, browserShellSkillSuggestionPluginKey\)/)
   assert.match(exitHelperSource, /exitSuggestion\(view, browserTabMentionPluginKey\)/)
 
-  const chatSurfaceClearIndex = chatSurfaceSource.indexOf('exitBrowserShellComposerSuggestions(editor)')
-  const chatSurfaceSetContentIndex = chatSurfaceSource.indexOf("setContent?.('', { emitUpdate: false })")
   const internalChatClearIndex = internalChatSource.indexOf('exitBrowserShellComposerSuggestions(richEditor)')
   const internalChatSetContentIndex = internalChatSource.indexOf("setContent?.('', { emitUpdate: false })")
 
-  assert.ok(chatSurfaceClearIndex >= 0 && chatSurfaceSetContentIndex > chatSurfaceClearIndex)
   assert.ok(internalChatClearIndex >= 0 && internalChatSetContentIndex > internalChatClearIndex)
-  assert.match(chatSurfaceSource, /onBlur: handleComposerBlur/)
   assert.match(internalChatSource, /onBlur: handleComposerBlur/)
   assert.match(newtabSource, /exitBrowserShellComposerSuggestions\(editor\)/)
   assert.match(newtabSource, /onBlur=\{handleEditorBlur\}/)

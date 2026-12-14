@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -95,28 +96,19 @@ test('chat turn service collapses all steer failures into one honest result', as
 })
 
 test('renderer policy points re-deliver a refused steer instead of dropping it', async () => {
-  const [surfaceSource, sessionSource, transportSource, bridgeSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/transport/browser-shell-chat-transport.ts'), 'utf8'),
+  const [surfaceSource, bridgeSource] = await Promise.all([
+    readChatPageSource('use-chat-queue.ts', 'host-queue-feature.ts', 'use-chat-submission.ts'),
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
   ])
 
   // Composer: failed steer → queue, so the message drains as the next turn.
-  assert.match(surfaceSource, /const steered = await handleSteerWithContent\(content\)\s*\n\s*if \(!steered\) \{[\s\S]*?await handleQueueWithContent\(content, 'The active turn could not accept this message\.'/)
+  assert.match(surfaceSource, /if \(isStreaming && !canSteerActiveTurn\) \{[\s\S]*?await queueContent\(content\)/)
 
-  // Session hook: a throwing steer reports "not steered" (the composer's
-  // queue policy recovers) instead of propagating.
-  assert.match(sessionSource, /let steered = false[\s\S]*?try \{[\s\S]*?steered = await steerActiveBrowserShellChatTurn\(/)
-
-  // Transport: the steer bubble is appended only after the backend accepted
-  // delivery, so a refused steer leaves no orphan bubble behind.
-  const steerCallIndex = transportSource.indexOf('await window.browserShell.chatTurnSteer({')
-  const steerOkGuardIndex = transportSource.indexOf("throw new Error(response.error ?? 'Failed to steer chat turn')", steerCallIndex)
-  const appendIndex = transportSource.indexOf("queue.push({ type: 'append-message', message })", steerCallIndex)
-  assert.ok(steerCallIndex > 0)
-  assert.ok(steerOkGuardIndex > steerCallIndex)
-  assert.ok(appendIndex > steerOkGuardIndex, 'steer bubble appends only after the backend accepted the steer')
+  // The bridge is the sole steer delivery path. Persist a bubble only after acceptance.
+  const dispatch = bridgeSource.indexOf('await window.browserShell.chatTurnSteer({')
+  const rejected = bridgeSource.indexOf('if (!response?.ok)', dispatch)
+  const inject = bridgeSource.indexOf('BrowserShellStreamingSessionService.injectUserMessage(', dispatch)
+  assert.ok(dispatch > 0 && rejected > dispatch && inject > rejected)
 
   // Command bridge: an undeliverable steer returns to the host queue instead
   // of immediately re-entering startTurn and attempting the same steer again.
@@ -127,15 +119,13 @@ test('renderer policy points re-deliver a refused steer instead of dropping it',
 })
 
 test('renderer retains explicit context and failed attachment steers in the queue', async () => {
-  const [sendHookSource, pageSource, bridgeSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+  const [pageSource, bridgeSource] = await Promise.all([
+    readChatPageSource('use-chat-queue.ts', 'host-queue-feature.ts', 'use-chat-submission.ts'),
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
   ])
 
-  assert.match(sendHookSource, /if \(chatSteerBlockReason\(prepared\.body\)\) return false/)
   assert.doesNotMatch(pageSource, /\(!trimmed && quoteAttachments\.length === 0\) \|\| !resolvedChatId/)
-  assert.match(pageSource, /chatSteerBlockReason\(\{[\s\S]*?attachments: liveAttachments,[\s\S]*?await queueContent\(content\)/)
+  assert.match(pageSource, /chatSteerBlockReason\(\{[\s\S]*?attachments: liveAttachments,[\s\S]*?enqueueContent\(content, mentionContexts, liveAttachments\)/)
   assert.match(pageSource, /type: 'queue-steer',[\s\S]*?queuedMessageId: id/)
   assert.match(bridgeSource, /const blockReason = chatSteerBlockReason\(queued\.prepared\.body\)/)
   assert.match(bridgeSource, /browserShellQueuedMessagesStore\.requeueFront\(\{ \.\.\.fallbackQueuedMessage,/)

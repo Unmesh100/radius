@@ -21,12 +21,12 @@ app.whenReady().then(async () => {
       await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
         features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }],
       })
-      for (const confirmAt of [100, 560]) {
+      for (const confirmAt of [40, 100, 560]) {
         const result = await window.webContents.executeJavaScript(`window.runFirstSubmitMotion(${confirmAt})`)
         results.push(result)
         assert.equal(result.reduced, reduced)
-        assert.deepEqual(result.timings, reduced ? [] : [{ duration: 520, delay: 0, easing: 'cubic-bezier(0.33, 0, 0.2, 1)' }],
-          'One immediate entrance matching nightly submit-to-settle pace; none with reduced motion')
+        assert.deepEqual(result.timings, reduced ? [] : [{ duration: 80, delay: 0, easing: 'cubic-bezier(0.33, 0, 0.2, 1)' }],
+          'The message enters once at the shared interaction speed unless motion is reduced')
         assert.equal(result.fadeDuration, 80, 'Use the shared interaction duration for the response fade')
         assert.deepEqual(result.responseTimings.map(({ duration, delay }) => ({ duration, delay })),
           reduced ? [] : [{ duration: 80, delay: result.duration }], 'Fade Thinking after the message settles')
@@ -82,21 +82,14 @@ app.whenReady().then(async () => {
         assert.equal(result.settled.opacity, 1)
         assert.equal(result.final.opacity, 1)
       }
-      const composer = await window.webContents.executeJavaScript('window.runComposerMotion(true)')
-      assert.equal(composer.animated, !reduced)
-      assert.ok(composer.released, 'Cleanup releases animation and frozen logo geometry')
-      assert.ok(Math.abs(composer.beforeCleanup - composer.afterCleanup) < 0.01, 'No cleanup jump')
-      if (!reduced) {
-        assert.equal(composer.motionTiming.duration, 520, 'The input descent shares the slower message pace')
-        assert.equal(composer.motionTiming.easing, 'cubic-bezier(0.33, 0, 0.2, 1)')
-        assert.match(composer.bottomTransition, /^bottom 0\.18s/, 'Preserve the existing bottom adjustment timing')
-        for (const top of [composer.afterProjectRemoval, composer.afterDraftClear]) {
-          assert.ok(Math.abs(top - composer.sourceTop) < 0.01, 'Project removal and draft clearing must preserve the initial composer pose')
-        }
-        assert.ok(Math.abs(composer.logoAfterClear - composer.logoTop) < 0.01, 'Resize must not re-center the exiting logo')
-        assert.ok(Math.abs(composer.afterResize - composer.beforeResize) < 0.01, 'A mid-animation resize must not jump or restart the motion')
-        const baseline = await window.webContents.executeJavaScript('window.runComposerMotion(false)')
-        assert.ok(Math.abs(baseline.afterDraftClear - baseline.sourceTop) > 30, 'Fixture exposes the uncompensated layout jump')
+      const composer = await window.webContents.executeJavaScript('window.runComposerMotion()')
+      assert.deepEqual(composer.map(sample => sample.height), [179, 139, 116.5, 176.5, 116.5])
+      for (const sample of composer) {
+        assert.equal(sample.bottom, height, 'The composer stays docked during submission and resizing')
+        assert.equal(sample.transform, 'none')
+        assert.equal(sample.animating, false)
+        assert.equal(sample.inset, `${Math.ceil(sample.height)}px`)
+        if (!reduced) assert.match(sample.transition, /^bottom 0\.18s/, 'Preserve bottom adjustment timing')
       }
     }
   }

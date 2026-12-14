@@ -903,12 +903,28 @@ export function pruneTabGroups(
   groups: readonly TabGroup[],
   orderedTabIds: readonly number[],
 ): TabGroup[] {
-  const live = new Set(orderedTabIds)
   const tabOrderIndex = new Map(orderedTabIds.map((tabId, index) => [tabId, index]))
+  // Index membership once, then visit native order once. Scanning all native
+  // IDs with group.tabIds.includes for every group was O(tabs * memberships).
+  // Index group positions (not identities): overlapping/duplicate group
+  // records must retain the same independent membership as the old filter.
+  const groupIndicesByTabId = new Map<number, number[]>()
+  const orderedMembers = groups.map(() => [] as number[])
+  groups.forEach((group, index) => {
+    for (const tabId of new Set(group.tabIds)) {
+      if (!tabOrderIndex.has(tabId)) continue
+      const indices = groupIndicesByTabId.get(tabId)
+      if (indices) indices.push(index)
+      else groupIndicesByTabId.set(tabId, [index])
+    }
+  })
+  for (const tabId of orderedTabIds) {
+    for (const index of groupIndicesByTabId.get(tabId) ?? []) orderedMembers[index].push(tabId)
+  }
   const retainedGroups = groups
-    .map((group) => ({
+    .map((group, index) => ({
       ...group,
-      tabIds: orderedTabIds.filter((tabId) => live.has(tabId) && group.tabIds.includes(tabId)),
+      tabIds: orderedMembers[index],
     }))
     .filter(keepTabGroupAfterFiltering)
     .map(normalizeTabGroupAfterFiltering)

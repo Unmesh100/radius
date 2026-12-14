@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron'
 import { recordChatLastUsedRuntime } from '@shared/chat/last-used-runtime'
 import { isAgentPermissionSetting, type AgentPermissionSetting } from '@shared/chat/agent-permission-settings'
 import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { SETTINGS_PREFERENCES_UPDATED_EVENT } from '@shared/settings/channels'
 import { getNativeSettingsPreferences, updateNativeSettingsPreferences } from './settings-preferences-store'
 import { getSettingsPreferencesPayload } from './settings-preferences-payload'
 import { writeRadiusChatPermissions, writeRadiusDeclaredChatDefaults } from './radius-settings-toml'
@@ -23,7 +24,7 @@ export function broadcastSettingsPreferences(): void {
   notifySettingsPreferenceChanges(preferences)
   for (const window of BrowserWindow.getAllWindows()) {
     if (window.isDestroyed()) continue
-    window.webContents.send('settings-preferences-updated', preferences)
+    window.webContents.send(SETTINGS_PREFERENCES_UPDATED_EVENT, preferences)
   }
 }
 

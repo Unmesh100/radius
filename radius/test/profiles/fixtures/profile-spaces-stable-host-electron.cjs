@@ -202,7 +202,7 @@ app.whenReady().then(async () => {
   }
   for (const id of ['personal', 'work', 'research', 'work']) await controller.switchTo(active, id)
   await delay(150)
-  const shortcuts = createProfileSpaceShortcutHandlers({ resolveWindow: () => host,
+  const shortcuts = createProfileSpaceShortcutHandlers({ resolveWindow: () => host, focusAdjacentPane: () => undefined,
     isBrowserWindow: () => true, spaceIds: () => profiles.map(p => p.id), spaces: controller,
     onError: error => errors.push(error.stack) })
   report.shortcutHits = []

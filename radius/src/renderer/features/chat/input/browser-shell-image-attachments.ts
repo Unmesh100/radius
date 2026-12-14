@@ -1193,7 +1193,7 @@ export async function resolveMessageAttachmentPreview(
 }
 
 function collectMessageAttachmentPreviewDescriptors(
-  messages: ChatMessage[],
+  messages: readonly ChatMessage[],
 ): MessageAttachmentPreviewDescriptor[] {
   const descriptors = new Map<string, MessageAttachmentPreviewDescriptor>()
   for (const message of messages) {
@@ -1212,7 +1212,7 @@ function collectMessageAttachmentPreviewDescriptors(
   return Array.from(descriptors.values()).sort((left, right) => left.id.localeCompare(right.id))
 }
 
-export function useBrowserShellMessageAttachmentPreviews(messages: ChatMessage[]): Map<string, string> {
+export function useBrowserShellMessageAttachmentPreviews(messages: readonly ChatMessage[]): Map<string, string> {
   const [previewUrls, setPreviewUrls] = React.useState<Map<string, string>>(() => new Map())
   const previewUrlsRef = React.useRef(previewUrls)
   const attachmentKey = React.useMemo(

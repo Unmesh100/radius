@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import {
+  CHAT_RENDER_BENCHMARK_PRESETS,
+  applyChatRenderBenchmarkStreamingFrame,
+  generateChatRenderBenchmarkTranscript,
+} from '../../src/renderer/internal-pages/chat/chat-render-benchmark-data.ts'
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 
-const chatMainSource = readFileSync(
-  new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url),
-  'utf8',
+const chatMainSource = readChatPageSource(
+  'main.tsx', 'use-chat-history.ts', 'use-chat-transcript.tsx', 'use-chat-viewport.ts', 'use-chat-page-bridge.ts',
 )
 const chatTranscriptSource = readFileSync(
   new URL('../../../packages/chat-ui/src/shells/ChatScrollableTranscript.tsx', import.meta.url),
@@ -30,15 +35,6 @@ const benchmarkDataSource = readFileSync(
   new URL('../../src/renderer/internal-pages/chat/chat-render-benchmark-data.ts', import.meta.url),
   'utf8',
 )
-const benchmarkRunnerSource = readFileSync(
-  new URL('../../scripts/radius-chat-render-benchmark.mjs', import.meta.url),
-  'utf8',
-)
-const packageJsonSource = readFileSync(
-  new URL('../../package.json', import.meta.url),
-  'utf8',
-)
-
 test('chat internal page exposes a radius://chat render benchmark mode', () => {
   assert.match(chatMainSource, /isChatRenderBenchmarkMode/)
   assert.match(chatMainSource, /<ChatRenderBenchmarkPage \/>/)
@@ -55,8 +51,7 @@ test('chat render benchmark drives the real transcript surface with deterministi
   assert.match(benchmarkDataSource, /'background-stress'/)
   assert.match(benchmarkDataSource, /hiddenTailTurnCount/)
   assert.match(benchmarkDataSource, /suspendHiddenAgentContent/)
-  assert.match(benchmarkDataSource, /deferHistoricalAgentContent/)
-  assert.match(benchmarkDataSource, /deferredAgentTailTurnCount/)
+  assert.doesNotMatch(benchmarkDataSource + benchmarkPageSource + chatTranscriptSource, /deferHistoricalAgentContent|deferredAgentBatch/)
   assert.match(benchmarkDataSource, /generateChatRenderBenchmarkTranscript/)
   assert.match(benchmarkDataSource, /applyChatRenderBenchmarkStreamingFrame/)
   assert.match(benchmarkPageSource, /agentItemRenderCount/)
@@ -64,13 +59,13 @@ test('chat render benchmark drives the real transcript surface with deterministi
   assert.match(benchmarkPageSource, /offscreenContainedTurnGroupCount/)
   assert.match(benchmarkPageSource, /mountedTurnGroupCount/)
   assert.match(benchmarkPageSource, /renderWindowHiddenTurnGroupCount/)
-  assert.match(benchmarkPageSource, /deferredAgentContentCount/)
+  assert.match(benchmarkPageSource, /mountedVirtualRowCount/)
   assert.match(benchmarkPageSource, /suspendedAgentContentCount/)
   assert.match(benchmarkPageSource, /containOffscreenTurnGroups={hidden}/)
   assert.match(benchmarkPageSource, /virtualizeTurnGroups={hidden \? undefined : \{\}}/)
 })
 
-test('chat render benchmark exposes an automation API and Radius runner', () => {
+test('chat render benchmark exposes an automation API', () => {
   assert.match(benchmarkPageSource, /window\.__radiusChatRenderBenchmark = api/)
   assert.match(benchmarkPageSource, /runBenchmark/)
   assert.match(benchmarkPageSource, /settleAnimationFrames/)
@@ -79,44 +74,24 @@ test('chat render benchmark exposes an automation API and Radius runner', () => 
   assert.match(benchmarkPageSource, /document\.visibilityState/)
   assert.match(benchmarkPageSource, /BENCHMARK_BACKGROUND_SEARCH_PARAM = 'benchmarkBackground'/)
   assert.match(benchmarkPageSource, /readBenchmarkStartsHidden/)
-  assert.match(benchmarkRunnerSource, /radius:\/\/chat\//)
-  assert.match(benchmarkRunnerSource, /benchmark', 'render'/)
-  assert.match(benchmarkRunnerSource, /autostart', '0'/)
-  assert.match(benchmarkRunnerSource, /benchmarkTab/)
-  assert.match(benchmarkRunnerSource, /benchmarkBackground', '1'/)
-  assert.match(benchmarkRunnerSource, /benchmarkTabIndexForTarget/)
-  assert.match(benchmarkRunnerSource, /if \(value === null\) return 0/)
-  assert.match(benchmarkRunnerSource, /sortBenchmarkTargets/)
-  assert.match(benchmarkRunnerSource, /isBenchmarkTargetBackground/)
-  assert.match(benchmarkRunnerSource, /buildBenchmarkExtensionUrl/)
-  assert.match(benchmarkRunnerSource, /ensureChatBenchmarkApi/)
-  assert.match(benchmarkRunnerSource, /--browser-tab-count/)
-  assert.match(benchmarkRunnerSource, /waitForTargets/)
-  assert.match(benchmarkRunnerSource, /aggregateBenchmarkSnapshots/)
-  assert.match(benchmarkRunnerSource, /initialSnapshots/)
-  assert.match(benchmarkRunnerSource, /benchmarks/)
-  assert.match(benchmarkRunnerSource, /initialSnapshot/)
-  assert.match(benchmarkRunnerSource, /Performance\.enable/)
-  assert.match(benchmarkRunnerSource, /HeapProfiler\.collectGarbage/)
-  assert.match(benchmarkRunnerSource, /collectPerformanceMetrics/)
-  assert.match(benchmarkRunnerSource, /diffProcessPressure/)
-  assert.match(benchmarkRunnerSource, /chat\.configureBenchmark/)
-  assert.match(benchmarkRunnerSource, /--hidden-tail-turn-count/)
-  assert.match(benchmarkRunnerSource, /--no-suspend-hidden-agent-content/)
-  assert.match(benchmarkRunnerSource, /--deferred-agent-tail-turn-count/)
-  assert.match(benchmarkRunnerSource, /--no-defer-historical-agent-content/)
-  assert.match(benchmarkRunnerSource, /hiddenTailTurnCount'[\s\S]*parseNonNegativeInt/)
-  assert.match(benchmarkRunnerSource, /agent item renders/)
-  assert.match(benchmarkRunnerSource, /mounted turn groups/)
-  assert.match(benchmarkRunnerSource, /windowed hidden turn groups/)
-  assert.match(benchmarkRunnerSource, /contained turn groups/)
-  assert.match(benchmarkRunnerSource, /deferred agent bodies/)
-  assert.match(benchmarkRunnerSource, /suspended agent bodies/)
-  assert.match(benchmarkRunnerSource, /RSS delta/)
-  assert.match(benchmarkRunnerSource, /JS heap used delta/)
-  assert.match(benchmarkRunnerSource, /browser tabs/)
-  assert.match(benchmarkRunnerSource, /__radiusChatRenderBenchmark\.runBenchmark/)
-  assert.match(packageJsonSource, /"benchmark:chat-render": "node scripts\/radius-chat-render-benchmark\.mjs"/)
+})
+
+test('streaming benchmark updates only the last assistant on a running page', () => {
+  const config = {
+    ...CHAT_RENDER_BENCHMARK_PRESETS['single-long'],
+    turnsPerPage: 3, streamingPageCount: 1, assistantTargetChars: 180, loopStream: false, charsPerTick: 4,
+  }
+  const original = generateChatRenderBenchmarkTranscript(config, 0)
+  const next = applyChatRenderBenchmarkStreamingFrame(original, config, 0, 1, true)
+  assert.equal(next.userMessageEntries, original.userMessageEntries)
+  assert.equal(next.agentRuns[0], original.agentRuns[0])
+  assert.equal(next.agentRuns[1], original.agentRuns[1])
+  const lastAssistant = next.agentRuns[2].items.findLast(item => item.kind === 'assistant')
+  assert.equal(lastAssistant?.text.length, 4)
+  assert.equal(lastAssistant?.isFinal, false)
+  assert.deepEqual(original, generateChatRenderBenchmarkTranscript(config, 0))
+  assert.equal(applyChatRenderBenchmarkStreamingFrame(original, config, 1, 1, true), original)
+  assert.equal(applyChatRenderBenchmarkStreamingFrame(original, config, 0, 1, false), original)
 })
 
 test('production chat tabs receive host visibility state for background rendering', () => {
@@ -138,11 +113,12 @@ test('production chat tabs receive host visibility state for background renderin
   assert.match(chatMainSource, /onVisibleTurnIndexesChange: handleVirtualizedTurnIndexesChange/)
   assert.match(chatMainSource, /ensureRichSurfaceTurns/)
   assert.doesNotMatch(chatMainSource, /suspendAgentContent={suspendAgentContent}/)
-  assert.match(chatMainSource, /scrollToBottomOnMount={isInternalChatPageVisible}/)
+  assert.match(chatMainSource, /transcriptFollowsBottom = isInternalChatPageVisible \|\| hasBeenForeground/)
+  assert.match(chatMainSource, /scrollToBottomOnMount={transcriptFollowsBottom}/)
 })
 
 test('foreground history uses the lightweight message projection without a manual window', () => {
-  assert.match(chatMainSource, /mergeHistoricalAndLiveAgentRuns\(visibleHistoricalMessageAgentRuns, liveAgentRuns\)/)
+  assert.match(chatMainSource, /mergeHistoricalAndLiveAgentRuns\(masked, history, rootIndexes\)/)
   assert.doesNotMatch(chatMainSource, /const transcriptRenderWindow = !isInternalChatPageVisible/)
   assert.doesNotMatch(chatMainSource, /maxTurnGroups: Math\.max\(1, surfaceTurns\.hydratedTurnCount\)/)
   assert.doesNotMatch(chatTranscriptSource, /onClick={renderWindow\.onShowEarlier}/)
@@ -150,7 +126,12 @@ test('foreground history uses the lightweight message projection without a manua
 })
 
 test('foreground chat uses measured-height turn virtualization with arithmetic anchoring', () => {
-  assert.match(chatTranscriptSource, /data-chat-virtual-row="true"/)
+  const rowSource = readFileSync(
+    new URL('../../../packages/chat-ui/src/shells/ChatVirtualMeasuredRow.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(rowSource, /data-chat-virtual-row="true"/)
+  assert.match(chatTranscriptSource, /<ChatVirtualMeasuredRow/)
   assert.match(chatTranscriptSource, /data-chat-virtual-top-spacer="true"/)
   assert.match(chatTranscriptSource, /data-chat-virtual-bottom-spacer="true"/)
   assert.match(chatTranscriptSource, /containOffscreenTurnGroups && !virtualizeTurnGroupsEnabled/)

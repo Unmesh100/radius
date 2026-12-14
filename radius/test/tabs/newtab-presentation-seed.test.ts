@@ -222,7 +222,7 @@ test('normal and private profile caches cannot read each other', () => {
 
 test('model icon identity survives seed transport and rejects markup as an icon name', () => {
   const seed = makeSeed()
-  for (const modelIcon of ['openai', 'claude', 'cursor', 'zai'] as const) {
+  for (const modelIcon of ['openai', 'claude', 'cursor', 'gemini', 'zai'] as const) {
     const withIcon = createNewtabPresentationSeed({ ...seed, runtime: { ...seed.runtime, modelIcon } })
     assert.equal(readNewtabPresentationSeedFromUrl(withNewtabPresentationSeed('radius://chat/', withIcon))?.runtime.modelIcon, modelIcon)
     assert.notEqual(withIcon.generation, seed.generation)

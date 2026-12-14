@@ -158,7 +158,7 @@ test('failed hydration and backfill report the bridge error code and nothing fro
 
 test('hidden tabs defer HOST_NOT_READY hydration until visible without emitting a failure, and tolerate one hidden backfill timeout', async (t) => {
   const issues: Array<{ stage: unknown; reason: unknown }> = []
-  let now = 0
+  const now = 0
   const restore = setChatDeliveryReporter(createChatDeliveryReporter({
     captureMessage: (_message, context) => {
       issues.push({ stage: context.extra.stage, reason: context.extra.reason })
@@ -330,7 +330,7 @@ test('discovers the live turn from the session, streams it, then ends cleanly', 
   assert.equal(api.isSubscribed('turn-1'), false)
 })
 
-test('hydrates bounded recent history and lazily merges an older page', async () => {
+test('hydrates bounded recent history and projects only the missing older turn', async () => {
   const api = new FakeChatTurnApi()
   const hydratedTurn = (turnIndex: number) => ({
     turnId: `turn-${turnIndex}`,
@@ -365,20 +365,19 @@ test('hydrates bounded recent history and lazily merges an older page', async ()
     maxEventCount: CHAT_TURN_HYDRATE_MAX_EVENT_COUNT,
     maxPayloadBytes: CHAT_TURN_HYDRATE_MAX_PAYLOAD_BYTES,
   })
-  assert.equal(runtime.getSnapshot().hasEarlierTurns, true)
-  assert.equal(runtime.getSnapshot().hydratedTurnCount, 2)
-
-  api.hydrateResponse = {
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnIndex), [2, 3])
+  api.projectionResponses.set(1, {
     ok: true,
-    turns: [hydratedTurn(1)],
-    hasEarlierTurns: false,
-    oldestHydratedTurnIndex: 1,
-  }
-  assert.equal(await runtime.loadEarlier(), 1)
-  assert.equal(api.hydrateCalls[1].beforeTurnIndex, 2)
-  assert.deepEqual(runtime.getSnapshot().agentRuns.map((run) => run.turnIndex), [1, 2, 3])
-  assert.equal(runtime.getSnapshot().hasEarlierTurns, false)
-  assert.equal(runtime.getSnapshot().hydratedTurnCount, 3)
+    turns: [{
+      ...hydratedTurn(1), events: [],
+      agentRuns: [{ key: 'run-1', runId: 'run-1', turnId: 'turn-1', turnIndex: 1, items: [] }],
+    }],
+  })
+  await runtime.ensureRichTurns([1, 2, 3])
+  assert.equal(api.hydrateCalls.length, 2)
+  assert.equal(api.hydrateCalls[1].turnIndex, 1)
+  assert.equal(api.hydrateCalls[1].projectionOnly, true)
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnIndex), [1, 2, 3])
   runtime.endConversation()
 })
 
@@ -915,6 +914,33 @@ test('switching conversations does not re-attach the previous turn via a stale h
   runtime.endConversation()
 })
 
+test('a live end supersedes an older resume and duplicate ends share one final drain', async (t) => {
+  const api = new FakeChatTurnApi()
+  const requests: Array<(value: BrowserShellChatTurnResumeResponse) => void> = []
+  api.resumeTurn = () => new Promise(resolve => requests.push(resolve))
+  const runtime = new SurfaceChatTurnRuntime(() => api)
+  t.after(() => runtime.endConversation())
+  runtime.beginConversation('conversation-1')
+  runtime.setVolatileInputs('turn-final', 'session-1')
+  await flush()
+  assert.equal(requests.length, 1)
+  api.emitEnd('turn-final', COMPLETED_END)
+  api.emitEnd('turn-final', COMPLETED_END)
+  assert.equal(requests.length, 2)
+  requests[0]({ ok: true, events: [], end: { ok: false, reason: 'aborted' } })
+  await flush()
+  assert.equal(runtime.getSnapshot().isStreaming, true)
+  requests[1]({ ok: true, events: [
+    event('turn-final', 1, 'turn.started'),
+    event('turn-final', 2, 'message.completed', { itemId: 'last', text: 'final reply' }),
+  ] })
+  await flush()
+  assert.equal(runtime.getSnapshot().isStreaming, false)
+  assert.deepEqual(runtime.getSnapshot().end, COMPLETED_END)
+  assert.equal(runtime.getSnapshot().agentRuns.length, 1)
+  assert.equal(api.isSubscribed('turn-final'), false)
+})
+
 test('drains journaled events via resume before honoring an end', async () => {
   const api = new FakeChatTurnApi()
   api.activeResponse = { ok: true, turnId: 'turn-9' }
@@ -939,7 +965,6 @@ test('drains journaled events via resume before honoring an end', async () => {
   api.emitEnd('turn-9', COMPLETED_END)
   await flush()
 
-  // finalizeEnd issued at least one resume to drain before ending.
   assert.ok(api.resumeCalls.filter((call) => call.turnId === 'turn-9').length > resumeCallsBeforeEnd)
   assert.equal(runtime.getSnapshot().isStreaming, false)
   assert.equal(runtime.getSnapshot().agentRuns.length, 1)
@@ -1387,5 +1412,17 @@ test('an index-only hint surviving past turn end destroys the finished turn', as
   assert.equal(serializedRuns.includes('earlier answer'), true)
   assert.equal(serializedRuns.includes('streamed answer'), false)
 
+  runtime.endConversation()
+})
+
+test('clearing layout interest drops queued projections after the in-flight turn', async () => {
+  const api = new FakeChatTurnApi()
+  const runtime = new SurfaceChatTurnRuntime(() => api)
+  runtime.beginConversation('conversation-1')
+  await flush()
+  const work = runtime.preloadLayoutPlans([1, 2, 3], { layoutWidth: 760 })
+  await runtime.preloadLayoutPlans([])
+  await work
+  assert.deepEqual(api.hydrateCalls.filter(call => call.projectionOnly).map(call => call.turnIndex), [1])
   runtime.endConversation()
 })

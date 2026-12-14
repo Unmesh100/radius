@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -217,13 +218,10 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
     new URL('../../src/renderer/features/chat/components/chat-surface.tsx', import.meta.url),
     'utf8',
   )
-  const internalChatSource = readFileSync(
-    new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url),
-    'utf8',
-  )
-  const commandBridgeSource = readFileSync(
-    new URL('../../src/renderer/features/tabs/hooks/chat-command-bridge.ts', import.meta.url),
-    'utf8',
+  const internalChatSource = readChatPageSource(
+    'use-chat-transcript.tsx', 'use-chat-attachments.tsx', 'use-chat-composer-state.ts',
+    'use-chat-session.ts', 'use-chat-composer.tsx', 'use-chat-submission.ts',
+    'use-chat-queue.ts', 'chat-message-content.ts', 'main.tsx',
   )
   const preloadSource = readFileSync(
     new URL('../../src/preload/contentview-keybindings.ts', import.meta.url),
@@ -238,18 +236,9 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
     chatInputSource,
     /attachmentItem\.kind === 'quote'[\s\S]*<QuoteReferenceCard/,
   )
-  assert.match(surfaceSource, /<ChatScrollableTranscript/)
-  assert.match(surfaceSource, /handleAddSelectionToChat[\s\S]*addQuoteAttachment\(text\)/)
-  assert.match(surfaceSource, /mergeQuoteAttachmentsIntoFeature/)
-  assert.match(
-    surfaceSource,
-    /useState<\s*Record<string, ChatSurfaceQuoteAttachment\[\]>/,
-  )
-  assert.match(
-    surfaceSource,
-    /\[resolvedSurfaceId\]: \[\.\.\.\(current\[resolvedSurfaceId\] \?\? \[\]\), attachment\]/,
-  )
-  assert.doesNotMatch(surfaceSource, /quoteAttachmentState\.surfaceId/)
+  assert.match(internalChatSource, /<ChatScrollableTranscript/)
+  assert.match(internalChatSource, /loadChatPageState\(nextChatId, surfaceId\)/)
+  assert.match(internalChatSource, /setQuoteAttachments\(stored\?\.composer\.quoteAttachments/)
   assert.match(internalChatSource, /handleAddSelectionToChat[\s\S]*addQuoteAttachment\(text\)/)
   assert.match(
     surfaceSource,

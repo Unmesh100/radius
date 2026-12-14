@@ -14,8 +14,9 @@ const CHAT_SURFACE_SOURCE = readFileSync(
   join(process.cwd(), 'src/renderer/features/chat/components/chat-surface.tsx'),
   'utf8',
 )
+const BRIDGE = readFileSync(join(process.cwd(), 'src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8')
 const INTERNAL_CHAT_SOURCE = readFileSync(
-  join(process.cwd(), 'src/renderer/internal-pages/chat/main.tsx'),
+  join(process.cwd(), 'src/renderer/internal-pages/chat/use-chat-transcript.tsx'),
   'utf8',
 )
 const INTERNAL_DIFFS_SOURCE = readFileSync(
@@ -63,30 +64,22 @@ test('review diff navigation fits the split URL limit after URL encoding', () =>
 
 test('chat file review opens the last-turn diff in a split tab', () => {
   assert.match(CHAT_SURFACE_SOURCE, /buildRadiusCoreProjectGitDiffPageUrl/)
-  assert.match(CHAT_SURFACE_SOURCE, /const \{ getWebContentsById, openChatLink \} = useTabsFrameActions\(\)/)
-  assert.match(CHAT_SURFACE_SOURCE, /sourceTabId: activeConversation\.browserTabId/)
-  assert.match(CHAT_SURFACE_SOURCE, /const turnId = context\.turnId \?\? context\.run\.turnId \?\? null/)
-  assert.match(
-    CHAT_SURFACE_SOURCE,
-    /const diffUrl = buildRadiusCoreProjectGitDiffPageUrl\(\{[\s\S]*?projectPath: reviewDiffTarget\.projectPath,[\s\S]*?initialFilePath: context\.selectedFilePath,[\s\S]*?conversationId: activeConversation\.conversation\.id,[\s\S]*?turnId,[\s\S]*?\}\)/,
-  )
-  assert.match(CHAT_SURFACE_SOURCE, /handleOpenLink\(\{ kind: 'internal-split', url: diffUrl \}\)/)
-  assert.match(CHAT_SURFACE_SOURCE, /postReviewDiffTurnFilesToSplit\(tabId,/)
-  assert.match(
-    CHAT_SURFACE_SOURCE,
-    /onReviewFileChanges=\{canOpenReviewDiff \? handleReviewFileChanges : undefined\}/,
-  )
-  assert.doesNotMatch(CHAT_SURFACE_SOURCE, /canOpenReviewDiffDrawer/)
-  assert.doesNotMatch(CHAT_SURFACE_SOURCE, /useOptionalProjectGitDiffDock/)
+  assert.match(CHAT_SURFACE_SOURCE, /kind: 'internal-split', url: buildRadiusCoreProjectGitDiffPageUrl/)
+  assert.match(INTERNAL_CHAT_SOURCE, /const turnId = context\.turnId \?\? context\.run\.turnId \?\? null/)
+  assert.match(INTERNAL_CHAT_SOURCE, /onReviewFileChanges=\{canOpenReviewDiff \? handleReviewFileChanges : undefined\}/)
+  assert.match(INTERNAL_CHAT_SOURCE, /type: 'open-review-diff'/)
+  assert.match(BRIDGE, /const sourceTabId = getTab\(\)\?\.tabId \?\? browserTabId/)
+  assert.match(BRIDGE, /const diffUrl = buildRadiusCoreProjectGitDiffPageUrl\(\{[\s\S]*?conversationId,[\s\S]*?turnId,[\s\S]*?initialFilePath,/)
+  assert.match(BRIDGE, /target: \{ kind: 'internal-split', url: diffUrl \}/)
+  assert.match(BRIDGE, /postReviewDiffTurnFilesToSplit\(tabId,/)
+  assert.doesNotMatch(INTERNAL_CHAT_SOURCE, /canOpenReviewDiffDrawer|useOptionalProjectGitDiffDock/)
 })
 
 test('chat file review emits debug logs around target resolution and split open', () => {
-  assert.match(CHAT_SURFACE_SOURCE, /debugChatReviewDiff\('review:target-resolved'/)
-  assert.match(CHAT_SURFACE_SOURCE, /debugChatReviewDiff\('review:click'/)
-  assert.match(CHAT_SURFACE_SOURCE, /debugChatReviewDiff\('review:open-split'/)
-  assert.match(CHAT_SURFACE_SOURCE, /debugChatReviewDiff\('review:open-split-result'/)
-  assert.match(CHAT_SURFACE_SOURCE, /warnChatReviewDiff\('review:missing-target'/)
-  assert.match(CHAT_SURFACE_SOURCE, /warnChatReviewDiff\('review:missing-turn-id'/)
+  assert.match(INTERNAL_CHAT_SOURCE, /debugChatSend\('review-diff:handler-state'/)
+  assert.match(INTERNAL_CHAT_SOURCE, /debugChatSend\('review-diff:click'/)
+  assert.match(BRIDGE, /logChatSendDebug\('chat-bridge:review-diff-open'/)
+  assert.match(BRIDGE, /logChatSendDebug\('chat-bridge:review-diff-split-result'/)
 })
 
 test('open last-turn diff follows host-owned completed file-change turns', () => {

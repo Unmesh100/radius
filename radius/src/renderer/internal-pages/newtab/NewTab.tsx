@@ -1419,6 +1419,7 @@ export default function NewTab() {
               {showBranchControl ? (
                 <div className="newtab-menu-anchor">
                   <Tooltip
+                    fullWidth
                     title={branchTriggerLabel}
                     anchorRef={branchTriggerRef}
                     placement="above"

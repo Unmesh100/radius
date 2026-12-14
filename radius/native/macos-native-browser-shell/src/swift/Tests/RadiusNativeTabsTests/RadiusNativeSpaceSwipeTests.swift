@@ -109,16 +109,13 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
     }
   }
 
-  func testFlickNeedsMeaningfulTravelAndCannotSkipAnEdge() {
-    XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -23, width: 260, spaces: spaces(), velocity: -5000))
-    XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -24, width: 260, spaces: spaces(), velocity: -599))
-    XCTAssertEqual(RadiusNativeSpaceSwipe.destination(translation: -24, width: 260, spaces: spaces(), velocity: -600), "s2")
+  func testSlowMovingReleaseFollowsDirectionAndHeldTieReturnsHome() {
+    XCTAssertEqual(RadiusNativeSpaceSwipe.destination(translation: -12, width: 260, spaces: spaces(), velocity: -6), "s2")
+    XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -12, width: 260, spaces: spaces(), velocity: -4))
+    XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -140, width: 260, spaces: spaces(), velocity: 6))
+    XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -130, width: 260, spaces: spaces(), velocity: .nan))
     XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -40, width: 260, spaces: spaces(active: 2), velocity: -5000))
     XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: 40, width: 260, spaces: spaces(active: 0), velocity: 5000))
-    XCTAssertNil(RadiusNativeSpaceSwipe.destination(translation: -24, width: 260, spaces: spaces(), velocity: 600))
-    XCTAssertEqual(RadiusNativeSpaceSwipe.destination(translation: -130, width: 260, spaces: spaces(), velocity: 599), "s2",
-      "A slow release retains nearest-page selection")
-    XCTAssertEqual(RadiusNativeSpaceSwipe.destination(translation: -130, width: 260, spaces: spaces(), velocity: .nan), "s2")
   }
 
   func testZeroDeltaStartSeedsTheFirstMovingSample() {
@@ -317,7 +314,8 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
     let canvas = try XCTUnwrap(window.contentView)
     let source = NSView(frame: canvas.bounds); canvas.addSubview(source)
     let second = NSView(frame: canvas.bounds); canvas.addSubview(second)
-    var intents: [[String: Any]] = []
+    var delivered: [[String: Any]] = []
+    var intents: [[String: Any]] { delivered.filter { $0["action"] as? String != "warm-space" } }
     let suite = "RadiusNativeSpaceSwipeTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -331,9 +329,9 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
         sidebarCollapsed: collapsed, sidebarWidth: 260, contentFullscreen: fullscreen)
     }
     let a = RadiusNativeBrowserShellController(sourceView: source, state: state(1),
-      intentHandler: { intents.append($0) }, sidebarPreferenceStore: store)
+      intentHandler: { delivered.append($0) }, sidebarPreferenceStore: store)
     let b = RadiusNativeBrowserShellController(sourceView: second, state: state(2),
-      intentHandler: { intents.append($0) }, sidebarPreferenceStore: store)
+      intentHandler: { delivered.append($0) }, sidebarPreferenceStore: store)
     var hapticTicks = 0
     a.performSpaceSwipeHaptic = { hapticTicks += 1 }
     b.performSpaceSwipeHaptic = { hapticTicks += 1 }
@@ -377,7 +375,7 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
     XCTAssertTrue(paints.allSatisfy { $0.samples == peek })
     XCTAssertEqual(peek.first { $0.appearance.look?.colors.first?.hex == "#0022FF" }?.weight ?? 0,
       pager.position, accuracy: 0.001)
-    XCTAssertEqual(pager.position, 25 / pager.surface.bounds.width, accuracy: 0.001)
+    XCTAssertEqual(pager.position, 12.5 / pager.surface.bounds.width, accuracy: 0.001)
     XCTAssertNil(a.handleSpaceSwipeEvent(sample(0, phase: .cancelled)))
     // A newly attached virtual display may deliver its first tick late. Wait
     // for completion; the deterministic host tests verify the 80 ms curve.
@@ -398,20 +396,63 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
     NSApplication.shared.sendEvent(sample(-35, phase: .changed, timestamp: 1.025))
     XCTAssertTrue(intents.isEmpty, "Keep the source selected until fingers lift")
     XCTAssertEqual(hapticTicks, 0, "Tracking, peeks and cancellation stay silent")
+    // A bright marker on the moving track gives the WindowServer capture an
+    // unambiguous position independent of the app's display-link callbacks.
+    let track = try XCTUnwrap(pager.surface.track.layer)
+    let marker = CALayer()
+    marker.frame = CGRect(x: 150, y: 90, width: 24, height: 24)
+    marker.backgroundColor = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1).cgColor
+    marker.zPosition = 10000
+    track.addSublayer(marker)
+    // Keep a marker visible after the source has moved entirely offscreen.
+    let arrivingMarker = CALayer()
+    arrivingMarker.frame = CGRect(x: pager.surface.bounds.width + 36, y: 90, width: 24, height: 24)
+    arrivingMarker.backgroundColor = marker.backgroundColor
+    arrivingMarker.zPosition = marker.zPosition
+    track.addSublayer(arrivingMarker)
+    defer { marker.removeFromSuperlayer(); arrivingMarker.removeFromSuperlayer() }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.04))
+    func markerX() throws -> Int? {
+      let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+      defer { try? FileManager.default.removeItem(at: file) }
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), file.path]
+      try capture.run()
+      while capture.isRunning { Thread.sleep(forTimeInterval: 0.01) }
+      XCTAssertEqual(capture.terminationStatus, 0)
+      let pixels = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: file)))
+      for y in stride(from: 0, to: pixels.pixelsHigh, by: 8) {
+        for x in stride(from: 0, to: pixels.pixelsWide, by: 4) {
+          if let c = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+            c.redComponent > 0.75, c.blueComponent > 0.75, c.greenComponent < 0.35 { return x }
+        }
+      }
+      return nil
+    }
+    let initialMarker = try XCTUnwrap(markerX())
     let releasePosition = pager.position
     let releasePaint = paints[0].samples
     NSApplication.shared.sendEvent(sample(0, phase: .ended, timestamp: 1.03))
     XCTAssertEqual(intents.compactMap { $0["spaceId"] as? String }, ["s2"])
     XCTAssertEqual(hapticTicks, 1, "A committed swipe gives one light tick")
+    XCTAssertEqual(delivered.suffix(2).map { $0["action"] as? String }, ["warm-space", "select-space"])
+    XCTAssertNotNil(pager.surface.track.layer?.animation(forKey: "radius.space.swipe-landing"), "The render server owns the landing before the switch is acknowledged")
     XCTAssertEqual(intents.last?["action"] as? String, "select-space")
     XCTAssertEqual(intents.last?["shellId"] as? String, "swipe-1")
+    // Hold the selection reply on the main thread. The display clock cannot
+    // tick in this interval, but Core Animation should already be sliding.
+    Thread.sleep(forTimeInterval: 0.09)
+    let advancedMarker = try XCTUnwrap(markerX())
+    XCTAssertLessThan(advancedMarker, initialMarker - 10,
+      "The window server must move the strip before the selection reply")
     XCTAssertTrue(b.presentSpace(from: a, direction: 1))
     XCTAssertTrue(paints.allSatisfy { $0.samples == releasePaint }, "Root handoff preserves the exact blend")
     XCTAssertEqual(pager.position, releasePosition, "Native selection cannot restart the slide")
     XCTAssertNil(b.handleSpaceSwipeEvent(sample(-200, phase: [], momentum: .changed)))
     XCTAssertEqual(intents.count, 1, "A new shell must inherit the already-consumed horizontal tail")
     XCTAssertNotNil(a.handleSpaceSwipeEvent(sample()), "Hidden shells must not issue gestures")
-    XCTAssertNil(b.handleSpaceSwipeEvent(sample(160)))
+    XCTAssertNil(b.handleSpaceSwipeEvent(sample(320)))
     XCTAssertNil(b.handleSpaceSwipeEvent(sample(0, phase: .ended)))
     XCTAssertEqual(intents.compactMap { $0["spaceId"] as? String }, ["s2", "s1"])
     XCTAssertEqual(hapticTicks, 1, "Momentum and swipes with haptics disabled stay silent")
@@ -438,13 +479,14 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
     let canvas = try XCTUnwrap(window.contentView)
     let suite = "WholeSpaceSwipe.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    var intents: [[String: Any]] = []
+    var delivered: [[String: Any]] = []
+    var intents: [[String: Any]] { delivered.filter { $0["action"] as? String != "warm-space" } }
     let shells = (1...2).map { active in
       let controller = RadiusNativeBrowserShellController(sourceView: canvas,
         state: .init(shellId: "swipe-\(active)", spaces: spaces(active: active), activeTabId: active * 100,
           sidebarWidth: 260, tabs: (0..<40).map { .init(tabId: active * 100 + $0,
             title: "Space \(active) tab \($0)", url: "about:blank", active: $0 == 0) }),
-        intentHandler: { intents.append($0) }, sidebarPreferenceStore: .init(defaults: defaults))
+        intentHandler: { delivered.append($0) }, sidebarPreferenceStore: .init(defaults: defaults))
       XCTAssertTrue(controller.attach())
       return controller
     }
@@ -487,11 +529,11 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
       try send(delta * 4, phase: .began)
       XCTAssertEqual(intents.count, count, "Initial input moves the pager without switching or panning rows")
       try send(delta * 8, phase: .changed)
-      try send(delta * 140, phase: .changed)
+      try send(delta * 280, phase: .changed)
       XCTAssertEqual(intents.count, count)
       let pager = RadiusNativeSpacePageHost.forWindow(window)
       XCTAssertTrue(pager.isInteracting)
-      XCTAssertEqual(abs(pager.position), 152 / pager.surface.bounds.width, accuracy: 0.001)
+      XCTAssertEqual(abs(pager.position), 146 / pager.surface.bounds.width, accuracy: 0.001)
       try send(0, phase: .ended)
       XCTAssertEqual(intents.count, count + 1)
       XCTAssertEqual(intents.last?["spaceId"] as? String, "s\(to + 1)")
@@ -499,7 +541,10 @@ final class RadiusNativeSpaceSwipeTests: XCTestCase {
       XCTAssertTrue(pager.isAnimating, "The whole retained space page, not NSClipView, owns the transition")
       try send(delta * 100, phase: [], momentum: .began)
       try send(0, phase: [], momentum: .ended)
-      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+      let deadline = Date().addingTimeInterval(1)
+      while pager.isAnimating && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+      }
       XCTAssertFalse(pager.isAnimating)
       XCTAssertTrue(shells[to].isSpacePresented)
       XCTAssertFalse(shells[from].isSpacePresented)

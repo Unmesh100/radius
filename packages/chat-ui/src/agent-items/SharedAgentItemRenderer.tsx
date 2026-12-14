@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { AgentEventItem } from '@inspector/chat-core'
+import { normalizePlanStepStatus, type AgentEventItem } from '@inspector/chat-core'
 import { AlertCircle, Check, ChevronRight, Copy } from 'lucide-react'
 import {
   getBrowserHarnessPresentationToolName,
@@ -325,7 +325,7 @@ function SharedToolItemView({
     const totalCount = Number((success as { totalCount?: unknown }).totalCount ?? (Array.isArray(todos) ? todos.length : 0))
     const hasExplicitMerge = (args as { merge?: unknown }).merge !== undefined
     const hasCompletedTodo = Array.isArray(todos) && todos.some((todo) =>
-      todo.status === 'completed' || todo.status === 'TODO_STATUS_COMPLETED',
+      normalizePlanStepStatus(todo.status) === 'completed',
     )
     return (
       <TodosToolPresentation

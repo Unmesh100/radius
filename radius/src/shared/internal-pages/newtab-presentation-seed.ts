@@ -121,7 +121,7 @@ export function parseNewtabPresentationRuntime(value: unknown): NewtabPresentati
   if (
     !selection ||
     !modelLabel ||
-    (modelIcon !== undefined && !['openai', 'claude', 'cursor', 'zai'].includes(modelIcon as string)) ||
+    (modelIcon !== undefined && !['openai', 'claude', 'cursor', 'gemini', 'zai'].includes(modelIcon as string)) ||
     !intelligenceLabel ||
     !Number.isInteger(intelligenceBars) ||
     !Number.isInteger(intelligenceTotalBars) ||

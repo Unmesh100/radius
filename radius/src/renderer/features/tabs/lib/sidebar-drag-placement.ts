@@ -92,27 +92,6 @@ export function sidebarDragPlacementKey(
   return 'tearout'
 }
 
-export function sidebarDropTargetFromPlacement(
-  placement: SidebarDragPlacement,
-): SidebarDropTarget | null {
-  if (placement.kind === 'normal') {
-    return {
-      orderIndex: placement.orderIndex,
-      targetGroup: null,
-    }
-  }
-  if (placement.kind === 'group' || placement.kind === 'pinned-group') {
-    return {
-      orderIndex: placement.orderIndex,
-      targetGroup: {
-        groupId: placement.groupId,
-        tabIndex: placement.tabIndex,
-      },
-    }
-  }
-  return null
-}
-
 export function sidebarDropTargetEquals(
   left: SidebarDropTarget,
   right: SidebarDropTarget,

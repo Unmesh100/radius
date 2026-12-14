@@ -5,10 +5,22 @@ final class RadiusNativeTabAudioButton: RadiusNativeTabChromeButton {
   var onPress: (() -> Void)?
   var onVisibilityProgressChanged: (() -> Void)?
   private static let sharedClock = RadiusRowAnimationClock()
+  private static let mutedSymbol: NSImage? = {
+    let img = NSImage(systemSymbolName: "speaker.slash.fill", accessibilityDescription: "Unmute Tab")
+    img?.size = NSSize(width: 14, height: 14)
+    return img
+  }()
+  private static let unmutedSymbol: NSImage? = {
+    let img = NSImage(systemSymbolName: "speaker.wave.3.fill", accessibilityDescription: "Mute Tab")
+    img?.size = NSSize(width: 14, height: 14)
+    return img
+  }()
   private let clock: RadiusRowAnimationClock
   private var presented = false
   private var from: CGFloat = 0
   private var elapsed: Double = 0
+  private var lastMuted: Bool?
+  private var lastTabId: Int?
   private(set) var visibilityProgress: CGFloat = 0
 
   init(clock: RadiusRowAnimationClock? = nil) {
@@ -25,14 +37,19 @@ final class RadiusNativeTabAudioButton: RadiusNativeTabChromeButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func update(muted: Bool, tabId: Int) {
-    let label = muted ? "Unmute Tab" : "Mute Tab"
-    image = NSImage(systemSymbolName: muted ? "speaker.slash.fill" : "speaker.wave.3.fill",
-      accessibilityDescription: label)
-    image?.size = NSSize(width: 14, height: 14)
-    interactionIdentity = "tab-audio:\(tabId)"
-    toolTip = label
-    setAccessibilityLabel(label)
-    setAccessibilityIdentifier("radius.native-shell.tab-audio.\(tabId)")
+    guard lastMuted != muted || lastTabId != tabId else { return }
+    if lastMuted != muted {
+      lastMuted = muted
+      let label = muted ? "Unmute Tab" : "Mute Tab"
+      image = muted ? Self.mutedSymbol : Self.unmutedSymbol
+      RadiusNativeTooltip.install(on: self, title: label)
+      setAccessibilityLabel(label)
+    }
+    if lastTabId != tabId {
+      lastTabId = tabId
+      interactionIdentity = "tab-audio:\(tabId)"
+      setAccessibilityIdentifier("radius.native-shell.tab-audio.\(tabId)")
+    }
   }
 
   func setPresented(_ visible: Bool, animated: Bool = true) {

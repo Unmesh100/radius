@@ -4,7 +4,10 @@ import { createRoot } from 'react-dom/client'
 import { buildChatTurnRenderManifest, type AgentRunEntry } from '@inspector/chat-core'
 import { ChatScrollableTranscript } from '../../../../packages/chat-ui/src/shells/ChatScrollableTranscript'
 import { SystemNoticeView } from '../../../../packages/chat-ui/src/components/SystemNoticeView'
-import { buildChatTurnLayoutPlan } from '../../../../packages/chat-ui/src/shells/chatTurnDeterministicLayout'
+import {
+  buildChatTurnLayoutPlan,
+  CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX,
+} from '../../../../packages/chat-ui/src/shells/chatTurnDeterministicLayout'
 import '../../../src/renderer/shared/styles/browser-shell.css'
 
 const root = createRoot(document.getElementById('root')!)
@@ -55,7 +58,10 @@ async function measure(mode: 'active' | 'collapsed' | 'pending', width: number) 
   ) ?? row.firstElementChild!.firstElementChild as HTMLElement)
   return {
     mode, width,
-    active: !!document.querySelector(selector('divider')),
+    title: document.querySelector(selector('title'))?.textContent ?? null,
+    skeletonHeights: [...document.querySelectorAll('[data-chat-projection-pending-block]')]
+      .map((block) => block.getBoundingClientRect().height),
+    expectedContentHeight: layout.height - (layout.includeAgentRunActions ? CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX : 0),
     expanded: document.querySelector(selector('button'))?.getAttribute('aria-expanded'),
     expectedHeights: layout.blocks.flatMap((block) => block.workSegmentHeights ?? []),
     rowHeights: rows.map((row) => row.getBoundingClientRect().height),

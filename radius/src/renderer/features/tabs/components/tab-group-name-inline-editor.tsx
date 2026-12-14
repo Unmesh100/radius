@@ -72,6 +72,7 @@ export function TabGroupNameInlineEditor({
       onFocus={(event) => event.currentTarget.select()}
       onKeyDown={(event) => {
         event.stopPropagation()
+        if (event.nativeEvent.isComposing) return
         if (event.key === 'Enter') {
           event.preventDefault()
           commit(event.currentTarget.value)

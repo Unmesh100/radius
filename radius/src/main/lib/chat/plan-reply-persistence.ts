@@ -24,13 +24,12 @@ export interface PersistedPlanTurn {
 
 /** Build the durable resolution row for an after-turn plan, if it is still open. */
 export function buildPostTurnPlanResolutionEvent(
-  turns: readonly PersistedPlanTurn[],
+  turn: PersistedPlanTurn,
   payload: BrowserShellPlanReplyPayload,
   response: Extract<BrowserShellPlanReplyResponse, { ok: true }>,
 ): CanonicalRadiusAgentEvent | null {
-  const turn = [...turns].reverse().find((entry) => entry.requestId === payload.requestId)
-  if (!turn) return null
-  const proposalEvent = [...turn.events].reverse().find((event) => {
+  if (turn.requestId !== payload.requestId || turn.conversationId !== payload.conversationId) return null
+  const proposalEvent = turn.events.findLast((event) => {
     const proposal = event.payload.planProposal as { proposalId?: unknown } | undefined
     return proposal?.proposalId === payload.proposalId
   })

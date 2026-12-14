@@ -1,7 +1,7 @@
 {
   "name": "radiusbrowser",
   "productName": "Radius",
-  "version": "0.1.106-nightly.41",
+  "version": "0.1.109-nightly.3",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "type": "module",
@@ -38,6 +38,7 @@
     "check:native-shell-protocol": "node ./scripts/generate-native-shell-protocol.mjs --check",
     "generate:alternate-app-icons": "node ./scripts/build-alternate-app-icons.mjs",
     "generate:app-icons": "node ./scripts/export-radius-app-icon.mjs",
+    "generate:app-icon-catalog": "node ./scripts/compile-radius-app-icon-catalog.mjs",
     "generate:file-icons": "node ./scripts/file-icons/generate-native-file-icons.mjs",
     "check:file-icons": "node ./scripts/file-icons/generate-native-file-icons.mjs --check",
     "test:project-folder-fill": "node --test test/file-viewer/project-folder-fill-electron.test.mjs",
@@ -66,9 +67,10 @@
     "test:file-viewer": "tsx --tsconfig tsconfig.test.json --test test/file-viewer/*.test.ts test/file-viewer/*.test.tsx",
     "test:oss": "tsx --tsconfig tsconfig.test.json --test test/oss/default-off.test.ts",
     "test:amika": "tsx --tsconfig tsconfig.test.json --test test/cloud-agents/amika-access.test.ts test/cloud-agents/amika-host.test.ts test/cloud-agents/amika-tools.test.ts",
+    "benchmark:chat-render": "pnpm build:internal-pages && electron test/chat-streaming/browser/chat-delivery-benchmark.mjs --use-mock-keychain",
     "test:chat-surface": "vitest run --config test/chat-surface/vitest.config.mjs",
     "test:electron-fork": "tsx --tsconfig tsconfig.test.json --test test/contentview/contentview-link-target-preview-contract.test.ts test/contentview/contentview-native-device-chooser-contract.test.ts test/shell/page-topbar-tint-contract.test.ts test/terminal/project-terminal-dock-contract.test.ts test/dev/electron-prompt-api-contract.test.ts test/dev/electron-webcontents-handle-performance-contract.test.ts test/tabs/electron-source-root.test.ts",
-    "test:dev-launch": "node --test test/dev/ci-shards.test.mjs test/dev/electron-start-runner.test.cjs test/dev/predev-task-cache.test.mjs test/dev/native-build-cache.test.mjs test/dev/startup-work.test.mjs test/dev/default-browser-url-handoff.test.mjs && tsx --tsconfig tsconfig.test.json --test test/dev/development-keychain.test.ts test/dev/external-link-startup.test.ts test/dev/ensure-electron.test.ts && node --test test/dev/development-keychain-electron.test.mjs test/dev/external-link-startup-electron.test.mjs",
+    "test:dev-launch": "node --test test/dev/doctor.test.mjs test/dev/ci-shards.test.mjs test/dev/electron-start-runner.test.cjs test/dev/predev-task-cache.test.mjs test/dev/native-build-cache.test.mjs test/dev/startup-work.test.mjs test/dev/default-browser-url-handoff.test.mjs && tsx --tsconfig tsconfig.test.json --test test/dev/development-keychain.test.ts test/dev/external-link-startup.test.ts test/dev/ensure-electron.test.ts && node --test test/dev/development-keychain-electron.test.mjs test/dev/external-link-startup-electron.test.mjs",
     "test:content-blocking": "tsx --test test/content-blocking/*.test.ts",
     "test:content-fetch": "tsx --tsconfig tsconfig.test.json --test test/content-fetch/cache/cache-bootstrap.test.ts test/content-fetch/cache/cache.test.ts test/content-fetch/cache/feature-flags.test.ts test/content-fetch/cache/prefetch-cache-warm.test.ts test/content-fetch/cache/tab-read-reuse.test.ts test/content-fetch/cache/telemetry.test.ts test/content-fetch/cache/tokenizer.test.ts test/content-fetch/extractors/canvas.test.ts test/content-fetch/extractors/github.test.ts test/content-fetch/extractors/google-docs.test.ts test/content-fetch/extractors/google-sheets.test.ts test/content-fetch/extractors/google-slides.test.ts test/content-fetch/extractors/linkedin.test.ts test/content-fetch/extractors/notion.test.ts test/content-fetch/extractors/reddit.test.ts test/content-fetch/extractors/youtube.test.ts test/content-fetch/fetchers/extractor-adapter.test.ts test/content-fetch/fetchers/html-to-markdown.test.ts test/content-fetch/fetchers/parse-tab-web-contents-id.test.ts test/content-fetch/integrations/integration-controller.test.ts test/content-fetch/pdf/pdf-pipeline.test.ts test/content-fetch/pdf/pdfjs-backend.test.ts test/content-fetch/pdf/tesseract-ocr-backend.test.ts test/content-fetch/phase-1/content-fetch-controller.test.ts test/content-fetch/phase-1/content-fetch-runtime.test.ts test/content-fetch/phase-1/extract-routing.test.ts test/content-fetch/phase-1/html2markdown.test.ts test/content-fetch/phase-1/mention-partition.test.ts test/content-fetch/phase-1/webview-html-fetcher.test.ts test/content-fetch/phase-2/site-rules.test.ts test/content-fetch/prompt-builder/attachment-content-llm.test.ts test/content-fetch/prompt-builder/provided-tab-context.test.ts test/content-fetch/prompt-builder/runner-tab-context.test.ts test/content-fetch/reader/page-reader-script.test.ts test/content-fetch/sources/citation-hydration.test.ts test/content-fetch/sources/conversation-registry.test.ts test/content-fetch/sources/sources-controller.test.ts test/content-fetch/tool-allowlist/fetch-web-content.test.ts",
     "test:bookmarks": "tsx --tsconfig tsconfig.test.json --test test/bookmarks/*.test.ts",
@@ -202,7 +204,7 @@
     "@inspector/ui": "workspace:*",
     "@openai/codex": "0.177.1",
     "@pierre/diffs": "^1.4.1",
-    "@sandbox-technologies/electron": "44.2.0-sandbox.2.0.57",
+    "@sandbox-technologies/electron": "45.7.0-sandbox.2.0.62",
     "@sandbox-technologies/radius-cli": "workspace:0.1.63",
     "@sandbox-technologies/release-kit": "0.6.21",
     "@sentry/cli": "2.58.5",
@@ -232,7 +234,7 @@
     "clsx": "^2.1.1",
     "diff": "^7.0.0",
     "dmg-builder": "^26.8.1",
-    "electron": "npm:@sandbox-technologies/electron@44.2.0-sandbox.2.0.57",
+    "electron": "npm:@sandbox-technologies/electron@45.7.0-sandbox.2.0.62",
     "electron-builder": "^26.0.12",
     "electron-builder-squirrel-windows": "^26.8.1",
     "electron-vite": "^5.0.0",
@@ -265,6 +267,6 @@
     "typescript-eslint": "^8.56.1",
     "unified": "^11.0.5",
     "vite": "^7.3.1",
-    "yaml": "2.9.0"
+    "yaml": "^2.9.1"
   }
 }

@@ -94,6 +94,8 @@ type ModelSelectorHorizontalBounds = {
 }
 type ModelSelectorNavigationKeyboardEvent = {
   key: string
+  isComposing?: boolean
+  nativeEvent?: { isComposing?: boolean }
   defaultPrevented?: boolean
   altKey?: boolean
   ctrlKey?: boolean
@@ -888,7 +890,7 @@ export function ModelSelector({
   ])
 
   const handleMenuNavigationKeyDown = React.useCallback((event: ModelSelectorNavigationKeyboardEvent): boolean => {
-    if (totalItems === 0) return false
+    if (event.isComposing || event.nativeEvent?.isComposing || totalItems === 0) return false
 
     if (useGroupedHarnessMenu) {
       const groupedShortcutIndex = getGroupedModelShortcutIndex(event)
@@ -1043,6 +1045,7 @@ export function ModelSelector({
     }
 
     const onMenuKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()

@@ -94,6 +94,8 @@ export type {
   RadiusAgentEventKind,
 } from './canonical-radius-events'
 
+export { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
+
 export type {
   RadiusAgentEventReducerState,
   RadiusReducedPlanProgress,

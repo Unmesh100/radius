@@ -14,6 +14,8 @@ export interface SubagentSummary {
   updatedAt: number
 }
 export interface SubagentDetail extends SubagentSummary {
+  /** Original assignment. Older captures omit this field. */
+  initialPrompt?: string | null
   runs: AgentRunEntry[]
   error?: string
   userMessages?: Array<{ id: string; text: string; turnIndex: number }>

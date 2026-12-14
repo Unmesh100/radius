@@ -119,6 +119,9 @@ test('native updater presents every lifecycle state using updater capabilities',
     assert.equal(result.buttonLabel, label, patch.status)
     assert.equal(result.enabled, enabled, patch.status)
     assert.equal(result.statusAccessory, accessory, patch.status)
+    const row = presentationModule.generalSettingsUpdateRow(state(patch))
+    assert.equal(row.statusAccessory, accessory, patch.status)
+    if (accessory === 'none') assert.ok(!row.reserveStatusAccessory, patch.status)
   }
 })
 
@@ -195,7 +198,7 @@ test('native update refresh patches only update rows and preserves channel selec
   assert.deepEqual(unlisted.segmentOptions.map(option => option.selected), [false, false, false])
   assert.equal(unlisted.description, '')
   assert.equal(updated.panes.general.rows[0].buttonLabel, 'Downloading Update 37%…')
-  assert.equal(updated.panes.general.rows[0].reserveStatusAccessory, true)
+  assert.equal(updated.panes.general.rows[0].statusAccessory, 'loading')
 })
 
 test('native progress refresh avoids auth probes and slow snapshots cannot rewind updater state', async () => {

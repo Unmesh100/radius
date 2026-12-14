@@ -61,6 +61,13 @@ final class RadiusNativeURLBarSurfaceCoordinator {
     }
   }
 
+  var sidebarAddressParts: [RadiusNativeSpaceAddressPart] {
+    sidebarFrames.keys.compactMap { key in
+      guard let surface = surfaces[key], !surface.isHidden else { return nil }
+      return surface.spaceAddressPart
+    }.sorted { $0.view.frame.minX < $1.view.frame.minX }
+  }
+
   func setSplitMenuTarget(_ target: RadiusNativeURLBarTarget?) {
     for surface in surfaces.values {
       surface.setSplitMenuOpen(target.map { surface.matches(tabID: $0.tabID, cellID: $0.cellID) } ?? false)

@@ -8,6 +8,7 @@ export class NativeSpaceCommandRouter {
 
   constructor(private readonly host: {
     current: () => NativeBrowserShellState | null
+    warm?: (spaceId: string) => Promise<void> | undefined
     select: (spaceId: string) => Promise<void>
     reorder?: (spaceIds: string[]) => Promise<void>
     create?: (input: CreateSpaceInput, draftId: string, signal: AbortSignal) => Promise<void>
@@ -19,7 +20,7 @@ export class NativeSpaceCommandRouter {
     this.creations.clear()
   }
 
-  async dispatch(intent: Extract<NativeBrowserShellIntent, { action: 'select-space' | 'create-space' | 'cancel-space-creation' | 'reorder-spaces' }>): Promise<void> {
+  async dispatch(intent: Extract<NativeBrowserShellIntent, { action: 'warm-space' | 'select-space' | 'create-space' | 'cancel-space-creation' | 'reorder-spaces' }>): Promise<void> {
     const state = this.host.current()
     if (!state || state.shellId !== intent.shellId || this.seen.has(intent.commandId)) return
     this.seen.add(intent.commandId)
@@ -32,7 +33,7 @@ export class NativeSpaceCommandRouter {
     if (intent.protocolVersion !== state.protocolVersion ||
       intent.sourceRevision > state.revision || intent.sourceNativeRevision > state.nativeRevision ||
       intent.sourceNativeLayoutRevision > state.nativeLayoutRevision ||
-      (intent.action === 'select-space' ? !state.spaces?.some(space => space.id === intent.spaceId)
+      ((intent.action === 'select-space' || intent.action === 'warm-space') ? !state.spaces?.some(space => space.id === intent.spaceId)
         : intent.action === 'reorder-spaces' ? !this.host.reorder || intent.spaceIds.length !== state.spaces?.length
           || new Set(intent.spaceIds).size !== intent.spaceIds.length
           || intent.spaceIds.some(id => !state.spaces?.some(space => space.id === id))
@@ -43,7 +44,8 @@ export class NativeSpaceCommandRouter {
       message = 'This Space is no longer available in this browser window.'
     } else {
       try {
-        if (intent.action === 'select-space') await this.host.select(intent.spaceId)
+        if (intent.action === 'warm-space') await this.host.warm?.(intent.spaceId)
+        else if (intent.action === 'select-space') await this.host.select(intent.spaceId)
         else if (intent.action === 'reorder-spaces') await this.host.reorder?.(intent.spaceIds)
         else if (intent.action === 'cancel-space-creation') this.creations.get(intent.draftId)?.abort()
         else if (intent.action === 'create-space' && this.host.create && createInput) {

@@ -260,6 +260,7 @@ export function ChatBranchDropdown({
       setIsOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       if (event.key === 'Escape') setIsOpen(false)
     }
 
@@ -580,6 +581,7 @@ export function ChatBranchDropdown({
   return (
     <div className="browser-shell-chat-branch" ref={rootRef}>
       <Tooltip
+        fullWidth
         title={triggerLabel}
         anchorRef={branchTriggerRef}
         placement="above"

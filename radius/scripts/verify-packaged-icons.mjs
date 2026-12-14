@@ -10,6 +10,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const workspaceRoot = path.resolve(projectRoot, '..')
 const prodIconPath = path.join(projectRoot, 'resources', 'build', 'icons', 'radius-prod.icns')
 const prodIconPngPath = path.join(projectRoot, 'resources', 'build', 'icons', 'radius-prod.png')
+const prodIconCatalogPath = path.join(projectRoot, 'resources', 'build', 'icons', 'Assets.car')
 const devIconPath = path.join(projectRoot, 'resources', 'build', 'icons', 'radius-dev.icns')
 const devIconPngPath = path.join(projectRoot, 'resources', 'build', 'icons', 'radius-dev.png')
 const cobaltIconPngPath = path.join(projectRoot, 'assets', 'app-icons', 'cobalt.png')
@@ -82,26 +83,46 @@ function resolveAppPath(inputPath) {
   return bundles[0]
 }
 
-function readBundleIconName(infoPlistPath) {
+function readInfoPlistString(infoPlistPath, key) {
   try {
     return execFileSync('/usr/bin/plutil', [
       '-extract',
-      'CFBundleIconFile',
+      key,
       'raw',
       '-o',
       '-',
       infoPlistPath,
-    ], { encoding: 'utf8' }).trim()
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {
     const plist = readFileSync(infoPlistPath, 'utf8')
-    const match = plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/)
+    const match = plist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`))
     return match?.[1]?.trim() ?? ''
+  }
+}
+
+function readBundleIconName(infoPlistPath) {
+  return readInfoPlistString(infoPlistPath, 'CFBundleIconFile')
+}
+
+// macOS 26+ draws the Default, Dark, Clear and Tinted icon styles from the
+// Icon Composer asset catalog named by CFBundleIconName.
+function verifyPackagedIconCatalog(infoPlistPath, resourcesPath) {
+  const catalogName = readInfoPlistString(infoPlistPath, 'CFBundleIconName')
+  if (catalogName !== 'AppIcon') {
+    fail(`CFBundleIconName must be AppIcon, found ${catalogName || 'nothing'}`)
+  }
+
+  const packagedCatalogPath = path.join(resourcesPath, 'Assets.car')
+  assertFile(packagedCatalogPath, 'packaged app icon asset catalog', 1024)
+  if (!readFileSync(packagedCatalogPath).equals(readFileSync(prodIconCatalogPath))) {
+    fail(`${packagedCatalogPath} does not match ${prodIconCatalogPath}`)
   }
 }
 
 async function assertProductionIconSource() {
   assertFile(prodIconPath, 'production source icon', 1024)
   assertFile(prodIconPngPath, 'production source PNG icon', 1024)
+  assertFile(prodIconCatalogPath, 'production app icon asset catalog', 1024)
   assertFile(devIconPath, 'development source icon', 1024)
   assertFile(devIconPngPath, 'development source PNG icon', 1024)
   assertFile(brandIconPngPath, 'brand app icon source', 1024)
@@ -191,6 +212,7 @@ async function verifyMacAppIcon(appPath) {
   }
 
   verifyPackagedIconAssets(resourcesPath, readFileSync(prodIconPngPath))
+  verifyPackagedIconCatalog(infoPlistPath, resourcesPath)
 
   console.log(`Verified packaged Radius app icon: ${path.relative(projectRoot, packagedIconPath)} (${iconName})`)
 }

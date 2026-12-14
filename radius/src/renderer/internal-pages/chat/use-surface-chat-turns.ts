@@ -9,7 +9,6 @@ import {
 export type { SurfaceChatTurns }
 
 export type SurfaceChatTurnsController = SurfaceChatTurns & {
-  loadEarlier: () => Promise<number>
   preloadLayoutPlans: (
     turnIndexes: readonly number[],
     options?: Pick<SurfaceRichTurnIntentOptions, 'layoutWidth' | 'includeAgentRunActions'>,
@@ -79,7 +78,6 @@ export function useSurfaceChatTurns(
   const snapshot = React.useSyncExternalStore(runtime.subscribe, runtime.getSnapshot)
   return React.useMemo(() => ({
     ...snapshot,
-    loadEarlier: runtime.loadEarlier,
     preloadLayoutPlans: runtime.preloadLayoutPlans,
     ensureRichTurns: runtime.ensureRichTurns,
   }), [runtime, snapshot])

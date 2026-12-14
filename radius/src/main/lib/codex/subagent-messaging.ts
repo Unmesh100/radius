@@ -1,3 +1,4 @@
+import { childFileChanges } from '../chat/subagent-file-changes.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import * as chatCoreModule from '@inspector/chat-core'
 import * as canonicalModule from '@inspector/chat-core/agent/canonical-radius-events'
@@ -40,6 +41,7 @@ export async function sendCodexSubagentMessage(request: SubagentMessageRequest, 
     const priorRuns = run.detail.runs
     const pendingPermissions = new Map<string, RuntimeAgentCanonicalEventInput>()
     let seq = 0
+    let childCwd: string | undefined
     let turnId: string | undefined
     let finished = false
     let timedOut = false
@@ -61,7 +63,8 @@ export async function sendCodexSubagentMessage(request: SubagentMessageRequest, 
       reducer.apply(events.map(event => createCanonicalRadiusAgentEvent({ ...event, raw: undefined,
         conversationId: request.threadId, runId: requestId, turnId: turnId ?? requestId, seq: ++seq, createdAt: Date.now(),
       })), { isStreaming: !finished })
-      run.detail.runs = [...priorRuns, { key: requestId, runId: requestId, turnId, turnIndex: priorRuns.length, items: reducer.getState().agentItems }]
+      const { agentItems, fileChanges } = reducer.getState()
+      run.detail.runs = [...priorRuns, { key: requestId, runId: requestId, turnId, turnIndex: priorRuns.length, items: agentItems, ...childFileChanges(fileChanges, childCwd) }]
       run.save()
     }
     const unregister = registerSubagentPermissionRoute(requestId, request.conversationId, payload => {
@@ -93,8 +96,9 @@ export async function sendCodexSubagentMessage(request: SubagentMessageRequest, 
         return true
       }
       if (await reconcile()) return
-      const resumed = await client.request<{ thread: { id: string; parentThreadId?: string; turns: Array<{ status: string }> } }>('thread/resume', { threadId: request.threadId })
+      const resumed = await client.request<{ thread: { id: string; parentThreadId?: string; cwd?: string; turns: Array<{ status: string }> } }>('thread/resume', { threadId: request.threadId })
       if (resumed.thread.id !== request.threadId || resumed.thread.parentThreadId && resumed.thread.parentThreadId !== parentId) throw new Error('Codex resumed a different child.')
+      childCwd = resumed.thread.cwd
       if (resumed.thread.turns.some(turn => turn.status === 'inProgress')) throw new Error('Wait for this child to finish before sending.')
       for (const method of ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval']) {
         client.onServerRequest(method, params => handleApprovalRequest({ method, params: scoped(params), requestId, modelId: run.detail.model ?? 'codex', sink, normalizer }))
@@ -110,7 +114,10 @@ export async function sendCodexSubagentMessage(request: SubagentMessageRequest, 
           const turn = record(params.turn)
           const incoming = typeof params.turnId === 'string' ? params.turnId : typeof turn.id === 'string' ? turn.id : undefined
           if (turnId && incoming && incoming !== turnId) return
-          if (message.method === 'turn/started' && incoming) turnId = incoming
+          if (message.method === 'turn/started' && incoming) {
+            turnId = incoming
+            if (typeof turn.cwd === 'string') childCwd = turn.cwd
+          }
           if (record(params.item).type !== 'userMessage') emit(normalizer.normalize(message))
           if (message.method === 'turn/completed') {
             finished = true

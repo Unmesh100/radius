@@ -142,6 +142,7 @@ const PlanReplyCardContent: React.FC<PlanReplyCardContentProps> = ({ markdown, p
     action: AgentPlanAction,
   ) => {
     event.stopPropagation()
+    if (event.nativeEvent.isComposing) return
     if (
       (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
       !event.shiftKey &&
@@ -163,7 +164,8 @@ const PlanReplyCardContent: React.FC<PlanReplyCardContentProps> = ({ markdown, p
 
   const handleCardKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (
-      event.shiftKey
+      event.nativeEvent.isComposing
+      || event.shiftKey
       || event.metaKey
       || event.ctrlKey
       || event.altKey

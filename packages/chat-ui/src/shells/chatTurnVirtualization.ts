@@ -10,6 +10,8 @@ export type ChatVirtualRow = {
   key: string
   estimatedHeight: number
   measurementIdentity: string
+  /** Turn-only measurements exclude the divider above the message. */
+  dividerHeight?: number
   /** Agent-body reservation used by a rich-projection loading skeleton. */
   projectionPlaceholderHeight?: number
   projectionPlaceholderContentHeight?: number
@@ -25,8 +27,10 @@ export type ChatVirtualMeasuredHeightSnapshot = {
   measurementIdentity: string
 }
 
+type ChatOffsets = Pick<readonly number[], 'length' | 'at'>
+
 export type ChatVirtualLayoutSnapshot = {
-  offsets: number[]
+  offsets: ChatOffsets
   rowKeys: string[]
   scrollTop: number
 }
@@ -46,14 +50,62 @@ export function computeChatVirtualOffsets(heights: readonly number[]): number[] 
   return offsets
 }
 
-export function findChatVirtualRowIndexAt(offsets: readonly number[], top: number): number {
+// A resize changes one block of local prefix sums and the starts of later
+// blocks. Keep the previous snapshot intact for scroll anchoring.
+const BLOCK_SIZE = 128
+
+export class ChatRowOffsets {
+  private constructor(
+    readonly length: number,
+    private readonly starts: number[],
+    private readonly blocks: number[][],
+  ) {}
+
+  static fromHeights(heights: number[]): ChatRowOffsets {
+    const starts = [0]
+    const blocks: number[][] = []
+    for (let index = 0; index < heights.length; index += BLOCK_SIZE) {
+      const block = computeChatVirtualOffsets(heights.slice(index, index + BLOCK_SIZE))
+      blocks.push(block)
+      starts.push(starts[starts.length - 1] + block[block.length - 1])
+    }
+    return new ChatRowOffsets(heights.length + 1, starts, blocks)
+  }
+
+  at(index: number): number {
+    const block = Math.floor(index / BLOCK_SIZE)
+    const local = index % BLOCK_SIZE
+    return this.starts[block] + (local === 0 ? 0 : this.blocks[block][local])
+  }
+
+  height(index: number): number {
+    return this.at(index + 1) - this.at(index)
+  }
+
+  withHeights(changes: ReadonlyMap<number, number>): ChatRowOffsets {
+    let next: ChatRowOffsets | undefined
+    for (const [index, height] of changes) {
+      const delta = height - this.height(index)
+      if (!delta) continue
+      next ??= new ChatRowOffsets(this.length, this.starts.slice(), this.blocks.slice())
+      const block = Math.floor(index / BLOCK_SIZE)
+      if (next.blocks[block] === this.blocks[block]) next.blocks[block] = this.blocks[block].slice()
+      const offsets = next.blocks[block]
+      for (let i = index % BLOCK_SIZE + 1; i < offsets.length; i++) offsets[i] += delta
+      for (let i = block + 1; i < next.starts.length; i++) next.starts[i] += delta
+    }
+    return next ?? this
+  }
+}
+
+export function findChatVirtualRowIndexAt(offsets: ChatOffsets, top: number): number {
   const rowCount = offsets.length - 1
   if (rowCount <= 0) return 0
   let low = 0
   let high = rowCount - 1
   while (low < high) {
     const middle = (low + high) >> 1
-    if (offsets[middle + 1] <= top) {
+    if (offsets.at(middle + 1)! <= top) {
       low = middle + 1
     } else {
       high = middle
@@ -63,7 +115,7 @@ export function findChatVirtualRowIndexAt(offsets: readonly number[], top: numbe
 }
 
 export function findChatVirtualVisibleRange(
-  offsets: readonly number[],
+  offsets: ChatOffsets,
   scrollTop: number,
   viewportHeight: number,
   overscanPx = DEFAULT_CHAT_TURN_OVERSCAN_PX,
@@ -76,7 +128,7 @@ export function findChatVirtualVisibleRange(
   )
   const endIndex = findChatVirtualRowIndexAt(
     offsets,
-    Math.min(offsets[rowCount], scrollTop + viewportHeight + overscanPx),
+    Math.min(offsets.at(rowCount)!, scrollTop + viewportHeight + overscanPx),
   )
   return { startIndex, endIndex: Math.min(endIndex, rowCount - 1) }
 }
@@ -89,7 +141,7 @@ export function findChatVirtualVisibleRange(
  * caller spend most of that runway in the current scroll direction.
  */
 export function findChatVirtualPrefetchRange(
-  offsets: readonly number[],
+  offsets: ChatOffsets,
   scrollTop: number,
   viewportHeight: number,
   beforePx: number,
@@ -104,11 +156,33 @@ export function findChatVirtualPrefetchRange(
   const endIndex = findChatVirtualRowIndexAt(
     offsets,
     Math.min(
-      offsets[rowCount],
+      offsets.at(rowCount)!,
       scrollTop + Math.max(0, viewportHeight) + Math.max(0, afterPx),
     ),
   )
   return { startIndex, endIndex: Math.min(endIndex, rowCount - 1) }
+}
+
+export function syncChatRowMeasurement(
+  row: ChatVirtualRow,
+  previousMeasurements: Map<string, ChatVirtualMeasurementSnapshot>,
+  measuredHeights: Map<string, ChatVirtualMeasuredHeightSnapshot>,
+): boolean {
+  let dropped = false
+  const previous = previousMeasurements.get(row.key)
+  const measured = measuredHeights.get(row.key)
+  if (
+    previous
+    && previous.measurementIdentity !== row.measurementIdentity
+    && measured?.measurementIdentity !== row.measurementIdentity
+  ) {
+    dropped = measuredHeights.delete(row.key)
+  }
+  previousMeasurements.set(row.key, {
+    estimatedHeight: row.estimatedHeight,
+    measurementIdentity: row.measurementIdentity,
+  })
+  return dropped
 }
 
 /**
@@ -130,19 +204,7 @@ export function dropStaleChatVirtualMeasurements(
   const liveKeys = new Set<string>()
   for (const row of rows) {
     liveKeys.add(row.key)
-    const previous = previousMeasurements.get(row.key)
-    const measured = measuredHeights.get(row.key)
-    if (
-      previous
-      && previous.measurementIdentity !== row.measurementIdentity
-      && measured?.measurementIdentity !== row.measurementIdentity
-    ) {
-      dropped = measuredHeights.delete(row.key) || dropped
-    }
-    previousMeasurements.set(row.key, {
-      estimatedHeight: row.estimatedHeight,
-      measurementIdentity: row.measurementIdentity,
-    })
+    dropped = syncChatRowMeasurement(row, previousMeasurements, measuredHeights) || dropped
   }
 
   for (const key of Array.from(previousMeasurements.keys())) {
@@ -160,19 +222,19 @@ export function dropStaleChatVirtualMeasurements(
  */
 export function resolveChatVirtualAnchorScrollTop(
   previous: ChatVirtualLayoutSnapshot,
-  nextOffsets: readonly number[],
+  nextOffsets: ChatOffsets,
   nextRowKeys: readonly string[],
 ): number | null {
   if (previous.rowKeys.length === 0 || nextRowKeys.length === 0) return null
   const anchorIndex = findChatVirtualRowIndexAt(previous.offsets, previous.scrollTop)
   const anchorKey = previous.rowKeys[anchorIndex]
-  const nextIndex = nextRowKeys.indexOf(anchorKey)
+  const nextIndex = previous.rowKeys === nextRowKeys ? anchorIndex : nextRowKeys.indexOf(anchorKey)
   if (nextIndex < 0) return null
 
-  const previousRowTop = previous.offsets[anchorIndex] ?? 0
+  const previousRowTop = previous.offsets.at(anchorIndex) ?? 0
   const offsetWithinAnchor = Math.max(0, previous.scrollTop - previousRowTop)
-  const nextRowTop = nextOffsets[nextIndex] ?? 0
-  const nextRowBottom = nextOffsets[nextIndex + 1] ?? nextRowTop
+  const nextRowTop = nextOffsets.at(nextIndex) ?? 0
+  const nextRowBottom = nextOffsets.at(nextIndex + 1) ?? nextRowTop
   return nextRowTop + Math.min(offsetWithinAnchor, Math.max(0, nextRowBottom - nextRowTop))
 }
 

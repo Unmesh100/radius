@@ -131,6 +131,36 @@ describe('TipTapEditor', () => {
     ])
   })
 
+  it('drops a trailing backtick, bracket or brace that wraps a pasted raw URL', () => {
+    expect(parsePastedLinkContent('Check `https://radius.dev/docs` for the steps').ranges).toEqual([
+      { from: 7, to: 30, href: 'https://radius.dev/docs' },
+    ])
+    expect(parsePastedLinkContent('[https://radius.dev/docs]').ranges).toEqual([
+      { from: 1, to: 24, href: 'https://radius.dev/docs' },
+    ])
+    expect(parsePastedLinkContent('{https://radius.dev/docs}').ranges).toEqual([
+      { from: 1, to: 24, href: 'https://radius.dev/docs' },
+    ])
+  })
+
+  it('keeps balanced closing brackets and braces in pasted raw URLs', () => {
+    for (const url of ['https://radius.dev/docs?ids[]=1', 'https://radius.dev/docs?q={id}']) {
+      expect(parsePastedLinkContent(url).ranges).toEqual([
+        { from: 0, to: url.length, href: new URL(url).href },
+      ])
+    }
+  })
+
+  it('keeps a URL\'s own final closing bracket and drops only the wrapping brackets', () => {
+    const url = 'https://radius.dev/docs?ids[]'
+    expect(parsePastedLinkContent(url).ranges).toEqual([
+      { from: 0, to: url.length, href: new URL(url).href },
+    ])
+    expect(parsePastedLinkContent(`[${url}]`).ranges).toEqual([
+      { from: 1, to: 1 + url.length, href: new URL(url).href },
+    ])
+  })
+
   it('trims a long run of trailing parens from a pasted URL in linear time', () => {
     const url = 'https://radius.dev/docs'
     const content = parsePastedLinkContent(`${url}${')'.repeat(100_000)}`)
@@ -270,6 +300,70 @@ describe('TipTapEditor', () => {
     expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
     expect(onOpenLink).not.toHaveBeenCalled()
     expect(linkEditor.view.posAtDOM).not.toHaveBeenCalled()
+    editorRoot.remove()
+  })
+
+  it('lets Esc cancel an input method composition instead of closing the link editor', async () => {
+    const editorRoot = document.createElement('div')
+    const link = document.createElement('a')
+    link.href = 'https://example.com'
+    link.setAttribute('data-chat-composer-link', '')
+    link.textContent = '示例'
+    editorRoot.append(link)
+    document.body.append(editorRoot)
+
+    const linkEditor = {
+      state: {
+        doc: {
+          textBetween: () => '示例',
+          nodesBetween: (_from: number, _to: number, visit: (node: unknown) => void) => visit({
+            isText: true,
+            marks: [{ type: { name: 'link' }, attrs: { href: 'https://example.com' } }],
+          }),
+        },
+      },
+      view: {
+        dom: editorRoot,
+        posAtDOM: (_node: Node, offset: number) => offset === 0 ? 1 : 5,
+      },
+    } as unknown as Editor
+
+    await act(async () => {
+      root.render(<ComposerLinkMenu editor={linkEditor} />)
+    })
+    await act(async () => {
+      link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, cancelable: true }))
+    })
+    const editTextButton = Array.from(document.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Edit text'))
+    expect(editTextButton).toBeDefined()
+    await act(async () => {
+      editTextButton!.click()
+    })
+
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Link text"]')!
+    expect(input).not.toBeNull()
+
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape',
+        isComposing: true,
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    expect(document.querySelector('input[aria-label="Link text"]')).not.toBeNull()
+
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape',
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      }))
+    })
+    expect(document.querySelector('input[aria-label="Link text"]')).toBeNull()
     editorRoot.remove()
   })
 

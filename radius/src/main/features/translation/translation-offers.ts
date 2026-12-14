@@ -1,10 +1,13 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
+import { showBrowserMessageBox } from '@main/features/dialogs/native-browser-dialog'
 
 import {
   TRANSLATION_SHOW_OFFER_CHANNEL,
+  TRANSLATION_SELECTION_RESULT_CHANNEL,
   type TranslationShowOfferRequest,
   type TranslationShowOfferResponse,
 } from '@shared/translation/contracts'
+import { showSelectionTranslationPopover, updateSelectionTranslationPopover } from './native-selection-translation-popover'
 
 // Compatibility fallback for older renderer paths. Browser-shell's normal
 // translate offer UI is the in-window renderer bubble.
@@ -21,6 +24,11 @@ function displayLanguage(code: string): string {
 }
 
 export function registerTranslationHandlers(): void {
+  ipcMain.handle(TRANSLATION_SELECTION_RESULT_CHANNEL, (event, payload: unknown) => {
+    if (event.sender.isDestroyed()) return
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    if (owner) updateSelectionTranslationPopover(owner, payload)
+  })
   ipcMain.handle(
     TRANSLATION_SHOW_OFFER_CHANNEL,
     async (
@@ -28,9 +36,14 @@ export function registerTranslationHandlers(): void {
       request: TranslationShowOfferRequest,
     ): Promise<TranslationShowOfferResponse> => {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender)
+      if (!request || typeof request !== 'object') return { action: 'dismiss' }
+      if (typeof request.selectedText === 'string' && request.selectedText.length > 0) {
+        if (!sourceWindow || sourceWindow.isDestroyed()) return { action: 'dismiss' }
+        return showSelectionTranslationPopover(sourceWindow, request)
+      }
       const sourceLanguage = displayLanguage(request.pageLanguage)
       const targetLanguage = displayLanguage(request.suggestedTarget)
-      const result = await dialog.showMessageBox(sourceWindow ?? undefined, {
+      const result = await showBrowserMessageBox(sourceWindow, {
         type: 'question',
         title: 'Translate page?',
         message: `Translate ${displayOrigin(request)}?`,

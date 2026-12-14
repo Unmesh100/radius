@@ -5,11 +5,11 @@ import vm from 'node:vm'
 import { PageFocusController } from '@renderer/internal-pages/shared/page-focus'
 import type { PrelaunchComposerSnapshot } from '@renderer/internal-pages/chat/prelaunch-composer'
 
-const chatSource = readFileSync(new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url), 'utf8')
+const chatSource = readFileSync(new URL('../../src/renderer/internal-pages/chat/use-chat-composer.tsx', import.meta.url), 'utf8')
 const start = chatSource.indexOf('  const completePrelaunchComposerHandoff = React.useCallback(')
-const end = chatSource.indexOf('\n  }, [focusChatInputRef])', start)
+const end = chatSource.indexOf('\n  }, [', start)
 assert.ok(start >= 0 && end > start)
-const handoffSource = chatSource.slice(start, end + '\n  }, [focusChatInputRef])'.length)
+const handoffSource = chatSource.slice(start, chatSource.indexOf('])', end) + 2)
   .replaceAll(' as BrowserShellRichEditorHandle | null', '')
 
 function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: PageFocusController, composing = false, leaseActive = false) {

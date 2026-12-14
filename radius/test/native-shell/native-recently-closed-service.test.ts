@@ -13,7 +13,7 @@ function fixture() {
     profileId: `undo-unit-${++sequence}`, changed: 0, errors: [] as unknown[], captures: [] as boolean[],
     restored: [] as string[], snapshot: { version: 1, tabs: [], tabGroups: [], windows: [] } as BrowserShellRecentlyClosedTabsSnapshot }
   const deps: NativeRecentlyClosedDependencies = {
-    policy: () => ({ profileId: state.profileId, persistent: state.persistent, excludedTabIds: state.excluded }),
+    policy: () => ({ profileId: state.profileId, persistent: state.persistent, isTabExcluded: id => state.excluded.has(id) }),
     authorization: () => () => state.authorized,
     window: {
       getBrowserTab: id => id === 7 ? { url: 'https://closed.test/two' } : null,
@@ -244,6 +244,9 @@ for (const reason of ['private', 'excluded', 'revoked', 'profile-changed', 'dupl
     const { state, service, deps } = fixture()
     if (reason === 'private') state.persistent = false
     if (reason === 'excluded') state.excluded.add(7)
+    if (reason === 'private' || reason === 'excluded') {
+      deps.window.getBrowserTab = () => assert.fail('Excluded tabs need no undo capture lookup')
+    }
     const original = deps.window.requestCloseBrowserTabsSession
     deps.window.requestCloseBrowserTabsSession = async (...args) => {
       assert.deepEqual(args[1].captureTabIds, reason === 'private' || reason === 'excluded' ? [] : [7])

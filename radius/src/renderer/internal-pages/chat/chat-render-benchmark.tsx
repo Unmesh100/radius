@@ -45,7 +45,7 @@ type BenchmarkMetricsSummary = {
   offscreenContainedTurnGroupCount: number
   mountedTurnGroupCount: number
   renderWindowHiddenTurnGroupCount: number
-  deferredAgentContentCount: number
+  mountedVirtualRowCount: number
   suspendedAgentContentCount: number
   actualDurationTotal: number
   actualDurationP50: number
@@ -206,9 +206,9 @@ function countRenderWindowHiddenTurnGroups(): number {
   return count
 }
 
-function countDeferredAgentContentPlaceholders(): number {
+function countMountedVirtualRows(): number {
   if (typeof document === 'undefined') return 0
-  return document.querySelectorAll('[data-chat-deferred-agent-content="true"]').length
+  return document.querySelectorAll('[data-chat-virtual-row="true"]').length
 }
 
 function countSuspendedAgentContentPlaceholders(): number {
@@ -235,7 +235,7 @@ function summarizeMetrics(): BenchmarkMetricsSummary {
     offscreenContainedTurnGroupCount: countOffscreenContainedTurnGroups(),
     mountedTurnGroupCount: countMountedTurnGroups(),
     renderWindowHiddenTurnGroupCount: countRenderWindowHiddenTurnGroups(),
-    deferredAgentContentCount: countDeferredAgentContentPlaceholders(),
+    mountedVirtualRowCount: countMountedVirtualRows(),
     suspendedAgentContentCount: countSuspendedAgentContentPlaceholders(),
     actualDurationTotal: round(durations.reduce((total, value) => total + value, 0)),
     actualDurationP50: round(percentile(durations, 0.5)),
@@ -362,9 +362,6 @@ function clampConfig(config: ChatRenderBenchmarkConfig): ChatRenderBenchmarkConf
     streamHz: Math.max(1, Math.min(60, Math.floor(config.streamHz))),
     charsPerTick: Math.max(1, Math.min(1_000, Math.floor(config.charsPerTick))),
     hiddenTailTurnCount: Math.max(0, Math.min(64, Math.floor(config.hiddenTailTurnCount))),
-    deferredAgentTailTurnCount: Math.max(1, Math.min(64, Math.floor(config.deferredAgentTailTurnCount))),
-    deferredAgentBatchSize: Math.max(1, Math.min(16, Math.floor(config.deferredAgentBatchSize))),
-    deferredAgentBatchDelayMs: Math.max(0, Math.min(1_000, Math.floor(config.deferredAgentBatchDelayMs))),
   }
 }
 
@@ -519,13 +516,6 @@ function BenchmarkTranscriptPane({
       }
     : undefined
   const transcriptIsStreaming = hidden ? false : isStreaming
-  const deferHistoricalAgentContent = !hidden && config.deferHistoricalAgentContent
-    ? {
-        initialTailTurnGroups: config.deferredAgentTailTurnCount,
-        batchSize: config.deferredAgentBatchSize,
-        batchDelayMs: config.deferredAgentBatchDelayMs,
-      }
-    : undefined
   const suspendAgentContent = hidden && config.suspendHiddenAgentContent
     ? { placeholderMinHeight: '10rem' }
     : undefined
@@ -553,14 +543,12 @@ function BenchmarkTranscriptPane({
               )
             }
             visualStyle="inline-start"
-            stickyUserMessage={false}
             suppressAgentRunCopyButton
             suppressEmptyState
             scrollToBottomOnMount={!hidden}
             renderWindow={renderWindow}
             containOffscreenTurnGroups={hidden}
             virtualizeTurnGroups={hidden ? undefined : {}}
-            deferHistoricalAgentContent={deferHistoricalAgentContent}
             suspendAgentContent={suspendAgentContent}
           />
         </CitationSourceProvider>
@@ -807,16 +795,6 @@ export function ChatRenderBenchmarkPage() {
             onChange={(event) => updateConfig({ hiddenTailTurnCount: Number(event.currentTarget.value) })}
           />
         </label>
-        <label>
-          Agent tail
-          <input
-            type="number"
-            min={1}
-            max={64}
-            value={config.deferredAgentTailTurnCount}
-            onChange={(event) => updateConfig({ deferredAgentTailTurnCount: Number(event.currentTarget.value) })}
-          />
-        </label>
         <label className="benchmark-checkbox">
           <input
             type="checkbox"
@@ -832,14 +810,6 @@ export function ChatRenderBenchmarkPage() {
             onChange={(event) => updateConfig({ suspendHiddenAgentContent: event.currentTarget.checked })}
           />
           Suspend hidden bodies
-        </label>
-        <label className="benchmark-checkbox">
-          <input
-            type="checkbox"
-            checked={config.deferHistoricalAgentContent}
-            onChange={(event) => updateConfig({ deferHistoricalAgentContent: event.currentTarget.checked })}
-          />
-          Defer history
         </label>
       </div>
       <div className="benchmark-toolbar-actions">
@@ -867,6 +837,7 @@ export function ChatRenderBenchmarkPage() {
         style,
         presentation: 'fullscreen',
         bottomDockHeight: 0,
+        bottomDockResizing: false,
         bottomDockOpen: false,
         bottomDock: null,
         compactInputGap: false,

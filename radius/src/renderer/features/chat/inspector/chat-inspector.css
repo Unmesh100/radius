@@ -1,7 +1,8 @@
 .codex-subagent-parent[data-custom-summary=true] {
   --chat-inspector-width: 300px;
   --chat-inspector-header-height: 34px;
-  --chat-inspector-header-fade: 18px;
+  --chat-inspector-header-fade: 0px;
+  --chat-inspector-content-top: calc(var(--chat-inspector-header-height) + var(--chat-inspector-header-fade));
   --chat-inspector-motion: calc(1.5 * var(--interaction-duration, 80ms));
   --chat-inspector-easing: ease-in-out;
   container: chat-summary / inline-size;
@@ -17,6 +18,16 @@
   box-sizing: border-box;
 }
 
+.codex-subagent-parent[data-custom-summary=true]:has(> .chat-inspector-header) {
+  --chat-inspector-header-fade: 12px;
+}
+
+.codex-subagent-parent[data-custom-summary=true]:has(> .chat-inspector-header)
+  > .codex-subagent-parent-content :is([data-agent-browser-pip-layer], [data-cloud-vm-pip-layer]) {
+  /* The docked PiP adds its own 12px margin inside this layer. */
+  inset-block-start: clamp(0px, calc(var(--chat-inspector-content-top) - 6px), 100%);
+}
+
 /* The PiP measures this layer to size and snap the stack below the open card. */
 .codex-subagent-parent[data-custom-summary=true]:has(> .chat-inspector[data-expanded=true])
   > .codex-subagent-parent-content [data-agent-browser-pip-layer] {
@@ -26,8 +37,8 @@
 
 /* Pad the first message inside the scroller so later messages pass under the header. */
 .codex-subagent-parent[data-custom-summary=true] > .codex-subagent-parent-content [data-streaming-style-part="chat-scroll-container"] {
-  padding-block-start: var(--chat-inspector-header-height);
-  scroll-padding-block-start: var(--chat-inspector-header-height);
+  padding-block-start: var(--chat-inspector-content-top);
+  scroll-padding-block-start: var(--chat-inspector-content-top);
 }
 
 /* Keep the chat padding fixed while leaving the scroller at the pane edge. */
@@ -127,8 +138,11 @@
 }
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .codex-subagent-parent[data-custom-summary=true]:has(> .chat-inspector-header) {
+    --chat-inspector-header-fade: 0px;
+  }
+
   .chat-inspector-header::before {
-    inset-block-end: 0;
     background: var(--chat-canvas, var(--pane-bg-solid, Canvas));
     backdrop-filter: none;
     mask-image: none;
@@ -267,11 +281,11 @@
   white-space: nowrap;
 }
 
-.chat-inspector-heading [data-diff=addition] {
+.chat-inspector [data-diff=addition] {
   color: var(--window-c-tab-diff-addition-text, light-dark(#0ea54f, #5ecc71));
 }
 
-.chat-inspector-heading [data-diff=deletion] {
+.chat-inspector [data-diff=deletion] {
   color: var(--window-c-tab-diff-deletion-text, light-dark(#d93036, #ff6762));
 }
 

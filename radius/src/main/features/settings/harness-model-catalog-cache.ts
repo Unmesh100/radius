@@ -7,6 +7,7 @@ import {
   agentHarnessModelCatalogCacheScope,
   type AgentHarnessRuntimeProviderModelCatalog,
 } from '@shared/agent-runtime/harness-model-catalog'
+import { SETTINGS_PREFERENCES_UPDATED_EVENT } from '@shared/settings/channels'
 import {
   getAgentHarnessSetupLane,
   getRuntimeManagedAgentSecretValues,
@@ -21,7 +22,7 @@ function broadcastSettingsPreferences(): void {
   const preferences = getSettingsPreferencesPayload()
   for (const window of BrowserWindow.getAllWindows()) {
     if (window.isDestroyed()) continue
-    window.webContents.send('settings-preferences-updated', preferences)
+    window.webContents.send(SETTINGS_PREFERENCES_UPDATED_EVENT, preferences)
   }
 }
 

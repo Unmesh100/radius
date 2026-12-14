@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { browserShellRadiusTurnStore as store } from '../../src/renderer/features/chat/host/browser-shell-radius-turn-store.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -91,53 +92,73 @@ test('stopped marker remains in transcript reducer state after the next turn sta
   }
 })
 
-test('renderer stop action stores a status event in transcript state', async () => {
-  const source = await readFile(
-    join(radiusRoot, 'src/renderer/features/chat/host/browser-shell-radius-turn-store.ts'),
-    'utf8',
-  )
-  const applyIndex = source.indexOf('session.reducer.apply([')
-  const noticeIndex = source.indexOf("kind: 'system.notice'", applyIndex)
-  const eventIdIndex = source.indexOf('getStoppedChatStatusEventId(activeTurnId)', applyIndex)
-  const stoppedPayloadIndex = source.indexOf('buildStoppedChatStatusNoticePayload(durationMs)', noticeIndex)
-  const publishIndex = source.indexOf('this.publish(session, { immediate: true })', stoppedPayloadIndex)
+for (const stop of [false, true]) {
+  test(`host publishes lifecycle only and clears the active turn on ${stop ? 'stop' : 'completion'}`, () => {
+    const scopeId = 'scope'
+    const sessionId = stop ? 'stop' : 'end'
+    const ref = { scopeId, sessionId, turnId: 'active' }
+    const snapshots: Array<ReturnType<typeof store.getSnapshot>> = []
+    const off = store.subscribe(scopeId, sessionId, () => snapshots.push(store.getSnapshot(scopeId, sessionId)))
+    const events: string[] = []
+    const done = store.subscribeTurnCompleted(turn => events.push(...turn.events.map(event => event.eventId)))
+    try {
+      store.beginTurn({ ...ref, requestId: 'req', conversationId: 'chat', projectPath: null, activeTurnIndex: 2 })
+      const event = createCanonicalRadiusAgentEvent({
+        conversationId: 'chat', turnId: 'active', seq: 1, kind: 'turn.started', runId: 'run',
+      })
+      store.applyEvents({ ...ref, events: [event, event] })
+      assert.equal(snapshots.length, 1)
+      assert.equal(snapshots[0].activeTurnId, 'active')
+      assert.equal('agentRuns' in snapshots[0], false)
+      assert.equal('state' in snapshots[0], false)
+      if (stop) store.markActiveTurnStopped(scopeId, sessionId)
+      else store.endTurn({ ...ref, end: { ok: true } })
+      store.applyEvents({ ...ref, events: [event] })
+      assert.deepEqual(events, stop ? [event.eventId, getStoppedChatStatusEventId('active')] : [event.eventId])
+      assert.equal(snapshots.length, 2)
+      assert.equal(snapshots[1].activeTurnId, null)
+      assert.equal(snapshots[1].activeRequestId, null)
+      assert.equal(snapshots[1].isStreaming, false)
+      assert.equal(snapshots[1].end?.ok, !stop)
+      store.endTurn({ ...ref, end: { ok: true } })
+      assert.equal(snapshots.length, 2, 'a late end cannot republish the turn')
+    } finally { off(); done() }
+  })
+}
 
-  assert.ok(applyIndex > 0)
-  assert.ok(eventIdIndex > applyIndex)
-  assert.ok(noticeIndex > applyIndex)
-  assert.ok(stoppedPayloadIndex > noticeIndex)
-  assert.ok(publishIndex > stoppedPayloadIndex)
-})
-
-test('renderer terminal turn states clear the active turn before publishing', async () => {
-  const source = await readFile(
-    join(radiusRoot, 'src/renderer/features/chat/host/browser-shell-radius-turn-store.ts'),
-    'utf8',
-  )
-  const endTurnIndex = source.indexOf('endTurn(input: EndBrowserShellRadiusTurnInput): void')
-  const endTurnClearIdIndex = source.indexOf('session.activeTurnId = null', endTurnIndex)
-  const endTurnClearRequestIndex = source.indexOf('session.activeRequestId = null', endTurnClearIdIndex)
-  const endTurnStreamingIndex = source.indexOf('session.isStreaming = false', endTurnClearRequestIndex)
-  const endTurnPublishIndex = source.indexOf('this.publish(session, { immediate: true })', endTurnStreamingIndex)
-
-  const stoppedIndex = source.indexOf('markActiveTurnStopped(scopeId: string, sessionId: string): void')
-  const stoppedNoticeIndex = source.indexOf('session.reducer.apply([', stoppedIndex)
-  const stoppedClearIdIndex = source.indexOf('session.activeTurnId = null', stoppedNoticeIndex)
-  const stoppedClearRequestIndex = source.indexOf('session.activeRequestId = null', stoppedClearIdIndex)
-  const stoppedStreamingIndex = source.indexOf('session.isStreaming = false', stoppedClearRequestIndex)
-  const stoppedPublishIndex = source.indexOf('this.publish(session, { immediate: true })', stoppedStreamingIndex)
-
-  assert.ok(endTurnIndex > 0)
-  assert.ok(endTurnClearIdIndex > endTurnIndex)
-  assert.ok(endTurnClearRequestIndex > endTurnClearIdIndex)
-  assert.ok(endTurnStreamingIndex > endTurnClearRequestIndex)
-  assert.ok(endTurnPublishIndex > endTurnStreamingIndex)
-  assert.ok(stoppedIndex > 0)
-  assert.ok(stoppedNoticeIndex > stoppedIndex)
-  assert.ok(stoppedClearIdIndex > stoppedNoticeIndex)
-  assert.ok(stoppedClearRequestIndex > stoppedClearIdIndex)
-  assert.ok(stoppedStreamingIndex > stoppedClearRequestIndex)
-  assert.ok(stoppedPublishIndex > stoppedStreamingIndex)
+test('detached turns retain only their own events across replacement and reentrant completion', () => {
+  const ref = { scopeId: 'scope', sessionId: 'replace' }
+  const begin = (turnId: string) => store.beginTurn({
+    ...ref, turnId, requestId: turnId, conversationId: 'chat', projectPath: null, activeTurnIndex: 3,
+  })
+  const apply = (turnId: string, seq: number) => store.applyEvents({
+    ...ref, turnId, events: [createCanonicalRadiusAgentEvent({
+      conversationId: 'chat', turnId, seq, kind: 'turn.started', runId: turnId,
+    })],
+  })
+  const complete = (turnId: string) => store.endTurn({ ...ref, turnId, end: { ok: true } })
+  const received: number[][] = []
+  const done = store.subscribeTurnCompleted(turn => received.push(turn.events.map(event => event.seq)))
+  const detach = store.subscribe(ref.scopeId, ref.sessionId, () => {})
+  begin('superseded')
+  detach()
+  apply('superseded', 4)
+  begin('current')
+  complete('superseded')
+  apply('current', 2)
+  apply('superseded', 3)
+  apply('current', 1)
+  const off = store.subscribe(ref.scopeId, ref.sessionId, () => {
+    if (store.getSnapshot(ref.scopeId, ref.sessionId).end) begin('next')
+  })
+  try {
+    complete('current')
+    off()
+    apply('next', 7)
+    complete('next')
+    assert.deepEqual(received, [[1, 2], [7]])
+    assert.equal(store.getSnapshot(ref.scopeId, ref.sessionId).version, 0)
+  } finally { off(); done(); store.resetSession(ref.scopeId, ref.sessionId) }
 })
 
 test('chat turn service persists stopped status before completed history is collected', async () => {

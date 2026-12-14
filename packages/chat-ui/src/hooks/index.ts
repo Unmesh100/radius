@@ -10,3 +10,4 @@ export {
   type UseStreamingDrainOptions,
   type UseStreamingDrainResult,
 } from './useStreamingDrain'
+export { useTranscriptRuns } from './useTranscriptRuns'

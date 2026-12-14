@@ -6,6 +6,7 @@ import Placeholder from '@tiptap/extension-placeholder'
 import StarterKit from '@tiptap/starter-kit'
 
 import { useToolHostContext } from '../tools/ToolHostContext'
+import { observeReadOnlyOverflow } from './observeReadOnlyOverflow'
 import { ComposerLinkMenu } from './ComposerLinkMenu'
 import { createComposerLinkDecorations } from './composerLinkDecorations'
 import { parsePastedLinkContent, shouldAutoLinkComposerUrl } from './pastedLinks'
@@ -50,9 +51,6 @@ type ChatInputEditorStorage = {
 const MAX_HEIGHT_PX = 180
 const BASE_HEIGHT_PX = 32
 const READ_ONLY_MAX_HEIGHT_PX = 60
-// Sub-line slop (paragraph margins, padding) shouldn't surface a show-more toggle
-// that reveals nothing, so only treat content as overflowing past this margin.
-const READ_ONLY_OVERFLOW_TOLERANCE_PX = 8
 
 function createDefaultExtensions(placeholder: string): UseEditorOptions['extensions'] {
   const defaultExtensions = [
@@ -286,90 +284,11 @@ export function TipTapEditor({
     editorEl.style.height = 'auto'
   }, [disabled, editor, value, htmlValue, readOnlyMaxHeight, readOnlyCollapsedMaxHeight, readOnlyExpanded])
 
-  // Measure whether read-only content overflows the collapsed clamp and report it to
-  // the consumer. `scrollHeight` reflects full content height regardless of the applied
-  // clamp, so this stays correct whether the editor is currently collapsed or expanded.
-  // A ResizeObserver catches viewport/unclamped size changes; a childList MutationObserver
-  // catches content replacement that grows past the clamp (which the ResizeObserver can't
-  // see while the box is clamped). Neither observes attributes, so our own style writes
-  // don't feed back into a measurement loop.
   React.useEffect(() => {
-    if (!disabled || !editor || readOnlyCollapsedMaxHeight == null) return
-
-    const container = containerRef.current
-    if (!container) return
-    const editorEl = container.querySelector('.ProseMirror') as HTMLElement | null
-    if (!editorEl) return
-
-    let frame = 0
-    let resizeObserver: ResizeObserver | null = null
-    let mutationObserver: MutationObserver | null = null
-    let measurementActive = false
-    const measureOverflow = () => {
-      const overflowing =
-        editorEl.scrollHeight - readOnlyCollapsedMaxHeight > READ_ONLY_OVERFLOW_TOLERANCE_PX
-      onReadOnlyOverflowChange?.(overflowing)
-    }
-    const scheduleMeasure = () => {
-      if (typeof window.requestAnimationFrame !== 'function') {
-        measureOverflow()
-        return
-      }
-      window.cancelAnimationFrame(frame)
-      frame = window.requestAnimationFrame(measureOverflow)
-    }
-
-    const startMeasurement = () => {
-      if (measurementActive) return
-      measurementActive = true
-      resizeObserver =
-        typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null
-      mutationObserver =
-        typeof MutationObserver !== 'undefined' ? new MutationObserver(scheduleMeasure) : null
-      resizeObserver?.observe(editorEl)
-      mutationObserver?.observe(editorEl, { childList: true, subtree: true })
-      scheduleMeasure()
-    }
-
-    const stopMeasurement = () => {
-      if (!measurementActive) return
-      measurementActive = false
-      if (frame) {
-        window.cancelAnimationFrame(frame)
-        frame = 0
-      }
-      resizeObserver?.disconnect()
-      mutationObserver?.disconnect()
-      resizeObserver = null
-      mutationObserver = null
-    }
-
-    const containedTurn = editorEl.closest<HTMLElement>(
-      '[data-chat-turn-offscreen-contained="true"]',
-    )
-    let intersectionObserver: IntersectionObserver | null = null
-
-    if (containedTurn && typeof IntersectionObserver !== 'undefined') {
-      // Historical turns use content-visibility:auto. Reading layout from a
-      // skipped descendant can force Blink through a dirty display-locked
-      // subtree (and DCHECK in debug Electron builds). IntersectionObserver
-      // delivers after the turn becomes relevant and its layout is available.
-      intersectionObserver = new IntersectionObserver((entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          startMeasurement()
-        } else {
-          stopMeasurement()
-        }
-      })
-      intersectionObserver.observe(containedTurn)
-    } else if (!containedTurn) {
-      startMeasurement()
-    }
-
-    return () => {
-      intersectionObserver?.disconnect()
-      stopMeasurement()
-    }
+    if (!disabled || !editor || readOnlyCollapsedMaxHeight == null || !onReadOnlyOverflowChange) return
+    const element = containerRef.current?.querySelector<HTMLElement>('.ProseMirror')
+    if (!element) return
+    return observeReadOnlyOverflow(element, readOnlyCollapsedMaxHeight, onReadOnlyOverflowChange)
   }, [disabled, editor, value, htmlValue, readOnlyCollapsedMaxHeight, onReadOnlyOverflowChange])
 
   React.useLayoutEffect(() => {

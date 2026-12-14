@@ -1,3 +1,4 @@
+import type { StreamingSessionState } from '@inspector/chat-core'
 import type { ChatMessage } from '@inspector/contracts'
 import { BrowserShellStreamingSessionService } from './browser-shell-streaming-session'
 
@@ -18,11 +19,41 @@ export class BrowserShellPendingSteersStore {
   getSnapshot = (scopeId: string, sessionId: string): readonly ChatMessage[] =>
     this.messages.get(keyFor(scopeId, sessionId)) ?? EMPTY
 
-  project(scopeId: string, sessionId: string, confirmed: ChatMessage[]): ChatMessage[] {
+  // Both the session watcher and the page bridge reconcile the same batch.
+  // Cache by pending list so dismissed steers cannot retain session histories.
+  private projections = new WeakMap<readonly ChatMessage[], {
+    revision: number
+    remaining: readonly ChatMessage[]
+    messages: ChatMessage[]
+  }>()
+
+  private reconcile(pending: readonly ChatMessage[], confirmed: ChatMessage[], change?: StreamingSessionState['messageChange']) {
+    const previous = this.projections.get(pending)
+    if (previous && previous.revision === change?.revision) return previous
+    // The previous confirmation pass found no match before this suffix.
+    const start = previous && previous.remaining.length === pending.length && previous.revision === change?.previous
+      ? change.start : 0
+    const ids = new Set<string>()
+    for (let i = start; i < confirmed.length; i++) {
+      const id = confirmed[i].metadata?.clientMessageId
+      if (id !== undefined) ids.add(id)
+    }
+    const remaining = pending.filter(message => {
+      const id = message.metadata?.clientMessageId
+      return id === undefined || !ids.has(id)
+    })
+    const result = {
+      revision: change?.revision ?? 0, remaining,
+      messages: remaining.length ? confirmed.concat(remaining) : confirmed,
+    }
+    if (change) this.projections.set(pending, result)
+    return result
+  }
+
+  project(scopeId: string, sessionId: string, confirmed: ChatMessage[], change?: StreamingSessionState['messageChange']): ChatMessage[] {
     const pending = this.getSnapshot(scopeId, sessionId)
     if (!pending.length) return confirmed
-    const ids = new Set(confirmed.map(message => message.metadata?.clientMessageId))
-    return [...confirmed, ...pending.filter(message => !ids.has(message.metadata?.clientMessageId))]
+    return this.reconcile(pending, confirmed, change).messages
   }
 
   put(scopeId: string, sessionId: string, message: ChatMessage): void {
@@ -33,10 +64,10 @@ export class BrowserShellPendingSteersStore {
     this.set(key, index < 0 ? [...current, message] : current.map((entry, i) => i === index ? message : entry))
     if (this.watchers.has(key)) return
     const unwatch = BrowserShellStreamingSessionService.subscribe(scopeId, sessionId, state => {
-      const confirmedIds = new Set(state.messages.map(entry => entry.metadata?.clientMessageId))
       const pending = this.messages.get(key)
-      const remaining = pending?.filter(entry => !confirmedIds.has(entry.metadata?.clientMessageId))
-      if (remaining && remaining.length !== pending?.length) this.set(key, remaining)
+      if (!pending) return
+      const { remaining } = this.reconcile(pending, state.messages, state.messageChange)
+      if (remaining.length !== pending.length) this.set(key, remaining)
     })
     // subscribe may synchronously reconcile a message already in the transcript.
     if (this.messages.has(key)) this.watchers.set(key, unwatch)

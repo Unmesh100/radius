@@ -88,7 +88,7 @@ const brandIcon = (name: BrandIconName | undefined): ReactNode => {
   return createElement({ openai: OpenAI, claude: Claude, cursor: Cursor, zai: ZLM }[name], { className: 'size-3.5' })
 }
 
-const providerIcon = (provider: BrowserShellRuntimeProvider): ReactNode => brandIcon(runtimeProviderIconName(provider))
+export const providerIcon = (provider: BrowserShellRuntimeProvider): ReactNode => brandIcon(runtimeProviderIconName(provider))
 
 const piInferenceProviderIcon = (logo: PiInferenceProviderLogo): ReactNode => brandIcon(piInferenceProviderIconName(logo))
 

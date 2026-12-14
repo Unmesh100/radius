@@ -6,7 +6,6 @@ import type { ChatMessage } from '@inspector/contracts'
 import { ChatScrollableTranscript } from '../../../../packages/chat-ui/src/shells/ChatScrollableTranscript'
 import { buildUserMessageEntries, type UserMessageEntry } from '../../../src/renderer/features/chat/components/chat-surface.helpers'
 import { positionFirstMessageEntrance } from '../../../src/renderer/internal-pages/chat/first-message-entrance'
-import { startComposerMotion } from '../../../src/renderer/internal-pages/chat/start-composer-motion'
 import { useInputFrameHeightVar } from '../../../src/renderer/features/chat/host/hooks/use-input-frame-height-var'
 import '../../../src/renderer/shared/styles/browser-shell.css'
 
@@ -25,7 +24,7 @@ function ComposerFixture({ stage }: { stage: number }) {
       data-browser-shell-chat-presentation="fullscreen"
       style={{ position: 'relative', height: innerHeight, width: 640 }}>
       {stage < 4 && <div className={stage === 0 ? 'internal-chat-start-screen internal-chat-start-screen--settled' : 'internal-chat-start-screen internal-chat-start-screen--exiting'}>
-        <div className="internal-chat-start-logo" />
+        <div className="internal-chat-start-greeting"><div className="internal-chat-start-logo" /></div>
       </div>}
       <div ref={inputFrameRef} data-chat-input-frame style={{ position: 'absolute', bottom: 0, width: 640 }}>
         <div data-chat-input-drop-zone>
@@ -38,44 +37,30 @@ function ComposerFixture({ stage }: { stage: number }) {
   )
 }
 
-async function runComposerMotion(compensate: boolean) {
-  const renderStage = (stage: number) => flushSync(() => root.render(<ComposerFixture stage={stage} />))
-  const settleResize = async () => { await nextFrame(); await nextFrame() }
-  renderStage(0)
-  await settleResize()
-  const frame = document.querySelector<HTMLElement>('[data-chat-input-frame]')!
-  const logo = document.querySelector<HTMLElement>('.internal-chat-start-logo')!
-  const sourceTop = frame.getBoundingClientRect().top
-  const logoTop = logo.getBoundingClientRect().top
-  // Match inputShellRef in the real surface: it is the inner drop zone.
-  const input = frame.querySelector<HTMLElement>('[data-chat-input-drop-zone]')!
-  const stop = compensate ? startComposerMotion(input) : () => {}
-  const bottomTransition = getComputedStyle(frame).transition
-  const animation = frame.getAnimations().find(item => item.id === 'internal-chat-start-composer')
-  const motionTiming = animation?.effect?.getTiming()
-  animation?.pause()
-  if (animation) animation.currentTime = 0
-  renderStage(1)
-  logo.getAnimations().forEach(item => { item.pause(); item.currentTime = 0 })
-  await settleResize()
-  const afterProjectRemoval = frame.getBoundingClientRect().top
-  renderStage(2)
-  await settleResize()
-  const afterDraftClear = frame.getBoundingClientRect().top
-  const logoAfterClear = logo.getBoundingClientRect().top
-  if (animation) animation.currentTime = 100
-  const beforeResize = frame.getBoundingClientRect().top
-  renderStage(3)
-  await settleResize()
-  const afterResize = frame.getBoundingClientRect().top
-  animation?.finish()
-  const beforeCleanup = frame.getBoundingClientRect().top
-  stop()
-  const afterCleanup = frame.getBoundingClientRect().top
-  const released = frame.style.transition === '' && logo.style.top === ''
-  renderStage(4)
-  return { sourceTop, logoTop, afterProjectRemoval, afterDraftClear, logoAfterClear,
-    beforeResize, afterResize, beforeCleanup, afterCleanup, released, bottomTransition, motionTiming, animated: !!animation }
+async function runComposerMotion() {
+  const samples = []
+  // Remove project controls, clear the multi-line draft, add context, then
+  // unmount the greeting. The bottom edge must stay anchored at every step.
+  for (const stage of [0, 1, 2, 3, 4]) {
+    if (stage === 1) document.documentElement.setAttribute('data-internal-chat-start-transition', 'true')
+    if (stage === 4) document.documentElement.removeAttribute('data-internal-chat-start-transition')
+    flushSync(() => root.render(<ComposerFixture stage={stage} />))
+    await nextFrame()
+    await nextFrame()
+    const frame = document.querySelector<HTMLElement>('[data-chat-input-frame]')!
+    const surface = frame.closest<HTMLElement>('.internal-chat-surface')!
+    const bounds = frame.getBoundingClientRect()
+    const style = getComputedStyle(frame)
+    samples.push({
+      height: bounds.height,
+      bottom: bounds.bottom,
+      transform: style.transform,
+      transition: style.transition,
+      inset: getComputedStyle(surface).getPropertyValue('--chat-start-greeting-bottom-inset'),
+      animating: frame.getAnimations().length > 0,
+    })
+  }
+  return samples
 }
 
 function render(entries: UserMessageEntry[], submitted: boolean) {
@@ -91,7 +76,6 @@ function render(entries: UserMessageEntry[], submitted: boolean) {
         renderUserMessage={(entry) => <div data-test-user-message style={{ padding: 12 }}>{entry.text}</div>}
         renderAgentItem={() => null}
         visualStyle="inline-start"
-        stickyUserMessage={false}
         containOffscreenTurnGroups={false}
         virtualizeTurnGroups={{}}
         suppressEmptyState

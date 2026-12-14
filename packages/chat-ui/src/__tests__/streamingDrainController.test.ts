@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_STREAMING_DRAIN_OPTIONS,
   nextDisplayLen,
+  type NextDisplayLenResult,
 } from '../helpers/streamingDrainController'
 
 describe('streamingDrainController.nextDisplayLen', () => {
@@ -28,58 +29,45 @@ describe('streamingDrainController.nextDisplayLen', () => {
     expect(result.drainRate).toBe(0)
   })
 
-  it('advances at least 1 char on small buffers (typewriter floor)', () => {
-    // Tiny backlog (4 chars) at the default proportional gain would drain at
-    // 4 * 2.0 = 8 chars/sec — below minRate=30. The controller clamps to the
-    // floor and the integer-step rule forces ceil(30 * 16 / 1000) = 1 char.
-    const result = nextDisplayLen({
-      displayLen: 0,
-      sourceLen: 4,
-      isFinal: false,
-      dtMs: 16,
-    })
-    expect(result.nextLen).toBeGreaterThanOrEqual(1)
-    expect(result.nextLen).toBeLessThanOrEqual(4)
-    expect(result.drainRate).toBe(DEFAULT_STREAMING_DRAIN_OPTIONS.minRate)
+  it('retains the floor on tiny arrivals and honors an explicit ceiling on bursts', () => {
+    const tiny = nextDisplayLen({ displayLen: 0, sourceLen: 1, isFinal: false, dtMs: 16 })
+    expect(tiny.nextLen).toBe(1)
+    expect(tiny.drainRate).toBe(DEFAULT_STREAMING_DRAIN_OPTIONS.minRate)
+    const capped = nextDisplayLen({ displayLen: 0, sourceLen: 300, isFinal: false, dtMs: 16, opts: { maxRate: 300 } })
+    expect(capped.drainRate).toBe(300)
+    expect(capped.nextLen).toBe(5)
   })
 
-  it('clamps drain rate to maxRate on large bursts', () => {
-    // Large backlog (300 chars) at proportionalK=2 would want 600 chars/sec —
-    // clamps to maxRate=300. Step = ceil(300 * 16 / 1000) = 5 chars.
-    const result = nextDisplayLen({
-      displayLen: 0,
-      sourceLen: 300,
-      isFinal: false,
-      dtMs: 16,
-    })
-    expect(result.drainRate).toBe(DEFAULT_STREAMING_DRAIN_OPTIONS.maxRate)
-    expect(result.nextLen).toBe(5)
+  it.each([30, 60, 120])('catches up to a 2,003-character burst while still streaming at %i Hz', (hz) => {
+    const dtMs = 1000 / hz
+    let previous: NextDisplayLenResult | undefined
+    let displayLen = 0
+    for (let frame = 1; frame * dtMs <= 300; frame++) {
+      previous = nextDisplayLen({ displayLen, sourceLen: 2003, isFinal: false, dtMs, previous })
+      if (frame === 1) {
+        expect(previous.nextLen).toBeGreaterThan(0)
+        expect(previous.nextLen).toBeLessThan(2003)
+      }
+      displayLen = previous.nextLen
+      if (displayLen === 2003) break
+    }
+    expect(displayLen).toBe(2003)
   })
 
-  it('uses flush regime when isFinal is true', () => {
-    // 60 chars left, flushTimeMs=200 → flushRate = 60 * 1000 / 200 = 300 c/s.
-    // Step = ceil(300 * 16 / 1000) = 5.
-    const result = nextDisplayLen({
-      displayLen: 0,
-      sourceLen: 60,
-      isFinal: true,
-      dtMs: 16,
-    })
-    expect(result.drainRate).toBe(300)
-    expect(result.nextLen).toBe(5)
+  it('uses recent arrivals to choose the pace at the same backlog', () => {
+    const tick = { displayLen: 100, sourceLen: 200, dtMs: 16, isFinal: false }
+    const slow = nextDisplayLen({ ...tick, previous: { nextLen: 100, sourceLen: 200, arrivalRate: 0, drainRate: 0 } })
+    const fast = nextDisplayLen({ ...tick, previous: { nextLen: 100, sourceLen: 100, arrivalRate: 0, drainRate: 0 } })
+    expect(fast.nextLen).toBeGreaterThan(slow.nextLen)
+    expect(nextDisplayLen({ ...tick, previous: fast }).arrivalRate).toBeLessThan(fast.arrivalRate)
   })
 
-  it('flush regime still respects the typewriter floor on tiny tails', () => {
-    // 1-char tail with isFinal=true: flushRate = 1*1000/200 = 5 c/s, below
-    // floor 30 c/s, so floor wins and step = ceil(30*16/1000) = 1.
-    const result = nextDisplayLen({
-      displayLen: 0,
-      sourceLen: 1,
-      isFinal: true,
-      dtMs: 16,
-    })
-    expect(result.drainRate).toBe(DEFAULT_STREAMING_DRAIN_OPTIONS.minRate)
-    expect(result.nextLen).toBe(1)
+  it('settles final text immediately unless a flush speed was requested', () => {
+    const tick = { displayLen: 0, sourceLen: 60, isFinal: true, dtMs: 16 }
+    expect(nextDisplayLen(tick).nextLen).toBe(60)
+    expect(nextDisplayLen({ ...tick, opts: { flushTimeMs: 200 } }).nextLen).toBe(5)
+    expect(nextDisplayLen({ ...tick, sourceLen: 1, opts: { flushTimeMs: 200 } }).drainRate)
+      .toBe(DEFAULT_STREAMING_DRAIN_OPTIONS.minRate)
   })
 
   it('never advances past sourceLen', () => {
@@ -97,10 +85,6 @@ describe('streamingDrainController.nextDisplayLen', () => {
     let displayLen = 0
     const sourceLen = 200
     let lastLen = displayLen
-    // 200 ticks × 16ms ≈ 3.2s. Big initial burst (drainRate clamped to
-    // maxRate=300) drains ~150 chars in 30 ticks, then proportional decay
-    // tails off until the typewriter floor (30 c/s, 1 char/tick) lands the
-    // last few chars. Generous bound — testing the property, not the rate.
     for (let i = 0; i < 200; i += 1) {
       const result = nextDisplayLen({
         displayLen,

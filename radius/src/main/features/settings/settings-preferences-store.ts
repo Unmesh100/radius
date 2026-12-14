@@ -1,5 +1,5 @@
 import { DEFAULT_APP_ICON_ID, normalizeAppIconId, type AppIconId } from '@shared/settings/app-icons'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
 import { app } from 'electron'
@@ -250,20 +250,56 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
   }
 }
 
-export function getNativeSettingsPreferences(): NativeSettingsPreferences {
-  return sanitizePreferences(getNativeSettingsPreferenceOverrides())
+let cachedRuntimePrefs: { path: string; signature: string; values: Record<string, unknown> } | null = null
+let cachedPreferences: {
+  config: ReturnType<ReturnType<typeof getRadiusConfig>['read']>
+  runtimePath: string
+  runtimeSignature: string
+  value: NativeSettingsPreferences
+} | null = null
+
+function readRuntimePreferencesCached(): { path: string; signature: string; values: Record<string, unknown> } {
+  const path = getPreferencesPath()
+  try {
+    const stat = existsSync(path) ? statSync(path) : null
+    const signature = stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : 'missing'
+    if (cachedRuntimePrefs && cachedRuntimePrefs.path === path && cachedRuntimePrefs.signature === signature) {
+      return cachedRuntimePrefs
+    }
+    const values: Record<string, unknown> = {}
+    if (stat) {
+      const runtime = JSON.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>
+      for (const key of RUNTIME_PREFERENCE_KEYS) if (Object.hasOwn(runtime, key)) values[key] = runtime[key]
+    }
+    cachedRuntimePrefs = { path, signature, values }
+    return cachedRuntimePrefs
+  } catch {
+    /* Runtime caches are expendable; user preferences are not. */
+    return { path, signature: 'error', values: {} }
+  }
 }
 
-export function getNativeSettingsPreferenceOverrides(): Partial<NativeSettingsPreferences> {
+export function getNativeSettingsPreferences(): NativeSettingsPreferences {
   const config = getRadiusConfig().read()
-  const result: Record<string, unknown> = {}
-  try {
-    const path = getPreferencesPath()
-    if (existsSync(path)) {
-      const runtime = JSON.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>
-      for (const key of RUNTIME_PREFERENCE_KEYS) if (Object.hasOwn(runtime, key)) result[key] = runtime[key]
-    }
-  } catch { /* Runtime caches are expendable; user preferences are not. */ }
+  const runtime = readRuntimePreferencesCached()
+  if (
+    cachedPreferences
+    && cachedPreferences.config === config
+    && cachedPreferences.runtimePath === runtime.path
+    && cachedPreferences.runtimeSignature === runtime.signature
+  ) {
+    return cachedPreferences.value
+  }
+  const value = sanitizePreferences(buildPreferenceOverrides(config, runtime.values))
+  cachedPreferences = { config, runtimePath: runtime.path, runtimeSignature: runtime.signature, value }
+  return value
+}
+
+function buildPreferenceOverrides(
+  config: ReturnType<ReturnType<typeof getRadiusConfig>['read']>,
+  runtimeValues: Record<string, unknown>,
+): Partial<NativeSettingsPreferences> {
+  const result: Record<string, unknown> = { ...runtimeValues }
   for (const key of Object.keys(DEFAULT_SETTINGS_PREFERENCES)) {
     if (RUNTIME_PREFERENCE_KEYS.has(key)) continue
     const [section, name] = preferenceConfigPath(key)
@@ -271,6 +307,12 @@ export function getNativeSettingsPreferenceOverrides(): Partial<NativeSettingsPr
     if (values && Object.hasOwn(values, name)) result[key] = values[name]
   }
   return result as Partial<NativeSettingsPreferences>
+}
+
+export function getNativeSettingsPreferenceOverrides(): Partial<NativeSettingsPreferences> {
+  const config = getRadiusConfig().read()
+  const runtime = readRuntimePreferencesCached()
+  return buildPreferenceOverrides(config, runtime.values)
 }
 
 export function updateNativeSettingsPreferences(
@@ -293,5 +335,7 @@ export function updateNativeSettingsPreferences(
       Object.entries(next).filter(([key]) => RUNTIME_PREFERENCE_KEYS.has(key)),
     ), { space: 2, trailingNewline: false })
   }
+  cachedRuntimePrefs = null
+  cachedPreferences = null
   return next
 }

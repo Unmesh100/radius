@@ -37,29 +37,17 @@ Using coding agents is welcome, as long as you:
 
 ## Local Setup
 
-See [DEVELOPMENT.md](./DEVELOPMENT.md) for prerequisites (macOS, Xcode Command Line Tools, Node.js 22+, pnpm 10.24+).
-
-```bash
-git clone https://github.com/sandbox-technologies/radius.git
-cd radius
-pnpm install
-pnpm dev
-```
+Follow the [development quickstart](./DEVELOPMENT.md#prerequisites). Run `pnpm run doctor` from the repository root to check your Mac before compiling.
 
 ## Before Opening a PR
 
-1. Run lint and the tests covering the area you changed:
-   ```bash
-   cd radius
-   pnpm lint:eslint
-   pnpm test
-   ```
-2. Verify the app bundles cleanly:
-   ```bash
-   cd radius
-   pnpm build:app
-   ```
-3. If you touched Objective-C++ or Swift files under `radius/native/`, run `pnpm lint:native` (requires `clang-format`).
+1. Run the [tests for the area you changed](./DEVELOPMENT.md#choosing-tests). Include a regression test for a bug when practical. Chat UI has a separate Vitest suite.
+2. From the repository root, run `pnpm --dir radius lint:eslint` and `pnpm --dir radius build:app`. For native changes, also run `pnpm --dir radius lint:native`.
+3. For a behavior change, exercise it in Radius on macOS. Describe the starting state, what you did, what happened and one nearby behavior you checked. For a bug, include the original reproduction steps.
+
+For example, “In a new chat I copied a shell block containing a comment and pasted it into a plain-text editor. The comment and blank line survived. A block without comments still copied unchanged.”
+
+List the actual commands and results. Leave unchecked items open and explain any blocker, including the first compiler error and relevant tool versions. For docs-only changes, say which instructions you tried and mark UI verification inapplicable.
 
 ## Issues & Security
 

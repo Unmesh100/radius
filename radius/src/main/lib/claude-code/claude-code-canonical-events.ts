@@ -15,6 +15,7 @@ import type { RuntimeAgentCanonicalEventInput } from '@main/lib/agent-runtime/ex
 import { browserTranscriptDetails } from '@main/lib/browser-use/presentation-details.ts'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { claudeCodeNotices } from './claude-code-notices.ts'
+import { StreamedFilePath } from './streamed-file-path.ts'
 import { ClaudeTaskRuns } from './task-runs.ts'
 import { CLAUDE_CODE_SWITCH_WORKSPACE_TOOL, CLAUDE_CODE_WORKSPACE_MCP_SERVER } from './workspace-tools.ts'
 
@@ -804,10 +805,11 @@ export class ClaudeCodeCanonicalEventNormalizer {
   private readonly retractedMessageUuids = new Set<string>()
   /** Block kind per content-block index, learned from `content_block_start`. */
   private readonly streamBlockKindByIndex = new Map<number, string>()
-  /** Streaming tool-call state: content-block index → tool_use id. */
-  private readonly streamToolIdByIndex = new Map<number, string>()
-  /** Buffered `input_json_delta` fragments per tool_use id, parsed on block stop. */
-  private readonly streamToolArgsJson = new Map<string, string>()
+  private readonly streamTools = new Map<number, {
+    id: string
+    json: string
+    preview?: StreamedFilePath
+  }>()
   /** Tool ids whose `tool.started` already streamed, so the aggregate dedupes. */
   private readonly streamStartedToolIds = new Set<string>()
   /** Compaction rows: `status: compacting` opens one, boundary/failure closes it. */
@@ -1078,8 +1080,7 @@ export class ClaudeCodeCanonicalEventNormalizer {
         // A new assistant message begins; per-message stream tool state resets.
         // (The prior message's aggregate `assistant` was already processed.)
         this.streamBlockKindByIndex.clear()
-        this.streamToolIdByIndex.clear()
-        this.streamToolArgsJson.clear()
+        this.streamTools.clear()
         this.streamStartedToolIds.clear()
         return []
       }
@@ -1089,48 +1090,51 @@ export class ClaudeCodeCanonicalEventNormalizer {
         if (typeof event.index === 'number') {
           this.streamBlockKindByIndex.set(event.index, blockType)
         }
-        // A tool_use block opens the tool card immediately (before args stream in),
-        // keyed by the tool_use id so the completed message reconciles onto it.
+        // Track the call immediately, but wait for a displayable target before
+        // opening a row. A Write or Edit can stream its path well before its body.
         if (this.streamText && blockType === 'tool_use' && typeof block?.id === 'string' && block.id.trim()) {
           const toolId = block.id
           const toolName = typeof block.name === 'string' ? block.name : 'tool'
           const initialArgs = (block.input && typeof block.input === 'object' ? block.input : {}) as Record<string, unknown>
-          if (typeof event.index === 'number') this.streamToolIdByIndex.set(event.index, toolId)
-          this.streamToolArgsJson.set(toolId, '')
+          const fileChange = toolName === 'Write' || toolName === 'Edit'
+          const preview = fileChange && !nonEmptyString(initialArgs.file_path) && !nonEmptyString(initialArgs.path)
+            ? new StreamedFilePath()
+            : undefined
+          if (typeof event.index === 'number') this.streamTools.set(event.index, { id: toolId, json: '', preview })
           this.toolInfoByCallId.set(toolId, { name: toolName, args: initialArgs })
           this.noteWorkspaceMoveCall(toolName, toolId, initialArgs)
           this.seedSubagentActivity(toolName, toolId)
-          // Defer tool.started until args (path/command) are known — emit now only
-          // if the block already carries them — so no path-less placeholder flashes.
-          if (Object.keys(initialArgs).length) {
+          if (!preview && Object.keys(initialArgs).length) {
             return this.emitToolStarted(toolName, toolId, initialArgs, raw)
           }
         }
         return []
       }
       case 'content_block_stop': {
-        // Streaming of this tool's args is done: emit the first `tool.started`
-        // (with full args) if the aggregate assistant hasn't already, else a
-        // same-id update — via emitToolStarted's dedupe.
-        const toolId = typeof event.index === 'number' ? this.streamToolIdByIndex.get(event.index) : undefined
-        if (!toolId) return []
-        const buffered = this.streamToolArgsJson.get(toolId)
-        this.streamToolArgsJson.delete(toolId)
-        if (typeof event.index === 'number') this.streamToolIdByIndex.delete(event.index)
-        const toolName = this.toolInfoByCallId.get(toolId)?.name ?? 'tool'
-        return this.emitToolStarted(toolName, toolId, parseStreamedToolArgs(buffered) ?? {}, raw)
+        if (typeof event.index !== 'number') return []
+        const tool = this.streamTools.get(event.index)
+        if (!tool) return []
+        this.streamTools.delete(event.index)
+        const info = this.toolInfoByCallId.get(tool.id)
+        if (!info) return []
+        return this.emitToolStarted(info.name, tool.id, parseStreamedToolArgs(tool.json) ?? {}, raw)
       }
       case 'content_block_delta': {
         const delta = event.delta
         if (!delta) return []
         if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
-          // Tool args stream as JSON fragments; buffer them (they aren't display
-          // output). Parsed and emitted as a same-id started update on block stop.
-          const toolId = typeof event.index === 'number' ? this.streamToolIdByIndex.get(event.index) : undefined
-          if (toolId) {
-            this.streamToolArgsJson.set(toolId, (this.streamToolArgsJson.get(toolId) ?? '') + delta.partial_json)
-          }
-          return []
+          const tool = typeof event.index === 'number' ? this.streamTools.get(event.index) : undefined
+          if (!tool) return []
+          tool.json += delta.partial_json
+          const path = tool.preview?.push(delta.partial_json)
+          if (!path) return []
+          tool.preview = undefined
+          const info = this.toolInfoByCallId.get(tool.id)
+          if (!info || this.streamStartedToolIds.has(tool.id)) return []
+          // Never merge a preview into the authoritative args used for patches
+          // or forward the raw fragment (it can include part of the file body).
+          this.streamStartedToolIds.add(tool.id)
+          return [this.buildToolStarted(info.name, tool.id, path, undefined)]
         }
         if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text) {
           // Assistant text resumed → any active reasoning block is finished.
@@ -1353,10 +1357,8 @@ export class ClaudeCodeCanonicalEventNormalizer {
   }
 
   /**
-   * Emit `tool.started` the first time args are known for this `tool_use.id`, or a
-   * same-id update when a later source (aggregate assistant vs `content_block_stop`)
-   * reveals new args. Deferring the first emit until args exist avoids flashing a
-   * path-less "Editing file" placeholder before the permission prompt appears.
+   * Reconcile the initial row, block stop and aggregate assistant by tool id.
+   * Only forward another update if the source reveals new arguments.
    */
   private emitToolStarted(
     toolName: string,

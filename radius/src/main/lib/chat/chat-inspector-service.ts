@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { realpath, stat } from 'node:fs/promises'
-import { chatTabIndicators, parsePullRequestUrl, selectPrimaryPullRequest, type ChatInspectorRequest, type ChatInspectorSnapshot, type InspectorAttachment, type InspectorPullRequest, type InspectorReviewSelection, type InspectorWorkspace, type PullRequestIdentity } from '@shared/chat/inspector'
+import { chatTabIndicators, parsePullRequestUrl, selectPrimaryPullRequest, type ChatInspectorRequest, type ChatInspectorSnapshot, type InspectorChangeSelection, type InspectorChangesPage, type InspectorAttachment, type InspectorPullRequest, type InspectorReviewSelection, type InspectorWorkspace, type PullRequestIdentity } from '@shared/chat/inspector'
 import type { InspectorAttachmentState, InspectorOwedChange } from './inspector-attachments'
 import { chatStorage } from './chat-storage-runtime'
 import { getCodexBridgeThreadStore } from '../codex/thread-map'
@@ -63,7 +63,8 @@ export interface ChatInspectorDependencies {
   /** Whether the conversation's Codex thread runs on another Mac right now. */
   runsElsewhere: (conversationId: string) => boolean
   projectPath: (conversationId: string) => string | null | Promise<string | null>
-  readWorkspace: typeof readInspectorWorkspace
+  readChanges: (id: string, selection: InspectorChangeSelection) => Promise<InspectorChangesPage>
+  readWorkspace: (cwd: string | null, identityOnly: boolean, conversationId: string) => Promise<InspectorWorkspace | null>
   revealFolder: (target: string) => Promise<void>
   readReviewStats: typeof readInspectorReviewStats
   discover: typeof discoverBranchPullRequests
@@ -85,11 +86,13 @@ export class ChatInspectorService {
       threadId: id => getCodexBridgeThreadStore().getCodexThreadId(id),
       runsElsewhere: id => getCodexBridgeThreadStore().getLocation(id) !== null,
       projectPath: async id => (await chatStorage.lookupConversation(id))?.projectPath ?? null,
+      readChanges: chatStorage.readInspectorChanges,
       revealFolder: async target => {
         const { shell } = await import('electron')
         shell.showItemInFolder(target)
       },
-      readWorkspace: readInspectorWorkspace, readReviewStats: readInspectorReviewStats, discover: discoverBranchPullRequests, readPullRequest: readInspectorPullRequest, ...overrides }
+      readWorkspace: (cwd, identityOnly, id) => readInspectorWorkspace(cwd, identityOnly, () => chatStorage.inspectorWorkDirectories(id)),
+      readReviewStats: readInspectorReviewStats, discover: discoverBranchPullRequests, readPullRequest: readInspectorPullRequest, ...overrides }
   }
   private readonly workspace = new InspectorReadCache<InspectorWorkspace | null>(10_000)
   private readonly discovery = new InspectorReadCache<PullRequestIdentity[]>(60_000)
@@ -106,6 +109,14 @@ export class ChatInspectorService {
 
   async request(request: ChatInspectorRequest, { allowOpenWorktree = false } = {}): Promise<ChatInspectorSnapshot> {
     if (!request || typeof request.conversationId !== 'string' || !request.conversationId.trim() || request.conversationId.length > 512) throw new Error('Invalid chat identity.')
+    if (request.action === 'changes') {
+      const id = request.conversationId
+      const selection = request.selection
+      if (!selection || ![selection.folders, selection.files].every(list => Array.isArray(list) && list.every(p => typeof p === 'string'))) throw new Error('Invalid change selection.')
+      const away = this.dependencies.threadId(id) !== null && this.dependencies.runsElsewhere(id)
+      const changes = away ? { changedFolders: [] } : await this.dependencies.readChanges(id, selection)
+      return { conversationId: id, ...changes, attachments: [], pullRequests: [], primaryPullRequestKey: null, workspace: null, updatedAt: Date.now() }
+    }
     if (!['get', 'attach', 'detach', 'primary'].includes(request.action)
       && !(request.action === 'open-worktree' && allowOpenWorktree)) throw new Error('Invalid inspector action.')
     return this.serialize(request.conversationId, () => this.perform(request))
@@ -124,7 +135,7 @@ export class ChatInspectorService {
     const cwd = (await this.dependencies.projectPath(id)) ?? request.workspacePath ?? null
     if (cwd !== null && (typeof cwd !== 'string' || !path.isAbsolute(cwd))) throw new Error('Invalid workspace path.')
     const review = normalizeReviewSelection(request.review)
-    const key = JSON.stringify([cwd, review])
+    const key = JSON.stringify([cwd, review, request.identityOnly === true])
     const snapshotKey = `${id}\0${key}`
     const prior = this.snapshots.get(snapshotKey)
     const conversationThreadId = this.dependencies.threadId(id)
@@ -168,8 +179,10 @@ export class ChatInspectorService {
             await this.store.setPreferences(id, prefs.primary, prefs.dismissed)
           }
         }
+        if (synced !== threadId || JSON.stringify(native) !== JSON.stringify(attachments)) {
+          await this.store.saveSnapshot(id, native, threadId)
+        }
         attachments = native
-        await this.store.saveSnapshot(id, attachments, threadId)
       } catch (error) {
         if (error instanceof CodexAttachmentHomeUnavailableError) {
           threadId = null
@@ -216,8 +229,14 @@ export class ChatInspectorService {
     }
     const errors = metadataError ? [metadataError] : []
     let workspace: InspectorWorkspace | null = null
-    try { workspace = await this.workspace.read(cwd ?? '', () => this.bounded(() => this.dependencies.readWorkspace(cwd)), request.action === 'get' && request.refresh) }
-    catch { errors.push('Local Git status unavailable.') }
+    if (!away) {
+      const identityOnly = request.identityOnly === true
+      try {
+        workspace = await this.workspace.read(JSON.stringify([id, cwd, identityOnly]),
+          () => this.bounded(() => this.dependencies.readWorkspace(cwd, identityOnly, id)),
+          request.action === 'get' && request.refresh)
+      } catch { errors.push('Local Git status unavailable.') }
+    }
     const attachedIdentities = new Map(attachments.flatMap(attachment => {
       const pr = attachment.kind === 'pull_request' ? parsePullRequestUrl(attachment.target) : null
       return pr ? [[pr.key, pr] as const] : []
@@ -290,7 +309,7 @@ export async function makeInspectorAttachment(request: Extract<ChatInspectorRequ
   } else {
     if (!path.isAbsolute(target)) throw new Error('Use an absolute file or worktree path.')
     target = await realpath(target); key = target
-    if (request.kind === 'worktree' && !(await readInspectorWorkspace(target))?.isWorktree) throw new Error('This path is not a Git worktree.')
+    if (request.kind === 'worktree' && !(await readInspectorWorkspace(target, true))?.isWorktree) throw new Error('This path is not a Git worktree.')
   }
   const label = typeof request.label === 'string' ? request.label.trim().slice(0, 240) : ''
   return { kind: request.kind, target, key, label: label || (request.kind === 'file' || request.kind === 'worktree' ? path.basename(target) : target), createdAt: Date.now() }

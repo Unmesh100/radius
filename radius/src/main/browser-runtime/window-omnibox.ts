@@ -119,7 +119,9 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         startChatInCurrentTab: async () => { throw Error('This palette does not replace an existing project conversation') },
       })
     }
+    const source = port.source(tabId)
     const actions = port.actions && createWindowActions(promptId, port.actions, { ...port,
+      loadPageFavicon: url => port.favicons.ensureSavedPageFavicon(url, source),
       current: isCurrent, effectAuthorized, tabs, performDefault: action => performDefaultAction(action, false),
     }, recent)
     return {
@@ -135,7 +137,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
       onFinished: cancelSplit ? accepted => accepted ? undefined : cancelSplit() : undefined,
       ports: {
         activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab: command === 'new-tab',
-        webContents: port.source(tabId), searchProvider: resolveProfileSearchProvider(profile),
+        webContents: source, searchProvider: resolveProfileSearchProvider(profile),
         readTabs: () => port.read().states.map(tab => ({ tabId: tab.id, browserTabId: tab.browserTabId ?? tab.id,
           url: tab.url ?? '', title: tab.title, favicons: tab.favicons ?? [] })),
         defaultActions: buildOmnibarDefaultActions('window', context),

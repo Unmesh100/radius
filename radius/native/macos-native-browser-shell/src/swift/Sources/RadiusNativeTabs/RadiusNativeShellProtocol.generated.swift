@@ -2,7 +2,7 @@
 import Foundation
 
 public enum RadiusNativeShellProtocol {
-  public static let version = 57
+  public static let version = 58
   public static let sidebarWidth: Double = 220
   public static let sidebarMinimumWidth: Double = 180
   public static let navigationControlsWidth: Double = 130
@@ -414,6 +414,9 @@ public enum RadiusNativeShellProtocol {
     "reorder-spaces": [
       "spaceIds",
     ],
+    "warm-space": [
+      "spaceId",
+    ],
     "select-space": [
       "spaceId",
     ],
@@ -531,6 +534,7 @@ public enum RadiusNativeIntentAction: String, Codable, CaseIterable, Sendable {
   case clearTabs = "clear-tabs"
   case openSpaceContextMenu = "open-space-context-menu"
   case reorderSpaces = "reorder-spaces"
+  case warmSpace = "warm-space"
   case selectSpace = "select-space"
   case createSpace = "create-space"
   case cancelSpaceCreation = "cancel-space-creation"

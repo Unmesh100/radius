@@ -65,6 +65,30 @@ static void TestDisplayArrangements() {
   puts("tab-switcher positioning: passed large, stacked, left/right, mixed-scale displays");
 }
 
+static void TestSingleRowFitsWindow() {
+  NSArray* tabs = @[ @{}, @{}, @{}, @{}, @{} ];
+  for (NSNumber* width in @[ @600, @1100 ]) {
+    NSSize size = NSMakeSize(width.doubleValue, 480);
+    BSTabSwitcherContentView* view = [[BSTabSwitcherContentView alloc]
+      initWithPayload:@{@"tabs" : tabs}
+        containerSize:size];
+    NSRect previous = NSZeroRect;
+    NSUInteger count = 0;
+    for (NSView* card in view.subviews) {
+      if (![card isKindOfClass:BSTabSwitcherCard.class]) continue;
+      NSRect frame = card.frame;
+      NSCAssert(NSContainsRect(view.bounds, frame), @"Every card must fit in the window");
+      if (count > 0) {
+        NSCAssert(NSMinY(frame) == NSMinY(previous), @"All cards must share a row");
+        NSCAssert(NSMinX(frame) > NSMaxX(previous), @"Adjacent cards must have a gap");
+      }
+      previous = frame;
+      count++;
+    }
+    NSCAssert(count == tabs.count, @"Display every selectable card");
+  }
+}
+
 // Opt-in live integration: create the actual production switcher on the leased
 // display, check initial and updated panel geometry against AppKit's window,
 // then close both windows. Never activate the app or send global keyboard input.
@@ -116,6 +140,7 @@ int main(int argc, const char* argv[]) {
   @autoreleasepool {
     [NSApplication sharedApplication];
     TestDisplayArrangements();
+    TestSingleRowFitsWindow();
     if (argc > 1 && strcmp(argv[1], "--live") == 0) TestLivePanel();
   }
   return 0;

@@ -72,7 +72,6 @@ test('turn store emits host completion metadata once when a turn ends', () => {
       turnId: 'completion-test-turn',
       requestId: 'completion-test-request',
       activeTurnIndex: 4,
-      sendStartedAt: Date.now(),
     })
     browserShellRadiusTurnStore.endTurn({
       scopeId: 'completion-test-scope',
@@ -117,14 +116,12 @@ test('host publisher replays the latest completion when a diff surface mounts la
       turnId: 'replay-test-turn',
       requestId: 'replay-test-request',
       activeTurnIndex: 5,
-      sendStartedAt: Date.now(),
     })
     browserShellRadiusTurnStore.applyEvents({
       scopeId: 'replay-test-scope',
       sessionId: 'replay-test-session',
       turnId: 'replay-test-turn',
       events: [fileChangingEvent('replay-test-turn')],
-      isStreaming: true,
     })
     browserShellRadiusTurnStore.endTurn({
       scopeId: 'replay-test-scope',

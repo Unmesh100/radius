@@ -54,10 +54,10 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
         && new Set(ids).size === ids.length
         ? { ...envelope, action: 'reorder-spaces', spaceIds: ids } : null
     }
-    if (value.action === 'select-space') {
+    if (value.action === 'select-space' || value.action === 'warm-space') {
       const spaceId = typeof value.spaceId === 'string' ? value.spaceId : ''
       return spaceId && spaceId.length <= 256
-        ? { ...envelope, action: 'select-space', spaceId } : null
+        ? { ...envelope, action: value.action, spaceId } : null
     }
     if (value.action === 'create-space') {
       const input = parseCreateSpaceInput(value)

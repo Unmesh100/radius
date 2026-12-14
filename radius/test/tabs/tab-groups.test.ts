@@ -45,6 +45,43 @@ import {
   browserShellTabSessionSnapshotForNativeRestore,
   normalizeBrowserShellTabSessionSnapshot,
 } from '../../src/shared/tabs/tab-session.ts'
+
+for (const count of [30, 70, 200, 1000]) {
+  test(`group membership pruning reads members linearly at ${count} tabs`, () => {
+    let reads = 0
+    const ids = Array.from({ length: count }, (_, i) => i + 1)
+    const groups: TabGroup[] = Array.from({ length: Math.ceil(count / 10) }, (_, i) => ({
+      id: `group-${i}`, name: `Group ${i}`, collapsed: false,
+      tabIds: new Proxy(ids.slice(i * 10, (i + 1) * 10).reverse(), {
+        get(target, property, receiver) {
+          if (typeof property === 'string' && /^(0|[1-9]\d*)$/.test(property)) reads += 1
+          return Reflect.get(target, property, receiver)
+        },
+      }),
+    }))
+    const result = pruneTabGroups(groups, ids)
+    console.log(`ALGORITHM group-membership tabs=${count} memberReads=${reads}`)
+    assert.ok(reads <= 3 * count, `Member reads ${reads} exceed the linear bound ${3 * count}`)
+    assert.deepEqual(result.flatMap(group => group.tabIds), ids)
+  })
+}
+
+test('indexed membership preserves filter semantics for overlap, duplicates, missing tabs and native order', () => {
+  let seed = 0x53117
+  const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed }
+  for (let fixture = 0; fixture < 100; fixture++) {
+    const ids = Array.from({ length: next() % 70 }, () => next() % 40)
+    const groups: TabGroup[] = Array.from({ length: next() % 25 }, (_, i) => ({
+      id: `group-${i}`, name: `Group ${i}`, collapsed: i % 2 === 0, nativeOrderIndex: i,
+      tabIds: Array.from({ length: next() % 25 }, () => next() % 60),
+    }))
+    const before = structuredClone(groups)
+    const expected = groups.map(group => ({...group, tabIds: ids.filter(id => group.tabIds.includes(id))}))
+      .filter(group => group.tabIds.length > 0)
+    assert.deepEqual(pruneTabGroups(groups, ids), expected)
+    assert.deepEqual(groups, before, 'Indexing must not mutate input membership')
+  }
+})
 import {
   linkSavedTabGroupToProject,
   normalizeBrowserShellSavedTabGroupMetadata,

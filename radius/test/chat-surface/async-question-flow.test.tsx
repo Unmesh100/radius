@@ -52,6 +52,31 @@ async function reopenQuestion() {
   await act(async () => chip!.click())
 }
 
+it('keeps question controls stable as unrelated text streams and refreshes them on resolution', async () => {
+  const root = createRoot(container)
+  cleanup = () => act(() => root.unmount())
+  const send = vi.fn()
+  const controls = vi.fn()
+  function Probe({ agentRuns }: { agentRuns: AgentRunEntry[] }) {
+    const flow = useAsyncQuestionFlow({ conversationId: 'chat', activeTurnId: 'turn', isStreaming: true, agentRuns, onSend: send })
+    controls(flow.controls)
+    return null
+  }
+  const update = async (agentRuns: AgentRunEntry[]) => {
+    await act(async () => root.render(<Probe agentRuns={agentRuns} />))
+    return controls.mock.lastCall?.[0]
+  }
+  const question = runs[0].items[0]
+  if (question.kind !== 'assistant') throw new Error('Missing question fixture')
+  const first = await update(runs)
+  const next = await update([{ ...runs[0], items: [question, {
+    kind: 'assistant', key: 'text', runId: 'run', segmentId: 'text', text: 'Streaming', isFinal: false,
+  }] }])
+  expect(next).toBe(first)
+  const resolved = await update([{ ...runs[0], items: [{ ...question, questionResolution: 'answered' }] }])
+  expect(resolved.state(question)).toBe('answered')
+})
+
 it('a matching host receipt completes Sending once and preserves the composer draft', async () => {
   const waiter = new ChatCommandResultWaiter()
   const resolve = vi.fn().mockResolvedValue({ ok: true })

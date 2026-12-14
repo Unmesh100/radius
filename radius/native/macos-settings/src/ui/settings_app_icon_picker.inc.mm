@@ -90,6 +90,10 @@ static NSComparisonResult RadiusAppIconDepthOrder(__kindof NSView* a,__kindof NS
     [self addSubview:_nameLabel];
     _chooseButton=[RadiusSettingsActionButton buttonWithTitle:@"Choose" target:self action:@selector(choose:)]; [self addSubview:_chooseButton];
     self.accessibilityLabel=@"App icons";
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(pickerAppDidBecomeActive:)
+                                               name:NSApplicationDidBecomeActiveNotification
+                                             object:NSApp];
   } return self;
 }
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -110,6 +114,29 @@ static NSComparisonResult RadiusAppIconDepthOrder(__kindof NSView* a,__kindof NS
   [super viewWillMoveToWindow:window];
 }
 - (void)dealloc { [self.frameTimer invalidate]; [self.wheelEndTimer invalidate]; if (@available(macOS 14.0,*)) [(CADisplayLink*)self.frameLink invalidate]; }
+// Icon Services renders the bundle's catalog in the system icon style even
+// while a different Dock icon is selected. Ask for a Retina-sized rendition.
+- (void)refreshBundleArtwork {
+  if (@available(macOS 26.0, *)) {
+    NSBundle* bundle = NSBundle.mainBundle;
+    if (![[bundle objectForInfoDictionaryKey:@"CFBundleIconName"] isEqual:@"AppIcon"]) return;
+    for (RadiusSettingsAppIconTile* tile in self.tiles) {
+      if (![self.options[tile.tag][@"id"] isEqual:@"cobalt"]) continue;
+      NSImage* image = [NSWorkspace.sharedWorkspace iconForFile:bundle.bundlePath];
+      NSRect rect = NSMakeRect(0, 0, 512, 512);
+      CGImageRef rendition = [image CGImageForProposedRect:&rect context:nil hints:nil];
+      if (rendition) tile.image = [[NSImage alloc] initWithCGImage:rendition size:rect.size];
+      break;
+    }
+  }
+}
+- (void)pickerAppDidBecomeActive:(NSNotification*)notification {
+  [self refreshBundleArtwork];
+}
+- (void)viewDidChangeEffectiveAppearance {
+  [super viewDidChangeEffectiveAppearance];
+  [self refreshBundleArtwork];
+}
 - (void)setOptions:(NSArray<NSDictionary*>*)options {
   BOOL sameArtwork=self.options.count==options.count;
   for (NSUInteger i=0;sameArtwork && i<options.count;i++) sameArtwork=[self.options[i][@"id"] isEqual:options[i][@"id"]] && [self.options[i][@"imagePath"] isEqual:options[i][@"imagePath"]];
@@ -129,6 +156,7 @@ static NSComparisonResult RadiusAppIconDepthOrder(__kindof NSView* a,__kindof NS
       [self.dots addObject:dot]; [self addSubview:dot];
     }
   }
+  if (!sameArtwork) [self refreshBundleArtwork];
   BOOL hasPreview=NO; for (NSDictionary* option in options) if ([option[@"id"] isEqual:self.previewId]) hasPreview=YES;
   if (!hasPreview) {
     self.previewId=options.firstObject[@"id"];

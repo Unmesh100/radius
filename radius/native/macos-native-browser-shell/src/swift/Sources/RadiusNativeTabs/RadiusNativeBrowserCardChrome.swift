@@ -288,6 +288,7 @@ struct RadiusNativeBrowserCardPresentationGate {
   private var accepted: Token?
   private var completed: Token?
   var mayPaint: Bool { pending != nil && pending == accepted }
+  var pendingRejected: Bool { pending != nil && pending == completed && pending != accepted }
   mutating func prepare(_ token: Token) {
     if pending != token { completed = nil; accepted = nil }
     pending = token

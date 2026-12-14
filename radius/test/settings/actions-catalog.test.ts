@@ -69,6 +69,13 @@ test('unavailable contexts hide commands and cannot resolve to executable select
   }
 })
 
+test('pane navigation remains available in its direction with a single Space', () => {
+  const splitNavigation = { panes: [{ id: 'left', tabId: 9 }, { id: 'right', tabId: 3 }], activeTabId: 9 }
+  const oneSpace = { ...context, spaceCount: 1, splitNavigation }
+  assert.equal(actionDisabledReason('spaces.next', oneSpace), undefined)
+  assert.ok(actionDisabledReason('spaces.previous', oneSpace))
+})
+
 test('all contextual filters win over pins, recents and explicit visibility', () => {
   const cases: Array<[string, Partial<ActionContext>]> = [
     ['spaces.next', { profileCount: 1 }], ['spaces.previous', { profileCount: 0 }],

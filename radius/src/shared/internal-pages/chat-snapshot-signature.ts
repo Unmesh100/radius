@@ -1,155 +1,151 @@
 import type { ChatPageSnapshot } from './contracts/chat'
 
-// Field separator unlikely to appear in any content value.
-const SIGNATURE_FIELD_SEPARATOR = '\u0001'
-
-/**
- * Length/identity fold over a snapshot's messages (childKey `'parts'`) or agent
- * runs (childKey `'items'`). Cheap: O(children) with O(1) per child — a string's
- * `.length` is stored, so even a multi-MB string is free to measure. Captures
- * row count, last id, total child count, and total text length: enough to detect
- * new rows, streaming growth of the last row, and most in-place edits, without
- * ever serializing the payload.
- */
-function foldTextLen(
-  rows: ReadonlyArray<{
-    id?: unknown
-    runId?: unknown
-    key?: unknown
-    parts?: ReadonlyArray<unknown>
-    items?: ReadonlyArray<unknown>
-  }>,
-  childKey: 'parts' | 'items',
-): string {
-  let children = 0
-  let textLen = 0
-  for (const row of rows) {
-    const list = row?.[childKey]
-    if (Array.isArray(list)) {
-      children += list.length
-      for (const child of list) {
-        const text = (child as { text?: unknown } | null)?.text
-        if (typeof text === 'string') textLen += text.length
-      }
-    }
-  }
-  const last = rows.length > 0 ? rows[rows.length - 1] : undefined
-  // ChatMessage rows carry `id`; AgentRunEntry has no `id` (only `runId`/`key`),
-  // so fall back across both — otherwise the last-row identity guard is dead for
-  // agent runs and a same-shape run swap could dedup-skip.
-  const lastIdValue = last?.id ?? last?.runId ?? last?.key
-  const lastId = typeof lastIdValue === 'string' ? lastIdValue : ''
-  return `${rows.length}:${lastId}:${children}:${textLen}`
+type Field = string | number | boolean | null | undefined | symbol
+interface MessageSource {
+  revision: number
+  previous?: number
+  start: number
+  confirmed: number
+  // Only a pending steer has a projection, cached until its inputs change.
+  projection?: readonly unknown[]
 }
 
-/**
- * Cheap, content-complete signature over everything the chat surface renders
- * from a `ChatPageSnapshot`. Pure scalar reads + one O(parts) fold — it never
- * serializes the payload.
- *
- * Used by the host→page bridge to skip re-sending a `chat:snapshot` whose
- * rendered content is identical to the one already delivered for a conversation.
- * The host re-runs `sendChatSnapshot` many times for a single page load (the
- * ready/hydrate cascade) and on streaming session ticks; each send serializes
- * the whole transcript into a JS source string in the host renderer, and that
- * byte-identical burst is what exhausted the renderer's V8 heap and crash-looped
- * the window.
- *
- * Bias is intentionally toward a FINER signature: a missed field merely fails to
- * skip (no regression — same as today), whereas wrongly skipping a real change
- * would render a stale page. So every field the page reads is covered: route,
- * session (streaming/favicon/error/turn + messages & runs content), composer,
- * surface git/project, context, and runtime.
- */
-export function computeChatSnapshotSignature(payload: ChatPageSnapshot): string {
+export interface ChatSnapshotSignature {
+  source?: MessageSource
+  fields: readonly Field[]
+  messages: readonly Field[]
+  unchangedMessageCount: number
+}
+
+function sameFields(left: readonly Field[], right: readonly Field[]): boolean {
+  return left === right || (left.length === right.length && left.every((value, index) => value === right[index]))
+}
+
+export function sameChatSnapshot(previous: ChatSnapshotSignature | undefined, next: ChatSnapshotSignature): boolean {
+  return !!previous && previous.source?.projection === next.source?.projection
+    && sameFields(previous.fields, next.fields) && sameFields(previous.messages, next.messages)
+}
+
+const OBJECT = Symbol('object')
+const ARRAY = Symbol('array')
+const END = Symbol('end')
+const LAYOUT = Symbol('layout')
+
+// Compare the wire values as we walk them. Allocate a new vector only at
+// the first difference. The session can edit text or attachments in place,
+// so retaining the original objects would also mutate our comparison base.
+function messageSignature(payload: ChatPageSnapshot, prior?: ChatSnapshotSignature, source?: MessageSource) {
+  const binding = [
+    payload.route.chatId, payload.conversation?.scopeId, payload.context?.identity?.scopeId,
+    payload.context?.identity?.sessionId, payload.presentation?.surfaceId,
+  ]
+  // Only the session writer can vouch for an unchanged prefix. Revisions
+  // never cross the wire. A missed publication or rebind forces a full replay.
+  if (source) {
+    const before = prior?.source
+    const bound = before && binding.every((value, i) => prior.messages[i] === value)
+    if (bound && before.revision === source.revision && before.projection === source.projection) {
+      return { source, messages: prior.messages, unchangedMessageCount: payload.session?.messages?.length ?? 0 }
+    }
+    const start = bound && before.revision === source.revision ? source.confirmed
+      : bound && before.revision === source.previous ? source.start : 0
+    return { source, messages: [...binding, source.revision], unchangedMessageCount: start }
+  }
+  const previous = prior && !prior.source ? prior.messages : []
+  let unchangedMessageCount = 0
+  let changed: Field[] | undefined
+  let index = 0
+  function append(value: Field) {
+    if (!changed && (index >= previous.length || previous[index] !== value)) changed = previous.slice()
+    if (changed) changed[index] = value
+    index++
+  }
+  function visit(value: unknown) {
+    if (value === null || typeof value !== 'object') {
+      append(value as Field)
+    } else if (Array.isArray(value)) {
+      append(ARRAY)
+      for (const entry of value) visit(entry)
+      append(END)
+    } else if (value instanceof Date) {
+      append(value.toJSON())
+    } else {
+      append(OBJECT)
+      for (const key of Object.keys(value)) {
+        const field = (value as Record<string, unknown>)[key]
+        append(key)
+        // The journal's revision covers the potentially large layout source.
+        if (key === 'restoredTurnLayout' && field && typeof field === 'object'
+          && 'revision' in field && typeof field.revision === 'string') {
+          append(LAYOUT)
+          append(field.revision)
+          visit('turnId' in field ? field.turnId : undefined)
+        } else visit(field)
+      }
+      append(END)
+    }
+  }
+  for (const value of binding) append(value)
+  // Read the fixed message and text-part fields directly. Only extensible
+  // metadata and data parts need the structured walk.
+  for (const message of payload.session?.messages ?? []) {
+    append(message.id)
+    append(message.role)
+    append(message.createdAt instanceof Date ? message.createdAt.toJSON() : message.createdAt)
+    append('content' in message && typeof message.content === 'string' ? message.content : undefined)
+    visit(message.metadata)
+    append(message.parts?.length ?? 0)
+    for (const part of message.parts ?? []) {
+      if (part?.type === 'text' && typeof part.text === 'string') {
+        append('text')
+        append(typeof part.id === 'string' ? part.id : undefined)
+        append(part.text)
+      } else visit(part)
+    }
+    if (!changed) unchangedMessageCount++
+  }
+  if (changed) changed.length = index
+  return {
+    messages: changed ?? (index === previous.length ? previous : previous.slice(0, index)),
+    unchangedMessageCount,
+  }
+}
+
+export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous?: ChatSnapshotSignature, source?: MessageSource): ChatSnapshotSignature {
   const s = payload.session
   const g = payload.surface?.git
-  return [
+  const seed = payload.composer?.pendingSeed
+  const fields: Field[] = [
     payload.route?.chatId ?? '',
     payload.route?.exists ? 1 : 0,
     payload.route?.label ?? '',
+    payload.presentation?.surfaceId, payload.presentation?.surfaceKind,
+    payload.presentation?.browserTabId, payload.presentation?.browserViewId,
     s?.isStreaming ? 1 : 0,
     s?.faviconStatus ?? '',
     s?.errorMessage ?? '',
     s?.activeTurnId ?? '',
     s?.activeTurnIndex ?? '',
-    s?.lastTurnEnd ? `${s.lastTurnEnd.ok ? 1 : 0}|${s.lastTurnEnd.message ?? ''}` : '',
-    foldTextLen((s?.messages ?? []) as ReadonlyArray<{ id?: unknown; parts?: ReadonlyArray<unknown> }>, 'parts'),
-    (s?.messages ?? []).map((message) => {
-      const layout = message.metadata?.restoredTurnLayout as { revision?: string } | undefined
-      return layout?.revision ? `${message.id}:${layout.revision}` : ''
-    }).join(','),
-    foldTextLen(
-      (s?.agentRuns ?? []) as ReadonlyArray<{ runId?: unknown; key?: unknown; items?: ReadonlyArray<unknown> }>,
-      'items',
-    ),
-    payload.composer?.draft?.length ?? 0,
-    // pendingSeed drives a one-shot auto-submit on the page (main.tsx reads
-    // prompt/htmlContent/mentionContexts/imageAttachments). A bare presence bit
-    // would dedup-skip a second, different seed sent for the same conversation,
-    // so its prompt would never be delivered. Fold the seed's submit identity —
-    // the prompt is short, so include it in full; htmlContent by length.
-    payload.composer?.pendingSeed
-      ? `${payload.composer.pendingSeed.prompt}~${(payload.composer.pendingSeed.htmlContent ?? '').length}~${payload.composer.pendingSeed.mentionContexts?.length ?? 0}~${payload.composer.pendingSeed.imageAttachments?.length ?? 0}`
-      : '',
-    // Host-owned queue projection: chips render id/text/steer state/attachment
-    // counts from here. The ready path used to clear the dedupe entry on every
-    // queue refresh, which hid that this field was never covered; a queued,
-    // drained, failed-steer or edited entry must invalidate the signature.
-    (payload.composer?.queuedMessages ?? [])
-      .map((entry) => [
-        entry.id,
-        entry.text?.length ?? 0,
-        entry.inputText?.length ?? 0,
-        entry.html?.length ?? 0,
-        entry.steerError ?? '',
-        entry.steerBlockedReason ?? '',
-        entry.imageAttachments?.length ?? 0,
-        entry.quoteAttachments?.length ?? 0,
-        entry.mentionContexts?.length ?? 0,
-        entry.runtime ? `${entry.runtime.provider ?? ''}/${entry.runtime.model ?? ''}` : '',
-      ].join('~'))
-      .join(','),
-    payload.surface?.project?.projectPath ?? '',
-    g?.currentBranch ?? '',
-    g?.status ?? '',
-    Array.isArray(g?.branches) ? g.branches.length : 0,
-    payload.context?.identity?.sessionId ?? '',
-    // @-mention tab list (main.tsx renders `tab.title || tab.url`): open/close/
-    // switch and per-tab navigation all change what the composer renders, and
-    // these vary independently of the transcript. Unlike the multi-MB transcript
-    // text, tab titles/urls/favicons are bounded, so fold them in FULL — a title,
-    // navigation, or favicon-only change must still invalidate the signature.
-    // The `len:value` prefix pins field boundaries so crafted values cannot alias.
-    // currentBrowserTab is always a member of openBrowserTabs, so its tabId (the
-    // active-selection signal) is all that's needed here; its title/url ride the
-    // list fold below.
-    payload.context?.currentBrowserTab?.tabId ?? '',
-    (payload.context?.openBrowserTabs ?? [])
-      .map(
-        (tab) =>
-          `${tab.tabId}~${tab.browserTabId ?? ''}~${(tab.title ?? '').length}:${tab.title ?? ''}~${(tab.url ?? '').length}:${tab.url ?? ''}~${(tab.favicon ?? '').length}:${tab.favicon ?? ''}`,
-      )
-      .join(','),
-    // Runtime drives the plan/agent, intelligence, speed, execution-mode and
-    // permission-mode selectors — each handler patches ONLY its sub-field, so
-    // folding to provider|model alone would dedup-skip those changes (stale,
-    // reverting controls). Cover every rendered sub-field.
-    payload.runtime
-      ? [
-          payload.runtime.provider ?? '',
-          payload.runtime.model ?? '',
-          payload.runtime.intelligenceLevel ?? '',
-          payload.runtime.speed ?? '',
-          payload.runtime.agentExecutionMode ?? '',
-          payload.runtime.chatMode ?? '',
-          payload.runtime.permissionMode ?? '',
-        ].join('|')
-      : '',
-    // Conversation metadata (label + timestamps) feeds the plan-reply card; a
-    // bare presence bit would dedup-skip a label/lastUsedAt change.
-    payload.conversation
-      ? `${payload.conversation.label}|${payload.conversation.createdAt}|${payload.conversation.lastUsedAt}|${payload.conversation.lastMessageAt ?? ''}`
-      : '',
-  ].join(SIGNATURE_FIELD_SEPARATOR)
+    s?.lastTurnEnd?.ok, s?.lastTurnEnd?.message,
+    payload.composer?.draft, seed?.prompt, seed?.htmlContent,
+    seed?.mentionContexts?.length, seed?.imageAttachments?.length,
+    payload.surface?.project?.projectPath, g?.currentBranch, g?.status, g?.branches?.length,
+    payload.context?.identity?.sessionId, payload.context?.currentBrowserTab?.tabId,
+    payload.runtime?.provider, payload.runtime?.model, payload.runtime?.intelligenceLevel,
+    payload.runtime?.speed, payload.runtime?.agentExecutionMode, payload.runtime?.chatMode,
+    payload.runtime?.permissionMode, payload.runtime?.revision,
+    payload.conversation?.label, payload.conversation?.createdAt, payload.conversation?.lastUsedAt,
+    payload.conversation?.lastMessageAt,
+    payload.context?.openBrowserTabs?.length ?? 0,
+  ]
+  for (const tab of payload.context?.openBrowserTabs ?? []) {
+    fields.push(tab.tabId, tab.browserTabId, tab.title, tab.url, tab.favicon)
+  }
+  fields.push(payload.composer?.queuedMessages?.length)
+  for (const entry of payload.composer?.queuedMessages ?? []) {
+    fields.push(entry.id, entry.text, entry.inputText, entry.html, entry.steerError,
+      entry.steerBlockedReason, entry.imageAttachments?.length, entry.quoteAttachments?.length,
+      entry.mentionContexts?.length, entry.runtime?.provider, entry.runtime?.model)
+  }
+  return { fields, ...messageSignature(payload, previous, source) }
 }

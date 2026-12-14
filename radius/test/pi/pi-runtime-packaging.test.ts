@@ -123,7 +123,7 @@ test('Radius chat path streams after listener attach and replays by polling the 
   const journal = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-journal.ts'), 'utf8')
   const chatSession = await readFile(join(repoRoot, 'packages/chat-ui/src/hooks/useChatSession.ts'), 'utf8')
   const browserShellSession = await readFile(
-    join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts'),
+    join(repoRoot, 'radius/src/renderer/internal-pages/chat/use-chat-history.ts'),
     'utf8',
   )
 
@@ -142,14 +142,14 @@ test('Radius chat path streams after listener attach and replays by polling the 
   assert.match(transport, /createAbortError/)
   assert.match(transport, /queue\.fail\(createAbortError\(\)\)/)
   assert.match(transport, /removeEventListener\('abort', abortListener\)/)
-  assert.match(browserShellSession, /useBrowserShellRadiusTurnSnapshot/)
+  assert.match(browserShellSession, /useSurfaceChatTurns\(/)
   assert.doesNotMatch(transport, /chatTurnResume\(\{ turnId, afterSeq: 0 \}\)/)
   assert.match(journal, /JOURNAL_FLUSH_DELAY_MS/)
   assert.match(journal, /pendingEvents/)
   assert.match(chatSession, /if \(!historyLoaded\) return[\s\S]*if \(state\.isStreaming\) return undefined/)
 })
 
-test('Radius wires Pi directly as the only production agent runtime', async () => {
+test('Radius wires the Pi provider into chat alongside the other runtime providers', async () => {
   const main = await readFile(
     join(repoRoot, 'radius/src/main/index.ts'),
     'utf8',
@@ -166,7 +166,8 @@ test('Radius wires Pi directly as the only production agent runtime', async () =
   assert.match(turnService, /runPiChat/)
   assert.match(turnService, /abortPiRun/)
   assert.match(main, /prewarmPi/)
-  assert.match(contracts, /BrowserShellRuntimeProvider = 'pi'/)
+  assert.match(contracts, /const PI_RUNTIME_PROVIDER_ID = 'pi' as const/)
+  assert.match(contracts, /type BrowserShellRuntimeProvider =\s*\| typeof PI_RUNTIME_PROVIDER_ID\s*\| typeof CODEX_BRIDGE_RUNTIME_PROVIDER_ID/)
 })
 
 test('Radius tells Pi which ChatGPT Codex model the user selected', async () => {
@@ -241,9 +242,11 @@ test('Radius runs Pi through a long-lived background agent host sidecar', async 
   assert.match(host, /activeRuns/)
   assert.match(viteConfig, /'agent-host': resolve\(__dirname, 'src\/main\/lib\/agent-runtime\/host\/agent-host-entry\.ts'\)/)
   assert.match(viteConfig, /const bundledMainDeps = \[[\s\S]*'@sandbox-technologies\/release-kit'[\s\S]*'@inspector\/chat-core'[\s\S]*'@inspector\/contracts'[\s\S]*\]/)
-  assert.match(viteConfig, /const bundledPreloadDeps = \[[\s\S]*'@sandbox-technologies\/release-kit'[\s\S]*'@inspector\/chat-core'[\s\S]*'@inspector\/contracts'[\s\S]*'@sentry\/electron'[\s\S]*\]/)
   assert.match(viteConfig, /externalizeDepsPlugin\(\{ exclude: bundledMainDeps \}\)/)
-  assert.match(viteConfig, /externalizeDepsPlugin\(\{ exclude: bundledPreloadDeps \}\)/)
+  const preload = viteConfig.slice(viteConfig.indexOf('\n  preload: {'), viteConfig.indexOf('\n  renderer: {'))
+  assert.match(preload, /isolatedEntries: true/)
+  assert.match(preload, /externalizeDeps: false/)
+  assert.doesNotMatch(preload, /externalizeDepsPlugin\(/)
   assert.match(viteConfig, /RADIUS_VITE_RESOLVE_EXTENSIONS/)
   assert.match(viteAliases, /@inspector\/chat-core\/agent\/browser-harness/)
   assert.match(viteAliases, /RADIUS_VITE_RESOLVE_EXTENSIONS = \['\.tsx', '\.ts', '\.jsx', '\.js', '\.mjs', '\.json'\]/)
@@ -342,13 +345,13 @@ test('Radius packages Pi runtime with browser harness tools and RPC bridge', asy
   assert.match(runtimeExtension, /data:image\//)
   assert.match(runtimeExtension, /redactedBrowserHarnessValue/)
   assert.match(runtimeExtension, /\[image data omitted\]/)
-  assert.match(runtimeExtension, /browser_observe: observe the active Radius browser tab/)
+  assert.match(runtimeExtension, /browser_observe: accessibility tree of the active Radius tab with \[ref=eN\] handles/)
   assert.match(runtimeExtension, /agent-system-prompt\.md/)
   assert.match(agentSystemPrompt, /browser-harness-context-message/)
   assert.match(agentSystemPrompt, /Follow the injected Browser Harness system skill/)
   assert.match(agentSystemPrompt, /Git commit attribution/)
   assert.match(agentSystemPrompt, /preserve the user's configured Git author and committer metadata/)
-  assert.match(agentSystemPrompt, /Co-authored-by: Radius Browser <radius@radiusbrowser\.com>/)
+  assert.match(agentSystemPrompt, /Co-authored-by: Radius Browser <noreply@radiusbrowser\.com>/)
   assert.doesNotMatch(agentSystemPrompt, /The efficient default path is browser_run/)
   assert.match(agentSystemPrompt, /plan-mode-context-message/)
   assert.match(browserHarnessPrompt, /name: radius-browser-harness/)
@@ -373,11 +376,10 @@ test('Radius packages Pi runtime with browser harness tools and RPC bridge', asy
   // Site-specific tools (figma_copy_svg) are only announced on a figma.com tab.
   assert.match(runtimeExtension, /figma_copy_svg/)
   assert.match(runtimeExtension, /isFigmaBrowserContext/)
-  assert.match(runtimeExtension, /normalizeFilesystemPathKey/)
-  assert.match(runtimeExtension, /key\.endsWith\('path'\)/)
-  assert.match(runtimeExtension, /'source'/)
-  assert.match(runtimeExtension, /'destination'/)
-  assert.match(runtimeExtension, /'outputpath'/)
+  assert.match(
+    runtimeExtension,
+    /pi\.on\('tool_call',[\s\S]*?const browserHarnessResult = await handleBrowserHarnessToolCall\(event\)\s*if \(browserHarnessResult\) return browserHarnessResult/,
+  )
 
   assert.match(manager, /ensureBrowserHarnessRpcStarted\(\)/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_URL/)

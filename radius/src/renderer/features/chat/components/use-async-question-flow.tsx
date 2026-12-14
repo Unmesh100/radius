@@ -27,13 +27,15 @@ export function useAsyncQuestionFlow({ conversationId, agentRuns, activeTurnId, 
   const drafts = React.useRef(new Map<string, QuestionPromptDrafts>())
   // Acceptance and persistence are separate. Retrying persistence must not resend.
   const delivered = React.useRef(new Set<string>())
-  const questions = React.useMemo(() => collectAsyncQuestions(agentRuns), [agentRuns])
+  const previousQuestions = React.useRef<readonly PendingAsyncQuestion[]>([])
+  const questions = React.useMemo(() => collectAsyncQuestions(agentRuns, previousQuestions.current), [agentRuns])
+  React.useLayoutEffect(() => { previousQuestions.current = questions }, [questions])
   const handled = React.useMemo(() => new Set(questions.filter((question) => {
     const key = scopedKey(conversationId, question)
     return collapsed.has(key) || answered.has(key)
   }).map((question) => question.key)), [answered, collapsed, conversationId, questions])
   const questionTurnId = isStreaming ? activeTurnId : null
-  const discovered = React.useMemo(() => findPendingAsyncQuestion(agentRuns, questionTurnId, handled), [agentRuns, questionTurnId, handled])
+  const discovered = findPendingAsyncQuestion(questions, questionTurnId, handled)
   const explicit = opened?.conversationId === conversationId
     ? questions.find((question) => question.key === opened.question.key && question.turnId === questionTurnId && question.item.questionResolution !== 'answered'
       && !answered.has(scopedKey(conversationId, question))) ?? null : null

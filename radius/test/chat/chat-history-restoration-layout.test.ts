@@ -12,7 +12,7 @@ import { SqliteChatHistoryStore, type SqliteChatHistoryMessage } from '../../src
 import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
 import { CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION } from '../../src/main/lib/chat/chat-turn-viewport-projection.ts'
 import { prepareChatTurnRestorationLayouts } from '../../src/main/lib/chat/chat-turn-restoration-preload.ts'
-import { buildHistoricalMessageAgentRuns, maskPendingHistoricalAgentRuns } from '../../src/renderer/internal-pages/chat/historical-agent-runs.ts'
+import { buildHistoricalMessageAgentRuns } from '../../src/renderer/internal-pages/chat/historical-agent-runs.ts'
 
 const { buildChatTurnRenderManifest, isChatTurnRestorationSource } = (Reflect.get(manifestModule, 'default') ?? manifestModule) as typeof manifestModule
 
@@ -180,7 +180,7 @@ test('initial restored history carries collapsed work, four reconnects and six e
 
     const loaded = await store.load(request)
     const restoredMessages = loaded.messages as ChatMessage[]
-    const pending = maskPendingHistoricalAgentRuns(buildHistoricalMessageAgentRuns(restoredMessages, false), new Set([0]), new Map(), restoredMessages)
+    const pending = buildHistoricalMessageAgentRuns(restoredMessages, false, { unmasked: new Set() })
     const item = pending[0].items[0]
     assert.equal(item.kind, 'system')
     if (item.kind !== 'system') return

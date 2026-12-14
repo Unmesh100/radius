@@ -408,6 +408,34 @@ describe('ChatInput runtime controls', () => {
     expect(container.querySelector('[data-chat-above-composer-stack]')).toBeNull()
   })
 
+  it('keeps context before the grouped runtime controls and toggles Fast without changing model', async () => {
+    const onSpeed = vi.fn()
+    const onModel = vi.fn()
+    const options = [{ id: 'model', label: 'Model' }]
+    await act(async () => root.render(
+      <ChatInput
+        value="" onChange={() => {}}
+        projectContext={{ picker: { icon: '+', ariaLabel: 'Add context', onClick: vi.fn() } }}
+        models={{ value: 'model', options, onChange: onModel, groups: [{ id: 'provider', label: 'Provider', options }] }}
+        speed={{ value: 'standard', onChange: onSpeed, options: [
+          { id: 'standard', label: 'Standard' }, { id: 'fast', label: 'Fast' },
+        ] }}
+      />,
+    ))
+    const context = container.querySelector('.chat-input-toolbar-leading [aria-label="Add context"]')!
+    const speed = container.querySelector<HTMLButtonElement>('.chat-input-toolbar-trailing [aria-label="Fast"]')!
+    const model = container.querySelector('.chat-input-toolbar-trailing [aria-label="Select model"]')!
+    expect(context.compareDocumentPosition(speed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(speed.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(speed.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => speed.click())
+    expect(onSpeed).toHaveBeenLastCalledWith('fast')
+    expect(speed.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => speed.click())
+    expect(onSpeed).toHaveBeenLastCalledWith('standard')
+    expect(onModel).not.toHaveBeenCalled()
+  })
+
   it('selects effort from the T3 menu and updates the composer label', async () => {
     const onChange = vi.fn()
     await act(async () => root.render(<ChatInput value="" onChange={() => {}}

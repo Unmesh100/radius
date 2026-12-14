@@ -1,3 +1,5 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
+import { pendingMessageToEntry } from '../../src/renderer/internal-pages/chat/pending-user-message-reconciliation.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -27,11 +29,9 @@ function evaluate(code: string, context: Record<string, unknown>) {
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 
 test('page context survives the optimistic-to-confirmed message handoff as one reference card', () => {
-  const main = source('renderer/internal-pages/chat/main.tsx')
-  const pending = find(main, node => ts.isFunctionDeclaration(node) && node.name?.text === 'pendingMessageToEntry')!
   const message = { clientMessageId: 'sent-1', displayText: 'How did I do?', htmlContent: '<p>How did I do?</p>',
     createdAt: 100, imageAttachments: [], pageReferences: references }
-  const entry = plain(evaluate(`${pending.getText(main)}; pendingMessageToEntry(message, 0, 0, 0)`, { message }))
+  const entry = pendingMessageToEntry(message, 0, 0, 0)
   assert.deepEqual(entry.pageReferences, references)
   const confirmed: ChatMessage = { id: 'host-1', role: 'user', parts: [{ type: 'text', text: message.displayText }],
     metadata: { clientMessageId: message.clientMessageId, pageReferences: references, htmlContent: message.htmlContent } }
@@ -67,7 +67,7 @@ test('queued and first-message page ingress retain the same durable reference me
   assert.deepEqual(value.prepared.metadata.pageReferences, references)
   assert.deepEqual(value.prepared.body.tabAttachments, tabAttachments)
   assert.deepEqual(value.prepared.body.mentionContexts, [page])
-  assert.equal(value.origin, 'page')
+  assert.equal(value.prepared.metadata.clientMessageId, message.clientMessageId)
 })
 
 test('consuming a sent seed survives reload and queue-edit restores only that document context', () => {
@@ -90,12 +90,19 @@ test('consuming a sent seed survives reload and queue-edit restores only that do
 })
 
 test('composer send, queue and edit paths keep the seed in exactly one place', () => {
-  const main = read('renderer/internal-pages/chat/main.tsx')
-  assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 4,
-    'start, ordinary send, host queue and local queue each consume their snapshot')
-  assert.equal((main.match(/\n\s+pageReferences,\n\s+providerId:/g) ?? []).length, 2,
-    'both optimistic send branches carry the reference')
-  assert.match(main, /options\.clearComposerOnSend !== false && options\.includeComposerAttachments !== false/)
+  const main = readChatPageSource(
+    'use-chat-submission.ts', 'use-chat-queue.ts', 'use-chat-attachments.tsx',
+    'host-queue-feature.ts',
+  )
+  assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 3,
+    'start, ordinary send and the shared enqueue path each consume their snapshot once')
+  assert.match(main, /pageReferences,\s+providerId:/)
+  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 2,
+    'both optimistic send branches use the same page reference')
+  assert.match(main, /const shouldClearComposer = \(\) => options\.clearComposerOnSend !== false && !heldDraftChanged\(\)/)
+  assert.match(main, /if \(!shouldClearComposer\(\)\) return[\s\S]*if \(options\.includeComposerAttachments !== false\) \{[^}]+consumePageContext\(mentionContexts\)/)
+  assert.match(main, /if \(clearComposer && options\.includeComposerAttachments !== false\) \{\s+consumePageContext\(mentionContexts\)/)
   assert.match(main, /chatPageContextBootstrap\.restore\(seed\.page\.id\)/)
-  assert.equal((main.match(/restoreQueuedPageContext\(queued\.mentionContexts(?: \?\? \[\])?\)/g) ?? []).length, 2)
+  assert.equal((main.match(/restoreQueuedPageContext\(queued\.mentionContexts(?: \?\? \[\])?\)/g) ?? []).length, 1)
+  assert.equal((main.match(/restoreQueuedMessage\(queued\)/g) ?? []).length, 2)
 })

@@ -189,7 +189,6 @@ test('shell and standalone chat surfaces provide live tab favicon candidates', (
   )
 
   assert.match(shellSurface, /browserTabs=\{controller\.toolHost\.browserTabs\}/)
-  assert.match(shellSurface, /browserTabs: host\.browserTabs/)
   assert.match(standaloneSurface, /browserTabs: context\?\.openBrowserTabs/)
   assert.match(hostSync, /favicon: rawFavicon \? getCachedFaviconDataUri\(rawFavicon\) : undefined/)
   assert.doesNotMatch(hostSync, /getCachedFaviconDataUri\(rawFavicon\) \?\? rawFavicon/)

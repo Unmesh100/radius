@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CheckCircle2, ChevronDown, ChevronRight, Circle, ListTodo } from 'lucide-react'
+import { normalizePlanStepStatus } from '@inspector/chat-core'
 import { GradientSpinner } from '../../components/GradientSpinner'
 
 export type SharedTodoStatus =
@@ -11,6 +12,7 @@ export type SharedTodoStatus =
   | 'completed'
   | 'pending'
   | 'in_progress'
+  | 'inProgress'
   | 'cancelled'
 
 export interface SharedTodoItem {
@@ -31,15 +33,15 @@ export interface TodosToolPresentationProps {
 }
 
 function isCompleted(status: SharedTodoStatus): boolean {
-  return status === 'TODO_STATUS_COMPLETED' || status === 'completed'
+  return normalizePlanStepStatus(status) === 'completed'
 }
 
 function isCancelled(status: SharedTodoStatus): boolean {
-  return status === 'TODO_STATUS_CANCELLED' || status === 'cancelled'
+  return normalizePlanStepStatus(status) === 'cancelled'
 }
 
 function isInProgress(status: SharedTodoStatus): boolean {
-  return status === 'TODO_STATUS_IN_PROGRESS' || status === 'in_progress'
+  return normalizePlanStepStatus(status) === 'in_progress'
 }
 
 function TodoStatusIcon({ status }: { status: SharedTodoStatus }) {

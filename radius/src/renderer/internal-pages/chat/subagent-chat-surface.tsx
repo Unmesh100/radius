@@ -1,5 +1,9 @@
 import * as React from 'react'
-import { getSubagentFaviconDataUri } from '@shared/tabs/page-favicon'
+import { Lock, Plus } from 'lucide-react'
+import { providerIcon } from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
+import { COMPOSER_FOCUS_HINT, useComposerFocusShortcut } from './chat-composer-focus'
+import { connectPageFocus, pageFocus } from '../shared/page-focus'
+import { focusPageEditor } from '../shared/page-editor-focus'
 import type { SendSubagentMessage, SubagentDetail } from '@inspector/chat-core'
 import { ChatScrollableTranscript, UserMessage } from '@inspector/chat-ui'
 import { ChatComposerCore, type ChatComposerController } from '@renderer/features/chat/components/chat-surface'
@@ -7,15 +11,17 @@ import { ChatSurfaceLayout } from '@renderer/features/chat/components/chat-surfa
 import { AgentItemRenderer } from '@renderer/features/chat/components/agent-item-renderer'
 import { ChatLinkNavigationBoundary } from '@renderer/features/chat/components/chat-link-navigation-boundary'
 import { buildPendingPermissionSurface } from '@renderer/features/chat/components/chat-surface.helpers'
-import { PermissionApprovalCard, QuestionPromptCard, ToolHostProvider, useToolHostContext } from '@inspector/chat-ui/tools'
+import { formatSubagentModel, PermissionApprovalCard, QuestionPromptCard, ToolHostProvider, useToolHostContext } from '@inspector/chat-ui/tools'
 
 /** A native child is not a Radius parent conversation. Only the explicit child
  * transport below may submit; normal parent chat commands must never run here. */
-export function SubagentChatSurface({ conversationId, detail, send }: {
+export function SubagentChatSurface({ conversationId, detail, send, style }: {
   conversationId: string
   detail: SubagentDetail
+  style?: React.CSSProperties
   send: SendSubagentMessage
 }) {
+  useComposerFocusShortcut(React.useCallback(() => { pageFocus.requestComposerFocus() }, []))
   const storageKey = `radius.subagent-composer:v1:${conversationId}:${detail.threadId}`
   const [initial] = React.useState(() => {
     try {
@@ -101,24 +107,45 @@ export function SubagentChatSurface({ conversationId, detail, send }: {
     const messages = detail.userMessages ?? []
     const entries = messages.map(message => ({ key: message.id, text: message.text,
       turnIndex: message.turnIndex, messageIndex: message.turnIndex }))
+    if (detail.initialPrompt && !entries.some(entry => entry.turnIndex === 0)) {
+      entries.push({ key: `assignment-${detail.threadId}`, text: detail.initialPrompt, turnIndex: 0, messageIndex: 0 })
+    }
     // Native historical runs predate the child composer; do not fabricate user
     // messages for them, but retain their place in the normal turn layout.
     for (const run of detail.runs) if (!entries.some(entry => entry.turnIndex === run.turnIndex)) {
       entries.push({ key: `child-${run.key}`, text: '', turnIndex: run.turnIndex, messageIndex: run.turnIndex })
     }
     return entries.sort((a, b) => a.turnIndex - b.turnIndex)
-  }, [detail.runs, detail.userMessages])
+  }, [detail.initialPrompt, detail.runs, detail.threadId, detail.userMessages])
   const permission = React.useMemo(() => buildPendingPermissionSurface(detail.runs), [detail.runs])
   const pending = permission.pendingPermissionItem
+  const claude = detail.provider === 'claude-code' || detail.threadId.startsWith('claude:')
+  const provider = claude ? 'claude-code' : 'codex-bridge'
+  const providerLabel = claude ? 'Claude Code' : 'Codex'
+  const model = { id: detail.model || provider, label: formatSubagentModel(detail.model) || providerLabel }
+  const effort = detail.reasoningEffort
   const controller: ChatComposerController = {
     input: draft, setInput: updateDraft,
     placeholder: 'Message…',
     // No parent stop/queue/steer operation is exposed on this child surface.
     isStreaming: false, onStop: undefined, sendDisabled: blocked,
-    projectContext: false, permissions: false, providers: false, models: false,
-    intelligence: false, speed: false, contextUsage: false, attachments: false,
+    projectContext: { picker: { icon: <Plus className="size-4" />, ariaLabel: 'Add context',
+      title: 'This subagent accepts text messages', disabled: true } },
+    permissions: { options: [{ id: 'inherited', label: 'Inherited permissions', icon: <Lock className="size-3.5" /> }],
+      value: 'inherited', disabled: true, hideText: false },
+    providers: false,
+    models: { value: model.id, options: [model], disabled: true, enableShortcut: false,
+      groups: [{ id: provider, label: providerLabel, icon: providerIcon(provider), options: [model] }] },
+    intelligence: effort ? { value: effort, options: [{ id: effort, label: formatSubagentModel(undefined, effort) }] } : false, speed: false, contextUsage: false, attachments: false,
     queue: false, promptHistory: false, shortcuts: undefined, showBranchDropdown: false,
-    editor: { onSendWithContent: content => { void submit(content.text) } },
+    focusHint: COMPOSER_FOCUS_HINT,
+    editor: {
+      onEditorReady: ref => {
+        connectPageFocus()
+        return pageFocus.bind(() => focusPageEditor(ref.current))
+      },
+      onSendWithContent: content => { void submit(content.text) },
+    },
     // Keep capability feedback inside the shared measured/backed composer
     // stack. Active work/approval already communicates why send is disabled.
     activityContent: !supported && !running && !pending?.permissionRequest
@@ -128,23 +155,17 @@ export function SubagentChatSurface({ conversationId, detail, send }: {
       : pending?.permissionRequest ? <PermissionApprovalCard key={pending.key} item={pending} /> : undefined,
   }
   return <ToolHostProvider value={childHost}><div className="flex h-full min-h-0 flex-1 flex-col" data-subagent-chat={detail.threadId}>
-    <header className="flex min-w-0 shrink-0 items-center gap-2 bg-[var(--chat-canvas,var(--theme-bg-primary,#fff))] px-5 py-3 text-[13px]">
-      <img src={getSubagentFaviconDataUri(detail.name)} width={18} height={18} alt="" className="shrink-0" draggable={false} />
-      <span className="truncate" title={`Subagent — ${detail.name}`}>Subagent — {detail.name}</span>
-    </header>
-    <div className="min-h-0 flex-1">
-      <ChatSurfaceLayout presentation="fullscreen" compactInputGap
-        messagesContent={<ChatLinkNavigationBoundary><ChatScrollableTranscript userMessageEntries={users}
-          agentRunEntries={permission.transcriptAgentRuns}
-          renderUserMessage={(entry, args) => entry.text ? <UserMessage text={entry.text}
-            messageKey={entry.key} turnIndex={entry.turnIndex} messageIndex={args.index}
-            providerOptions={[]} modelOptions={[]} enableEditing={false} visualStyle="inline-start" /> : null}
-          renderAgentItem={(item, isLast) => <AgentItemRenderer item={item} isStreaming={isLast && running} />}
-          isStreaming={running} isAwaitingAgentEvent={running && detail.runs.every(run => !run.items.length)}
-          visualStyle="inline-start" stickyUserMessage={false} suppressEmptyState
-          scrollToBottomOnMount containOffscreenTurnGroups={false} /></ChatLinkNavigationBoundary>}
-        errorBanner={error ? <div role="alert" className="px-3 py-2 text-sm">{error}</div> : null}
-        inputContent={<ChatComposerCore controller={controller} />} />
-    </div>
+    <ChatSurfaceLayout presentation="fullscreen" className="internal-chat-surface" style={style}
+      messagesContent={<ChatLinkNavigationBoundary><ChatScrollableTranscript userMessageEntries={users}
+        agentRunEntries={permission.transcriptAgentRuns}
+        renderUserMessage={(entry, args) => entry.text ? <UserMessage text={entry.text}
+          messageKey={entry.key} turnIndex={entry.turnIndex} messageIndex={args.index}
+          providerOptions={[]} modelOptions={[]} enableEditing={false} visualStyle="inline-start" /> : null}
+        renderAgentItem={(item, isLast) => <AgentItemRenderer item={item} isStreaming={isLast && running} />}
+        isStreaming={running} isAwaitingAgentEvent={running && detail.runs.every(run => !run.items.length)}
+        visualStyle="inline-start" suppressEmptyState
+        scrollToBottomOnMount containOffscreenTurnGroups={false} /></ChatLinkNavigationBoundary>}
+      errorBanner={error ? <div role="alert" className="px-3 py-2 text-sm">{error}</div> : null}
+      inputContent={<ChatComposerCore controller={controller} />} />
   </div></ToolHostProvider>
 }

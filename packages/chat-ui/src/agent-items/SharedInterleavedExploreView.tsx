@@ -61,6 +61,8 @@ function isToolVisible(tool: ToolItem): boolean {
     const toolName = tool.toolName?.toLowerCase() ?? ''
     if (tool.tool?.protocol === 'mcp' || isMcpTool(tool.toolName)) return true
     if (getBrowserHarnessPresentationToolName(tool)) return true
+    // Older Claude streams can include a start event before the path arrives.
+    if (tool.toolName === 'Write' || tool.toolName === 'Edit') return Boolean(pathFromTool(tool))
     if (tool.tool?.kind === 'edit' || tool.tool?.kind === 'write' || /(?:edit|write|patch|filechange)/.test(toolName)) return true
     const payload = tool.payload as Record<string, unknown> | undefined
     const args = payload?.args as Record<string, unknown> | undefined
@@ -128,6 +130,7 @@ type WorkDetail = {
   fileName?: string
   workspacePath?: string
   isMemoryRead?: boolean
+  stoppedFileChange?: boolean
   /** A Claude Code hook: counted as a hook, not as a command. */
   isHook?: boolean
   /** A tool call named after its tool: its row still opens to what the tool answered. */
@@ -294,12 +297,29 @@ function webFetchTargetLabel(item: ToolItem, fallbackLabel: string): string {
 }
 
 function fileChangeDetail(item: ToolItem): WorkDetail {
-  const { args, projectPath, success, streamingOutput } = extractPayload(item)
+  const { args, projectPath, success, streamingOutput, error } = extractPayload(item)
   const change = describeFileChange({ args, projectPath, success, streamingOutput })
+  const running = item.status === 'started' || item.status === 'streaming'
+  const write = item.toolName === 'Write'
+  if (write || item.toolName === 'Edit') {
+    const stopped = item.status === 'cancelled' || item.status === 'skipped'
+    const failed = Object.keys(error).length > 0
+    if (stopped || failed) {
+      const named = Boolean(shellArgPath(args) || shellArgPath(success))
+      const prefix = stopped ? 'Stopped' : 'Failed'
+      const operation = write ? 'file write' : 'edit'
+      return {
+        key: item.key, verb: 'called', tool: item, stoppedFileChange: true,
+        label: named ? operation + ' for ' + change.fileName : operation,
+        prefix: { active: prefix, settled: prefix },
+      }
+    }
+  }
 
   return {
     key: item.key,
     verb: change.verb,
+    ...(running && write ? { prefix: { active: 'Writing', settled: 'Wrote' } } : {}),
     ...(!change.isMultiFile ? { filePath: change.path } : {}),
     fileName: change.fileName,
     ...(projectPath ? { workspacePath: projectPath } : {}),
@@ -646,6 +666,9 @@ function uniqueNonEmpty(values: string[]): string[] {
 
 function generateWorkSummary(model: WorkModel): string {
   const { counts } = model
+  if (model.details.length === 1 && model.details[0].stoppedFileChange) {
+    return detailTitle(model.details[0], false)
+  }
   if (model.details.length > 0 && model.details.every((detail) => detail.isMemoryRead)) {
     return model.details.some((detail) => detail.isRunning) ? 'Reading memory' : 'Read memory'
   }

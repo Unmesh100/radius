@@ -435,6 +435,38 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testEmptyAddressBarUsesThePopulatedBarMaterial() throws {
+    for dark in [false, true] {
+      try withController(dark: dark) { controller, canvas, _, _ in
+        @MainActor func visibleMaterial() throws -> RadiusNativeGlassEffectView {
+          let materials = descendants(canvas).compactMap { $0 as? RadiusNativeGlassEffectView }.filter {
+            $0.identifier?.rawValue == "radius.toolbar.url-glass" && !$0.isHiddenOrHasHiddenAncestor
+          }
+          XCTAssertEqual(materials.count, 1)
+          return try XCTUnwrap(materials.first)
+        }
+        let populated = try visibleMaterial()
+        let frame = populated.convert(populated.bounds, to: canvas)
+        controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
+          sidebarWidth: 290, tabs: []), animated: false)
+        canvas.layoutSubtreeIfNeeded()
+        let empty = try visibleMaterial()
+        XCTAssertEqual(empty.convert(empty.bounds, to: canvas), frame)
+        XCTAssertEqual(empty.cornerRadius, populated.cornerRadius)
+        XCTAssertEqual(empty.effectView.alphaValue, populated.effectView.alphaValue)
+        XCTAssertEqual(empty.effectiveAppearance.name, populated.effectiveAppearance.name)
+        XCTAssertEqual(empty.usesOpaqueFallback, populated.usesOpaqueFallback)
+        let address = try XCTUnwrap(descendants(canvas).first {
+          $0.accessibilityIdentifier() == "radius.toolbar.address.sidebar" && !$0.isHiddenOrHasHiddenAncestor
+        } as? RadiusNativeOmniboxActivationView)
+        XCTAssertEqual(address.debugDisplayString, "Search or enter URL")
+        address.setSurfaceHovered(true)
+        XCTAssertEqual(address.layer?.backgroundColor?.alpha ?? 0, 0)
+        XCTAssertNil(empty.hitTest(.zero))
+      }
+    }
+  }
+
   func testEmptyWindowSettingsUsesTheSameCustomGlyphAndGeometryAsAnActiveTab() throws {
     for dark in [false, true] {
       var intents: [[String: Any]] = []

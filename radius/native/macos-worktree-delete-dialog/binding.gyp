@@ -2,7 +2,7 @@
   "targets": [
     {
       "target_name": "worktree_delete_dialog_bridge",
-      "sources": [ "src/worktree_delete_dialog_bridge.mm" ],
+      "sources": [ "src/worktree_delete_dialog_bridge.mm", "src/selection_translation_popover.mm" ],
       "xcode_settings": {
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "CLANG_CXX_LANGUAGE_STANDARD": "c++20",

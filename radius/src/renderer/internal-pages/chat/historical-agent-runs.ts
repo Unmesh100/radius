@@ -23,6 +23,37 @@ function getFinalAssistantMessageText(message: Pick<ChatMessage, 'parts'>): stri
   return ''
 }
 
+// The caller has already verified the prefix and the viewport inputs.
+// A masked row, a retraction or a change in turn mapping needs a full rebuild.
+export function updateHistoricalReply(
+  runs: AgentRunEntry[],
+  before: ChatMessage | undefined,
+  after: ChatMessage | undefined,
+): AgentRunEntry[] | undefined {
+  const run = runs.at(-1)
+  const item = run?.items.at(-1)
+  if (!run || item?.kind !== 'assistant' || before?.role !== 'assistant' || after?.role !== 'assistant'
+    || before.id !== after.id || run.key !== `message-run-${after.id}`
+    || before.metadata?.turnId !== after.metadata?.turnId
+    || before.metadata?.runId !== after.metadata?.runId
+    || before.metadata?.callId !== after.metadata?.callId
+    || before.metadata?.restoredTurnLayout || after.metadata?.restoredTurnLayout) return
+  const text = getFinalAssistantMessageText(after)
+  if (!text || item.text !== getFinalAssistantMessageText(before)) return
+  if (item.text === text) return runs
+  const items = run.items.slice()
+  items[items.length - 1] = { ...item, text }
+  const next = runs.slice()
+  next[next.length - 1] = { ...run, items }
+  return next
+}
+
+interface HistoryProjection {
+  unmasked: ReadonlySet<number>
+  manifests?: ReadonlyMap<number, ChatTurnRenderManifest>
+  layouts?: ReadonlyMap<number, ChatTurnLayoutPlan>
+}
+
 /**
  * Project the durable, lightweight assistant messages into transcript runs.
  *
@@ -33,18 +64,22 @@ function getFinalAssistantMessageText(message: Pick<ChatMessage, 'parts'>): stri
 export function buildHistoricalMessageAgentRuns(
   messages: readonly ChatMessage[],
   isStreaming: boolean,
+  projection?: HistoryProjection,
 ): AgentRunEntry[] {
   let nextTurnIndex = 0
   let currentTurnIndex = -1
   const runs: AgentRunEntry[] = []
   const runIndexByTurnIndex = new Map<number, number>()
   const turnIdByTurnIndex = new Map<number, string>()
+  const steers: Array<{ turnId?: string; index: number }> = []
+  const restoredLayouts = new Map<string, { turnId?: string; source?: unknown }>()
   messages.forEach((message, messageIndex) => {
     if (message.role === 'user') {
       if (message.metadata?.delivery === 'steer') {
         const turnId = typeof message.metadata.turnId === 'string'
           ? message.metadata.turnId
           : undefined
+        steers.push({ turnId, index: Math.max(0, currentTurnIndex) })
         if (turnId && currentTurnIndex >= 0) {
           turnIdByTurnIndex.set(currentTurnIndex, turnId)
           const existingRunIndex = runIndexByTurnIndex.get(currentTurnIndex)
@@ -81,7 +116,7 @@ export function buildHistoricalMessageAgentRuns(
       ? message.metadata.callId
       : `message-segment-${message.id}`
     const turnIndex = Math.max(0, currentTurnIndex)
-    const restoredLayout = message.metadata?.restoredTurnLayout as { turnId?: unknown } | undefined
+    const restoredLayout = message.metadata?.restoredTurnLayout as { turnId?: unknown; source?: unknown } | undefined
     const turnId = message.metadata?.turnId ?? restoredLayout?.turnId
     if (typeof turnId === 'string') turnIdByTurnIndex.set(turnIndex, turnId)
     const run: AgentRunEntry = {
@@ -100,6 +135,10 @@ export function buildHistoricalMessageAgentRuns(
         },
       ],
     }
+    if (projection && restoredLayout) restoredLayouts.set(run.key, {
+      turnId: typeof restoredLayout.turnId === 'string' ? restoredLayout.turnId : undefined,
+      source: restoredLayout.source,
+    })
     const existingRunIndex = runIndexByTurnIndex.get(turnIndex)
     if (existingRunIndex === undefined) {
       runIndexByTurnIndex.set(turnIndex, runs.length)
@@ -117,10 +156,22 @@ export function buildHistoricalMessageAgentRuns(
   // Steers can be persisted after the assistant placeholder even though they
   // arrived before its final text. A settled fallback must consume those
   // boundaries before the answer, just like the rich event projection.
-  const steeringCounts = steeringMessageCountsByTurnIndex(messages, runs)
+  if (!steers.length && !projection) return runs
+  const steeringCounts = new Map<number, number>()
+  if (steers.length) {
+    const turnIndexes = new Map<string, number>()
+    for (const run of runs) if (run.turnId) turnIndexes.set(run.turnId, run.turnIndex)
+    for (const { turnId, index } of steers) {
+      const target = turnId ? turnIndexes.get(turnId) ?? index : index
+      steeringCounts.set(target, (steeringCounts.get(target) ?? 0) + 1)
+    }
+  }
   return runs.map(run => {
-    if (isStreaming && run.turnIndex === currentTurnIndex) return run
     const count = steeringCounts.get(run.turnIndex) ?? 0
+    if (projection && !projection.unmasked.has(run.turnIndex)) {
+      return pendingHistoricalRun(run, count, restoredLayouts.get(run.key), projection)
+    }
+    if (isStreaming && run.turnIndex === currentTurnIndex) return run
     if (!count) return run
     return { ...run, items: [
       ...Array.from({ length: count }, (_, ordinal) => ({
@@ -131,38 +182,6 @@ export function buildHistoricalMessageAgentRuns(
       ...run.items,
     ] }
   })
-}
-
-function steeringMessageCountsByTurnIndex(
-  messages: readonly ChatMessage[],
-  historicalRuns: readonly AgentRunEntry[],
-): Map<number, number> {
-  const turnIndexByTurnId = new Map<string, number>()
-  for (const run of historicalRuns) {
-    if (run.turnId) turnIndexByTurnId.set(run.turnId, run.turnIndex)
-  }
-
-  let nextTurnIndex = 0
-  let currentTurnIndex = 0
-  const counts = new Map<number, number>()
-  for (const message of messages) {
-    if (message.role !== 'user') continue
-    if (message.metadata?.delivery !== 'steer') {
-      const stampedIndex = message.metadata?.activeTurnIndex
-      currentTurnIndex = typeof stampedIndex === 'number' && Number.isInteger(stampedIndex) && stampedIndex >= 0
-        ? stampedIndex : nextTurnIndex
-      nextTurnIndex = Math.max(nextTurnIndex, currentTurnIndex + 1)
-      continue
-    }
-    const stampedTurnId = typeof message.metadata.turnId === 'string'
-      ? message.metadata.turnId
-      : undefined
-    const turnIndex = stampedTurnId
-      ? turnIndexByTurnId.get(stampedTurnId) ?? currentTurnIndex
-      : currentTurnIndex
-    counts.set(turnIndex, (counts.get(turnIndex) ?? 0) + 1)
-  }
-  return counts
 }
 
 function steeringAwareFallbackManifest(
@@ -210,72 +229,52 @@ function steeringAwareFallbackManifest(
  * the rich surface collapses those segments into Worked. Showing the obsolete
  * text during projection creates both a wall of text and a height collapse.
  */
-export function maskPendingHistoricalAgentRuns(
-  historicalRuns: readonly AgentRunEntry[],
-  pendingTurnIndexes: ReadonlySet<number>,
-  renderManifestsByTurnIndex: ReadonlyMap<number, ChatTurnRenderManifest> = new Map(),
-  messages: readonly ChatMessage[] = [],
-  layoutPlansByTurnIndex: ReadonlyMap<number, ChatTurnLayoutPlan> = new Map(),
-): AgentRunEntry[] {
-  if (pendingTurnIndexes.size === 0) return historicalRuns as AgentRunEntry[]
-  const steeringCounts = steeringMessageCountsByTurnIndex(messages, historicalRuns)
-  const restoredLayoutByRunKey = new Map<string, unknown>()
-  for (const message of messages) {
-    if (message.role === 'assistant' && message.metadata?.restoredTurnLayout) {
-      restoredLayoutByRunKey.set(`message-run-${message.id}`, message.metadata.restoredTurnLayout)
-    }
+function pendingHistoricalRun(
+  run: AgentRunEntry,
+  steeringCount: number,
+  restoredLayout: { turnId?: string; source?: unknown } | undefined,
+  projection: HistoryProjection,
+): AgentRunEntry {
+  const assistant = run.items[0]
+  const fallbackAssistantText = assistant?.kind === 'assistant' ? assistant.text : ''
+  const fallbackLineCount = fallbackAssistantText.split('\n').length
+  const restoredSource = isChatTurnRestorationSource(restoredLayout?.source) ? restoredLayout.source : undefined
+  const layout = projection.layouts?.get(run.turnIndex)
+  const manifest = projection.manifests?.get(run.turnIndex)
+  const renderSource = manifest || layout ? undefined : restoredSource
+  const renderManifest = manifest
+    ?? (restoredSource ? buildChatTurnRenderManifestFromSource(restoredSource) : undefined)
+    ?? steeringAwareFallbackManifest(fallbackAssistantText, steeringCount)
+  return {
+    ...run,
+    ...(restoredLayout?.turnId ? { turnId: restoredLayout.turnId } : {}),
+    key: `projection-pending-${run.key}`,
+    items: [{
+      kind: 'system',
+      key: `projection-pending-${run.runId}`,
+      runId: run.runId,
+      level: 'info',
+      message: 'Loading earlier response…',
+      display: 'status',
+      // Reuse saved visible structure until runtime-owned geometry arrives.
+      // Older/unavailable records retain the bounded text-metrics fallback.
+      details: {
+        projectionPending: true,
+        projectionPendingCharacterCount: fallbackAssistantText.length,
+        projectionPendingLineCount: fallbackLineCount,
+        ...(renderManifest ? { projectionPendingRenderManifest: renderManifest } : {}),
+        ...(renderSource ? { projectionPendingRenderSource: renderSource } : {}),
+        ...(layout ? { projectionPendingLayoutPlan: layout } : {}),
+      },
+    }],
   }
-  return historicalRuns.map((run) => {
-    if (!pendingTurnIndexes.has(run.turnIndex)) return run
-    const fallbackAssistantText = [...run.items]
-      .reverse()
-      .find((item) => item.kind === 'assistant')?.text ?? ''
-    const fallbackLineCount = fallbackAssistantText
-      ? fallbackAssistantText.split('\n').length
-      : 1
-    const restoredLayout = restoredLayoutByRunKey.get(run.key) as { turnId?: string; source?: unknown } | undefined
-    const restoredSource = isChatTurnRestorationSource(restoredLayout?.source) ? restoredLayout.source : undefined
-    const hasPreparedGeometry = renderManifestsByTurnIndex.has(run.turnIndex)
-      || layoutPlansByTurnIndex.has(run.turnIndex)
-    const renderSource = hasPreparedGeometry ? undefined : restoredSource
-    const renderManifest = renderManifestsByTurnIndex.get(run.turnIndex)
-      ?? (restoredSource ? buildChatTurnRenderManifestFromSource(restoredSource) : undefined)
-      ?? steeringAwareFallbackManifest(
-        fallbackAssistantText,
-        steeringCounts.get(run.turnIndex) ?? 0,
-      )
-    return {
-      ...run,
-      ...(restoredLayout?.turnId ? { turnId: restoredLayout.turnId } : {}),
-      key: `projection-pending-${run.key}`,
-      items: [{
-        kind: 'system',
-        key: `projection-pending-${run.runId}`,
-        runId: run.runId,
-        level: 'info',
-        message: 'Loading earlier response…',
-        display: 'status',
-        // Reuse saved visible structure until runtime-owned geometry arrives.
-        // Older/unavailable records retain the bounded text-metrics fallback.
-        details: {
-          projectionPending: true,
-          projectionPendingCharacterCount: fallbackAssistantText.length,
-          projectionPendingLineCount: fallbackLineCount,
-          ...(renderManifest ? { projectionPendingRenderManifest: renderManifest } : {}),
-          ...(renderSource ? { projectionPendingRenderSource: renderSource } : {}),
-          ...(layoutPlansByTurnIndex.has(run.turnIndex)
-            ? { projectionPendingLayoutPlan: layoutPlansByTurnIndex.get(run.turnIndex) }
-            : {}),
-        },
-      }],
-    }
-  })
 }
 
 /**
  * Order compact layout-plan hydration around the current rich-projection
  * runway. Exact geometry for the rows the user can reach now wins first; the
- * plan-only lane then walks outward from that runway in the current direction.
+ * remaining slots cover nearby rows. Budget half the 24-turn rich cache
+ * for speculative layout so opening a long chat never walks all of history.
  */
 export function prioritizeLayoutPlanTurnIndexes(
   allTurnIndexes: readonly number[],
@@ -290,31 +289,30 @@ export function prioritizeLayoutPlanTurnIndexes(
     .filter((turnIndex) => Number.isFinite(turnIndex))
     .map((turnIndex) => Math.max(0, Math.floor(turnIndex))))]
     .filter((turnIndex) => allTurnIndexSet.has(turnIndex))
-  if (normalizedPrefetch.length === 0) return normalizedAll
+  if (normalizedPrefetch.length === 0) return []
 
-  const prefetchSet = new Set(normalizedPrefetch)
-  const firstPrefetch = Math.min(...normalizedPrefetch)
-  const lastPrefetch = Math.max(...normalizedPrefetch)
-  const remaining = normalizedAll.filter((turnIndex) => !prefetchSet.has(turnIndex))
-  remaining.sort((left, right) => {
-    const leftDistance = left < firstPrefetch
-      ? firstPrefetch - left
-      : left - lastPrefetch
-    const rightDistance = right < firstPrefetch
-      ? firstPrefetch - right
-      : right - lastPrefetch
-    if (leftDistance !== rightDistance) return leftDistance - rightDistance
-
-    const leftIsBefore = left < firstPrefetch
-    const rightIsBefore = right < firstPrefetch
-    if (leftIsBefore !== rightIsBefore) {
-      if (direction === 'up') return leftIsBefore ? -1 : 1
-      if (direction === 'down') return leftIsBefore ? 1 : -1
+  const first = Math.min(...normalizedPrefetch)
+  const last = Math.max(...normalizedPrefetch)
+  const result = [...normalizedPrefetch]
+  // User turns are in transcript order. Walk actual neighbors, since
+  // background turns and replacements can leave gaps in the indexes.
+  let before = normalizedAll.indexOf(first) - 1
+  let after = normalizedAll.indexOf(last) + 1
+  while (result.length < normalizedPrefetch.length + 12) {
+    const left = normalizedAll[before]
+    const right = normalizedAll[after]
+    if (left === undefined && right === undefined) break
+    if (right === undefined || (left !== undefined && (
+      first - left < right - last || (first - left === right - last && direction === 'up')
+    ))) {
+      result.push(left)
+      before--
+    } else {
+      result.push(right)
+      after++
     }
-    return direction === 'up' ? right - left : left - right
-  })
-
-  return [...normalizedPrefetch, ...remaining]
+  }
+  return result
 }
 
 function transcriptTurnIndex(run: AgentRunEntry): number {
@@ -324,7 +322,7 @@ function transcriptTurnIndex(run: AgentRunEntry): number {
 }
 
 /** Recover only a completed, damaged answer whose durable identity is known. */
-function recoverHistoricalAssistantText(run: AgentRunEntry, historical: AgentRunEntry | undefined): AgentRunEntry {
+export function recoverHistoricalAssistantText(run: AgentRunEntry, historical: AgentRunEntry | undefined): AgentRunEntry {
   if (!historical || run.origin === 'agent') return run
   if (historical.turnId && run.turnId && historical.turnId !== run.turnId) return run
   const sameRun = historical.runId === run.runId
@@ -355,25 +353,22 @@ function recoverHistoricalAssistantText(run: AgentRunEntry, historical: AgentRun
 export function mergeHistoricalAndLiveAgentRuns(
   historicalRuns: readonly AgentRunEntry[],
   liveRuns: readonly AgentRunEntry[],
+  // Includes the streaming root if the caller renders it separately.
+  rootTurnIndexes: readonly number[] = liveRuns.filter(run => run.origin !== 'agent').map(run => run.turnIndex),
 ): AgentRunEntry[] {
-  if (liveRuns.length === 0) return historicalRuns as AgentRunEntry[]
-  if (historicalRuns.length === 0) return liveRuns as AgentRunEntry[]
+  if (!liveRuns.length && !rootTurnIndexes.length) return historicalRuns as AgentRunEntry[]
+  if (!historicalRuns.length) return liveRuns as AgentRunEntry[]
 
-  const liveRootTurnIndexes = new Set<number>()
-  for (const run of liveRuns) {
-    if (run.origin !== 'agent') liveRootTurnIndexes.add(run.turnIndex)
+  // Retain only the fallbacks that rich runs can actually replace. Most
+  // restored conversations have far more durable turns than live roots.
+  const liveRootTurnIndexes = new Set(rootTurnIndexes)
+  const fallback = new Map<number, AgentRunEntry>()
+  const merged: AgentRunEntry[] = []
+  for (const run of historicalRuns) {
+    if (liveRootTurnIndexes.has(run.turnIndex)) fallback.set(run.turnIndex, run)
+    else merged.push(run)
   }
-  const historicalByTurnIndex = new Map(historicalRuns.map((run) => [run.turnIndex, run]))
-
-  const merged = [
-    ...historicalRuns.filter((run) => !liveRootTurnIndexes.has(run.turnIndex)),
-    ...liveRuns.map((run) => recoverHistoricalAssistantText(run, historicalByTurnIndex.get(run.turnIndex))),
-  ]
-  return merged
-    .map((run, order) => ({ run, order }))
-    .sort((left, right) => (
-      transcriptTurnIndex(left.run) - transcriptTurnIndex(right.run)
-      || left.order - right.order
-    ))
-    .map(({ run }) => run)
+  for (const run of liveRuns) merged.push(recoverHistoricalAssistantText(run, fallback.get(run.turnIndex)))
+  // Stable sort preserves the original order within a turn.
+  return merged.sort((left, right) => transcriptTurnIndex(left) - transcriptTurnIndex(right))
 }

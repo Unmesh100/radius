@@ -107,6 +107,7 @@ public enum RadiusNativeShellIntent: Sendable {
   case openProfileMenu(anchorRect: CGRect)
   case openSpaceContextMenu(spaceId: String, anchorRect: CGRect)
   case reorderSpaces(spaceIds: [String])
+  case warmSpace(spaceId: String)
   case selectSpace(spaceId: String)
   case createSpace(draftId: String, profileId: String, name: String, color: String)
   case cancelSpaceCreation(draftId: String)
@@ -188,6 +189,7 @@ public enum RadiusNativeShellIntent: Sendable {
     case .openProfileMenu: .openProfileMenu
     case .openSpaceContextMenu: .openSpaceContextMenu
     case .reorderSpaces: .reorderSpaces
+    case .warmSpace: .warmSpace
     case .selectSpace: .selectSpace
     case .createSpace: .createSpace
     case .cancelSpaceCreation: .cancelSpaceCreation
@@ -248,6 +250,7 @@ public enum RadiusNativeShellIntent: Sendable {
       .openProfileMenu,
       .openSpaceContextMenu,
       .reorderSpaces,
+      .warmSpace,
       .selectSpace,
       .createSpace,
       .cancelSpaceCreation,
@@ -387,7 +390,7 @@ public enum RadiusNativeShellIntent: Sendable {
       payload["anchorRect"] = Self.jsonObject(anchorRect)
     case .reorderSpaces(let spaceIds):
       payload["spaceIds"] = spaceIds
-    case .selectSpace(let spaceId):
+    case .selectSpace(let spaceId), .warmSpace(let spaceId):
       payload["spaceId"] = spaceId
     case .createSpace(let draftId, let profileId, let name, let color):
       payload["draftId"] = draftId
