@@ -4,7 +4,7 @@ import XCTest
 
 final class RadiusNativeWindowChromeTests: XCTestCase {
   @MainActor
-  func testDirectFrameButtonsAlignWithoutResizingBrowserAndRestoreOnDetach() throws {
+  func testDirectFrameButtonsAlignWithoutResizingBrowserAndRestoreOnDetach() async throws {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 640),
       styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -29,17 +29,20 @@ final class RadiusNativeWindowChromeTests: XCTestCase {
     for (index, button) in buttons.enumerated() {
       XCTAssertTrue(button.superview === frame)
       XCTAssertEqual(button.convert(button.bounds, to: content).minX, 16 + CGFloat(index) * 23, accuracy: 0.001)
-      XCTAssertEqual(button.convert(button.bounds, to: content).midY, 26, accuracy: 0.001)
+      XCTAssertEqual(button.convert(button.bounds, to: content).midY, 24, accuracy: 0.001)
     }
     XCTAssertEqual(frame.frame, originalFrame, "Never shrink the window frame into a titlebar")
     XCTAssertEqual(content.frame, originalContent)
     buttons[0].setFrameOrigin(.zero)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+    // Drain the queued AppKit frame repair before checking the window coordinates.
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
     XCTAssertEqual(buttons[0].convert(buttons[0].bounds, to: content).minX, 16, accuracy: 0.001)
     owner.present(in: content, horizontalOffset: -40, visible: false)
     XCTAssertTrue(buttons.allSatisfy(\.isHidden))
     owner.restore(from: content)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+    await Task.yield()
     XCTAssertEqual(buttons.map(\.frame), originalButtons)
     XCTAssertEqual(frame.frame, originalFrame)
     XCTAssertEqual(content.frame, originalContent)
@@ -165,7 +168,7 @@ final class RadiusNativeWindowChromeTests: XCTestCase {
     XCTAssertTrue(close.superview === titlebar)
     lights.present(in: second, horizontalOffset: 0, visible: true)
     lights.restore(from: first)
-    XCTAssertEqual(close.convert(close.bounds, to: second).midY, 26, accuracy: 0.001, "Outgoing space teardown must not reposition the active window buttons")
+    XCTAssertEqual(close.convert(close.bounds, to: second).midY, 24, accuracy: 0.001, "Outgoing space teardown must not reposition the active window buttons")
     XCTAssertTrue(window.standardWindowButton(.closeButton) === close)
     lights.restore(from: second)
     XCTAssertTrue(close.superview === titlebar)
@@ -254,7 +257,7 @@ final class RadiusNativeWindowChromeTests: XCTestCase {
     for (index, type) in types.enumerated() {
       let button = try XCTUnwrap(window.standardWindowButton(type))
       XCTAssertEqual(button.convert(button.bounds, to: second).minX, -24 + CGFloat(index) * 23, accuracy: 0.001)
-      XCTAssertEqual(button.convert(button.bounds, to: second).midY, 26, accuracy: 0.001)
+      XCTAssertEqual(button.convert(button.bounds, to: second).midY, 24, accuracy: 0.001)
       XCTAssertTrue(button.isHidden, "A system update must preserve the collapsed sidebar's visibility")
       XCTAssertTrue(button.superview === parent)
     }

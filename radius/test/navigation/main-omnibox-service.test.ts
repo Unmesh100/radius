@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { MainOmniboxService, type MainOmniboxTarget } from '../../src/main/features/navigation/main-omnibox-service'
+import { SiteSearchStore } from '../../src/main/features/navigation/site-search-store'
 import { DEFAULT_SEARCH_PROVIDER } from '../../src/shared/navigation/intent'
 import type { OmniboxContentSource, OmniboxResultChangedEvent } from '../../src/shared/navigation/omnibox/chromium-session-service'
 import type { OmnibarOverlayInputEvent, OmnibarOverlayShowRequest, OmnibarOverlayShowResponse, OmnibarOverlayUpdateRequest } from '../../src/shared/omnibar-overlay/contracts'
@@ -330,4 +331,20 @@ test('main/shared omnibox dependency graph has no renderer, React or DOM runtime
   inspect(resolve(root, 'shared/navigation/omnibox/default-actions.ts'))
   inspect(resolve(root, 'main/browser-runtime/window-actions.ts'))
   assert(seen.size > 10, 'Audit must traverse the real shared dependency graph')
+})
+
+test('scoped input stays local and submit navigates the captured profile target', async () => {
+  const h = harness({ prepareTarget: target => { target.siteSearch = new SiteSearchStore(null) } })
+  await h.service.execute('focus-address')
+  await flush()
+  const prompt = h.prompts[0]
+  assert.ok(prompt.request.siteSearch?.sites.some(site => site.keywords.includes('wiki')))
+  prompt.input({ promptId: prompt.request.promptId, value: 'site:en.wikipedia.org C++',
+    scope: { keyword: 'site:en.wikipedia.org', label: 'Search Wikipedia' } })
+  prompt.respond({ action: 'submit', siteId: 'en.wikipedia.org', value: 'C++' })
+  await flush()
+  assert.ok(!h.effects.some(effect => effect.startsWith('input:') && effect.includes('C++')))
+  const wiki = new SiteSearchStore(null).sites.find(site => site.id === 'en.wikipedia.org')!
+  assert.ok(h.effects.includes('navigate:' + wiki.template.replace('%s', 'C%2B%2B')))
+  h.service.dispose()
 })

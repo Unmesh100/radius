@@ -21,7 +21,7 @@ import {
   EMPTY_BRANCH_OPTIONS_STATE,
   EMPTY_STATE,
   beginLoadingState,
-  calculateDiffTotals,
+  summarizeDiffLineStats,
   calculateSummaryMetrics,
   clearSummaryRefresh,
   commitSummaryError,
@@ -31,8 +31,6 @@ import {
   diffTargetsEqual,
   getUtf8ByteLength,
   hasDiffTotals,
-  hasPartialDiffTotals,
-  hasPendingDiffTotals,
   isLargeSummary,
   loadFileEntry,
   makeFileBodyBatchKey,
@@ -1192,23 +1190,21 @@ export function useDiffHeaderTotals(files: FileEntry[]): {
   hasTotals: boolean
   partialTotals: boolean
 } {
-  const rawTotals = React.useMemo(() => calculateDiffTotals(files), [files])
-  const hasPendingTotals = React.useMemo(() => files.some(hasPendingDiffTotals), [files])
-  const partialTotals = React.useMemo(() => files.some(hasPartialDiffTotals), [files])
+  const { totals: rawTotals, partialTotals } = React.useMemo(() => summarizeDiffLineStats(files), [files])
   const hasRawTotals = hasDiffTotals(rawTotals)
 
   // While a refresh has totals pending, keep showing the last settled totals
   // — held as state adjusted during render, not synced through an effect.
   const [lastVisibleTotals, setLastVisibleTotals] = React.useState<DiffTotals>({ additions: 0, deletions: 0 })
   if (
-    (hasRawTotals || !hasPendingTotals)
+    (hasRawTotals || !partialTotals)
     && (lastVisibleTotals.additions !== rawTotals.additions
       || lastVisibleTotals.deletions !== rawTotals.deletions)
   ) {
     setLastVisibleTotals(rawTotals)
   }
 
-  const totals = hasPendingTotals && !hasRawTotals && hasDiffTotals(lastVisibleTotals)
+  const totals = partialTotals && !hasRawTotals && hasDiffTotals(lastVisibleTotals)
     ? lastVisibleTotals
     : rawTotals
 

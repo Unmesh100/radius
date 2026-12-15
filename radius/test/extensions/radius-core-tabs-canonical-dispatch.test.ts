@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   invokeRadiusCoreBrowserShellPath,
+  subscribeRadiusCoreBrowserShellPath,
 } from '../../src/renderer/features/radius-core-surfaces/host-api-dispatch.ts'
 
 type CurrentWindowState = ElectronWebContentsObservedState & { id: number }
@@ -455,6 +456,229 @@ test('Radius Core tabs dispatches group mutations through current-window webCont
       'ungroupTabs',
     ])
     assert.deepEqual(harness.nativeBrowserCalls, [])
+  } finally {
+    restoreWindow()
+  }
+})
+
+test('Radius Core tabs mapper reports a single active and focused tab across single-tab, split-view, fallback, empty-window, and subscription paths', async () => {
+  type SnapshotState = {
+    activeTabId: number | null
+    ids: number[]
+    layout: BrowserShellElectronWebContentsTabLayoutState
+    states: CurrentWindowState[]
+  }
+  const splitLayout = (focusedCellId: string | null): BrowserShellElectronWebContentsTabLayoutState => ({
+    activeSlotId: 'split-slot',
+    focusedCellId,
+    slots: [{
+      id: 'split-slot',
+      root: {
+        axis: 'horizontal',
+        children: [
+          { id: 'cell-1', kind: 'leaf', tabId: 1 },
+          { id: 'cell-2', kind: 'leaf', tabId: 2 },
+        ],
+        id: 'split-root',
+        kind: 'split',
+      },
+    }],
+  })
+
+  let current: SnapshotState = {
+    activeTabId: 1,
+    ids: [1],
+    layout: {
+      activeSlotId: 'single-slot',
+      focusedCellId: 'cell-1',
+      slots: [{ id: 'single-slot', root: { id: 'cell-1', kind: 'leaf', tabId: 1 } }],
+    },
+    states: [
+      { browserTabId: 101, browserWindowId: 1, groupId: -1, highlighted: true, id: 1, pinned: false, title: 'One', url: 'https://one.test/' },
+    ],
+  }
+  const tabsChangedListeners = new Set<(payload: unknown) => void>()
+
+  const currentWindowSnapshot = (): BrowserShellElectronWebContentsCurrentWindowSnapshot => ({
+    activeTabId: current.activeTabId,
+    groups: [],
+    handles: [],
+    ids: [...current.ids],
+    layout: current.layout,
+    layoutRevision: 1,
+    membershipComplete: true,
+    revision: 1,
+    states: current.states.map((state) => ({ ...state })),
+    validation: { issues: [], valid: true },
+  })
+
+  const restoreWindow = installFakeWindow({
+    browserShell: {
+      nativeBrowser: {
+        onTabsChanged(callback: (payload: unknown) => void) {
+          tabsChangedListeners.add(callback)
+          return () => {
+            tabsChangedListeners.delete(callback)
+          }
+        },
+      },
+    },
+    location: { href: 'radius://radius-core.test/' },
+    webContents: {
+      getCurrentWindowSnapshot: currentWindowSnapshot,
+    },
+  })
+
+  const flags = (tabs: Array<{
+    active: boolean
+    focused: boolean
+    highlighted: boolean
+    id: number
+    selected: boolean
+    webContentsId: number
+  }>) => tabs.map((tab) => ({
+    active: tab.active,
+    focused: tab.focused,
+    highlighted: tab.highlighted,
+    id: tab.id,
+    selected: tab.selected,
+    webContentsId: tab.webContentsId,
+  }))
+
+  try {
+    // Single tab.
+    const single = await invokeRadiusCoreBrowserShellPath('tabs.getSnapshot', []) as {
+      tabs: Array<{ active: boolean; focused: boolean; highlighted: boolean; id: number; selected: boolean; webContentsId: number }>
+    }
+    assert.deepEqual(flags(single.tabs), [
+      { active: true, focused: true, highlighted: true, id: 101, selected: true, webContentsId: 1 },
+    ])
+
+    // Split view: both highlighted, right pane (tab 2) active.
+    current = {
+      activeTabId: 2,
+      ids: [1, 2],
+      layout: splitLayout('cell-2'),
+      states: [
+        { browserTabId: 101, browserWindowId: 1, groupId: -1, highlighted: true, id: 1, pinned: false, title: 'Left', url: 'https://left.test/' },
+        { browserTabId: 102, browserWindowId: 1, groupId: -1, highlighted: true, id: 2, pinned: false, title: 'Right', url: 'https://right.test/' },
+      ],
+    }
+    const splitRight = await invokeRadiusCoreBrowserShellPath('tabs.getSnapshot', []) as {
+      tabs: Array<{ active: boolean; focused: boolean; highlighted: boolean; id: number; selected: boolean; webContentsId: number }>
+    }
+    assert.deepEqual(flags(splitRight.tabs), [
+      { active: false, focused: false, highlighted: true, id: 101, selected: false, webContentsId: 1 },
+      { active: true, focused: true, highlighted: true, id: 102, selected: true, webContentsId: 2 },
+    ])
+    const leftTab = await invokeRadiusCoreBrowserShellPath('tabs.get', [{ tabId: 101 }]) as {
+      active: boolean
+      focused: boolean
+      highlighted: boolean
+      selected: boolean
+    }
+    assert.deepEqual(
+      { active: leftTab.active, focused: leftTab.focused, highlighted: leftTab.highlighted, selected: leftTab.selected },
+      { active: false, focused: false, highlighted: true, selected: false },
+    )
+
+    // Split view: both highlighted, left pane (tab 1) active.
+    current = {
+      activeTabId: 1,
+      ids: [1, 2],
+      layout: splitLayout('cell-1'),
+      states: current.states,
+    }
+    const splitLeftList = await invokeRadiusCoreBrowserShellPath('tabs.list', []) as Array<{
+      active: boolean
+      focused: boolean
+      highlighted: boolean
+      id: number
+      selected: boolean
+      webContentsId: number
+    }>
+    assert.deepEqual(flags(splitLeftList), [
+      { active: true, focused: true, highlighted: true, id: 101, selected: true, webContentsId: 1 },
+      { active: false, focused: false, highlighted: true, id: 102, selected: false, webContentsId: 2 },
+    ])
+
+    // Independent highlight state preserved even when active tab is not highlighted.
+    current = {
+      activeTabId: 2,
+      ids: [1, 2],
+      layout: splitLayout('cell-2'),
+      states: [
+        { browserTabId: 101, browserWindowId: 1, groupId: -1, highlighted: true, id: 1, pinned: false, title: 'Left', url: 'https://left.test/' },
+        { browserTabId: 102, browserWindowId: 1, groupId: -1, highlighted: false, id: 2, pinned: false, title: 'Right', url: 'https://right.test/' },
+      ],
+    }
+    const independentHighlight = await invokeRadiusCoreBrowserShellPath('tabs.list', []) as typeof splitLeftList
+    assert.deepEqual(flags(independentHighlight), [
+      { active: false, focused: false, highlighted: true, id: 101, selected: false, webContentsId: 1 },
+      { active: true, focused: true, highlighted: false, id: 102, selected: true, webContentsId: 2 },
+    ])
+
+    // Missing / stale activeTabId falls back to focused split leaf in both directions.
+    current = {
+      activeTabId: null,
+      ids: [1, 2],
+      layout: splitLayout('cell-2'),
+      states: [
+        { browserTabId: 101, browserWindowId: 1, groupId: -1, highlighted: true, id: 1, pinned: false, title: 'Left', url: 'https://left.test/' },
+        { browserTabId: 102, browserWindowId: 1, groupId: -1, highlighted: true, id: 2, pinned: false, title: 'Right', url: 'https://right.test/' },
+      ],
+    }
+    const fallbackRight = await invokeRadiusCoreBrowserShellPath('tabs.list', []) as typeof splitLeftList
+    assert.deepEqual(flags(fallbackRight), [
+      { active: false, focused: false, highlighted: true, id: 101, selected: false, webContentsId: 1 },
+      { active: true, focused: true, highlighted: true, id: 102, selected: true, webContentsId: 2 },
+    ])
+
+    current = {
+      activeTabId: 999,
+      ids: [1, 2],
+      layout: splitLayout('cell-1'),
+      states: current.states,
+    }
+    const fallbackLeft = await invokeRadiusCoreBrowserShellPath('tabs.list', []) as typeof splitLeftList
+    assert.deepEqual(flags(fallbackLeft), [
+      { active: true, focused: true, highlighted: true, id: 101, selected: true, webContentsId: 1 },
+      { active: false, focused: false, highlighted: true, id: 102, selected: false, webContentsId: 2 },
+    ])
+
+    // Empty window.
+    current = {
+      activeTabId: null,
+      ids: [],
+      layout: { activeSlotId: null, focusedCellId: null, slots: [] },
+      states: [],
+    }
+    const emptySnapshot = await invokeRadiusCoreBrowserShellPath('tabs.getSnapshot', []) as {
+      groups: unknown[]
+      surfaceTabs: unknown[]
+      tabs: unknown[]
+      windowId: number
+    }
+    assert.deepEqual(emptySnapshot, {
+      groups: [],
+      surfaceTabs: [],
+      tabs: [],
+      windowId: 0,
+    })
+
+    // Subscription path forwards onTabsChanged snapshots without losing single-active semantics.
+    const emitted: unknown[] = []
+    const unsubscribe = subscribeRadiusCoreBrowserShellPath('tabs.onChanged', [], (payload) => {
+      emitted.push(payload)
+    })
+    assert.ok(unsubscribe)
+    assert.equal(tabsChangedListeners.size, 1)
+    for (const listener of tabsChangedListeners) {
+      listener(splitRight)
+    }
+    unsubscribe()
+    assert.equal(tabsChangedListeners.size, 0)
+    assert.deepEqual(emitted, [splitRight])
   } finally {
     restoreWindow()
   }

@@ -148,33 +148,88 @@
   self.snapshot = snapshot;
 }
 
+- (void)editSearchSite:(NSDictionary*)payload {
+  RadiusSearchSiteAlert* sheet = [[RadiusSearchSiteAlert alloc] init];
+  NSDictionary* site = payload[@"site"];
+  sheet.messageText = site ? @"Edit Site" : @"Add Site";
+  sheet.informativeText = @"Use %s in the search URL where the query goes.";
+  NSButton* save = [sheet addButtonWithTitle:@"Save"];
+  [sheet addButtonWithTitle:@"Cancel"];
+  NSView* form = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 388, 134)];
+  NSMutableArray<NSTextField*>* inputs = [NSMutableArray array];
+  NSArray* labels = @[ @"Name", @"Alias", @"Search URL" ];
+  NSArray* examples = @[ @"Team wiki", @"wiki", @"https://wiki.example/search?q=%s" ];
+  for (NSUInteger i = 0; i < labels.count; i++) {
+    CGFloat y = 109 - i * 32;
+    NSTextField* label = [NSTextField labelWithString:labels[i]];
+    label.frame = NSMakeRect(0, y, 86, 18);
+    [form addSubview:label];
+    NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(92, y - 2, 292, 24)];
+    field.accessibilityLabel = labels[i];
+    field.placeholderString = examples[i];
+    field.stringValue = NativeString(site[@[ @"name", @"alias", @"template" ][i]], @"");
+    [form addSubview:field];
+    [inputs addObject:field];
+  }
+  NSButton* enabled = [NSButton checkboxWithTitle:@"Enabled" target:nil action:nil];
+  enabled.frame = NSMakeRect(92, 6, 200, 22);
+  enabled.state = !site || [site[@"enabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+  [form addSubview:enabled];
+  sheet.accessoryView = form;
+  sheet.saveChanges = ^NSDictionary* {
+    NSMutableDictionary* change = [@{@"type" : @"save-search-site",
+      @"profileId" : payload[@"profileId"],
+      @"name" : inputs[0].stringValue,
+      @"alias" : inputs[1].stringValue,
+      @"template" : inputs[2].stringValue,
+      @"enabled" : @(enabled.state == NSControlStateValueOn)} mutableCopy];
+    if (site[@"id"]) change[@"id"] = site[@"id"];
+    return ParseSnapshotJson(EmitActionPayload(change));
+  };
+  [sheet beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse response) {
+                  sheet.saveChanges = nil;
+                }];
+  save.target = sheet;
+  save.action = @selector(save:);
+}
+
 - (void)performNativeRowAction:(id)sender {
   id associated = objc_getAssociatedObject(sender, kActionPayloadKey);
   if ([associated isKindOfClass:[NSDictionary class]]) {
+    if ([associated[@"type"] isEqual:@"edit-search-site"]) {
+      [self editSearchSite:associated];
+      return;
+    }
     if ([associated[@"type"] isEqual:@"choose-default-download-directory"]) {
       NSOpenPanel* chooser = NSOpenPanel.openPanel;
-      chooser.canChooseDirectories = YES; chooser.canChooseFiles = NO; chooser.canCreateDirectories = YES;
-      chooser.allowsMultipleSelection = NO; chooser.prompt = @"Choose Folder";
-      NSDictionary* row = RowWithId(SnapshotPane(self.snapshot,@"general")[@"rows"],@"default-download-directory");
-      NSString* current = NativeString(row[@"description"],@"");
+      chooser.canChooseDirectories = YES;
+      chooser.canChooseFiles = NO;
+      chooser.canCreateDirectories = YES;
+      chooser.allowsMultipleSelection = NO;
+      chooser.prompt = @"Choose Folder";
+      NSDictionary* row = RowWithId(SnapshotPane(self.snapshot, @"general")[@"rows"], @"default-download-directory");
+      NSString* current = NativeString(row[@"description"], @"");
       if (current.length) chooser.directoryURL = [NSURL fileURLWithPath:[current stringByExpandingTildeInPath] isDirectory:YES];
-      [chooser beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
-        if (result == NSModalResponseOK && chooser.URL.isFileURL) EmitActionPayload(@{@"type":@"set-default-download-directory",@"directory":chooser.URL.path});
-      }];
+      [chooser beginSheetModalForWindow:self.window
+                      completionHandler:^(NSModalResponse result) {
+                        if (result == NSModalResponseOK && chooser.URL.isFileURL) EmitActionPayload(@{@"type" : @"set-default-download-directory", @"directory" : chooser.URL.path});
+                      }];
       return;
     }
     if ([associated[@"type"] isEqual:@"select-section"]) {
-      [self selectPane:associated[@"section"] emitAction:YES]; return;
+      [self selectPane:associated[@"section"] emitAction:YES];
+      return;
     }
     if ([associated[@"type"] isEqual:@"saved-data"] && [associated[@"operation"] isEqual:@"open"]) {
-      [self visitSettingsRoute:@{@"paneId":@"saved-data"}];
+      [self visitSettingsRoute:@{@"paneId" : @"saved-data"}];
       EmitActionPayload((NSDictionary*)associated);
       return;
     }
     if ([associated[@"type"] isEqual:@"import-data"]) {
       NSMutableDictionary* payload = [associated mutableCopy];
-      BOOL entry = [@[@"open",@"source"] containsObject:payload[@"operation"]];
-      if (entry && ![self.selectedPaneId isEqual:@"imports"] && SnapshotPane(self.snapshot,@"imports")) {
+      BOOL entry = [@[ @"open", @"source" ] containsObject:payload[@"operation"]];
+      if (entry && ![self.selectedPaneId isEqual:@"imports"] && SnapshotPane(self.snapshot, @"imports")) {
         if ([self.selectedPaneId isEqual:@"profiles"] && self.showingProfileDetail && self.selectedProfileId.length)
           payload[@"profileId"] = self.selectedProfileId;
         // The pane held here still describes the previous import. The handler

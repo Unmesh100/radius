@@ -16,6 +16,8 @@ for (const [shortcutId, defaultKey, remappedKey] of [
   ['terminal.split-down', 'Command+J', 'Command+Alt+J'],
   ['tabs.split-right', 'Command+D', 'Command+Alt+D'],
   ['tabs.split-down', 'Command+Shift+D', 'Command+Alt+Shift+D'],
+  ['tabs.focus-pane-above', 'Command+Alt+Up', 'Command+Alt+Shift+Up'],
+  ['tabs.focus-pane-below', 'Command+Alt+Down', 'Command+Alt+Shift+Down'],
   ['tabs.focus-previous-pane', 'Control+Alt+Left', 'Control+Alt+Shift+Left'],
   ['tabs.focus-next-pane', 'Control+Alt+Right', 'Control+Alt+Shift+Right'],
   ['help.shortcuts', 'Command+Shift+/', 'F8'],

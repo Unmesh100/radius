@@ -1,11 +1,11 @@
 import { projectFolderIconDataUri } from '@inspector/brand-icons/file-icons'
 import * as React from 'react'
-import { GitBranch, Layers, ChevronRight, ExternalLink, X, Paperclip, ListChecks, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Workflow } from 'lucide-react'
+import { Layers, ChevronRight, ExternalLink, X, Paperclip, ListChecks, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react'
 import type { SubagentSummary } from '@inspector/chat-core'
 import type { ActivePlanProgress } from '../plan-progress/plan-progress-model'
 import type { CitationSourceSnapshot } from '../components/citation-hydration-helpers'
-import { pullRequestIndicator, pullRequestStatusLabel, type ChatInspectorApi, type InspectorAttachment, type InspectorPullRequest, type InspectorReviewSelection } from '@shared/chat/inspector'
-import { parseProjectGitDiffPageUrl, type ProjectGitDiffPageUrlPayload } from '@shared/internal-pages/urls'
+import { pullRequestIndicator, pullRequestStatusLabel, type ChatInspectorApi, type InspectorAttachment, type InspectorPullRequest } from '@shared/chat/inspector'
+import type { ProjectGitDiffPageUrlPayload } from '@shared/internal-pages/urls'
 import { getSubagentFaviconDataUri } from '@shared/tabs/page-favicon'
 import { projectLabelForRootPath } from '@shared/workspaces/project-record'
 import { useChatInspector } from './inspector-client'
@@ -19,7 +19,7 @@ export function InspectorPrIcon({ pr }: { pr: InspectorPullRequest }) {
 }
 function Section({ title, icon, children, count, collection = false }: { title: string; icon?: React.ReactNode; children: React.ReactNode; count?: React.ReactNode; collection?: boolean }) {
   const [open, setOpen] = React.useState(false)
-  return <details className="chat-inspector-section" data-collection={collection || undefined} open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{icon}<span>{title}</span>{count !== undefined ? <span className="chat-inspector-count">{count}</span> : null}<ChevronRight size={12} aria-hidden="true" /></summary><div className="chat-inspector-section-content">{children}</div></details>
+  return <details className="chat-inspector-section" data-collection={collection || undefined} open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{icon}<span>{title}</span>{count !== undefined ? <span className="chat-inspector-count">{count}</span> : null}<ChevronRight size={12} aria-hidden="true" /></summary><div className="chat-inspector-section-content">{open && children}</div></details>
 }
 function Collection({ size, title, children }: {
   size: number
@@ -40,25 +40,17 @@ export interface ChatInspectorProps {
   onOpenSubagent: (threadId: string) => void
   isStreaming?: boolean
   onOpenTarget: (target: string, kind: 'url' | 'file') => void | Promise<unknown>
-  reviewTabs?: readonly { url: string }[]
   onOpenChanges?: (projectPath: string, review: ProjectGitDiffPageUrlPayload | undefined) => void
   plan?: ActivePlanProgress | null
   backgroundTasks?: React.ReactNode
   sources?: readonly CitationSourceSnapshot[]
 }
+const branchReview = { mode: 'branch' } as const
+
 export function ChatInspector(props: ChatInspectorProps) {
   const { conversationId, api, workspacePath, agents } = props
-  const reviewTarget = React.useMemo(() => props.reviewTabs
-    ?.map(tab => parseProjectGitDiffPageUrl(tab.url))
-    .findLast(target => target?.conversationId === conversationId && target.projectPath === workspacePath) ?? undefined,
-  [props.reviewTabs, conversationId, workspacePath])
-  const hasTurn = Boolean(reviewTarget?.turnId || reviewTarget?.turnFiles?.length)
-  const mode = reviewTarget?.mode ?? (hasTurn ? 'last-turn' : 'branch')
-  const baseBranch = reviewTarget?.baseBranch
-  const turnId = reviewTarget?.turnId ?? null
-  const review = React.useMemo<InspectorReviewSelection>(() => mode === 'last-turn' ? { mode, turnId } : { mode, baseBranch }, [mode, baseBranch, turnId])
-  const { snapshot, loading, error, client } = useChatInspector(api, conversationId, workspacePath, review)
   const [expanded, setExpanded] = React.useState(false)
+  const { snapshot, loading, error, client } = useChatInspector(api, conversationId, workspacePath, expanded ? branchReview : undefined)
   const panel = React.useRef<HTMLElement>(null)
   const panelBody = React.useRef<HTMLDivElement>(null)
   const [actionError, setActionError] = React.useState<string | null>(null)
@@ -134,12 +126,7 @@ export function ChatInspector(props: ChatInspectorProps) {
   const attachments = snapshot?.attachments.filter(attachment => attachment.kind !== 'pull_request') ?? []
   const workspace = snapshot?.workspace
   const branchLabel = workspace ? workspace.branch ?? 'Detached HEAD' : 'Summary'
-  const turnFiles = reviewTarget?.turnFiles
-  const stats = snapshot?.reviewStats ?? (mode === 'last-turn' && turnFiles?.length ? {
-    changedFiles: turnFiles.length,
-    additions: turnFiles.reduce((total, file) => total + file.additions, 0),
-    deletions: turnFiles.reduce((total, file) => total + file.deletions, 0),
-  } : null)
+  const stats = snapshot?.reviewStats
   const pullRequests = snapshot?.pullRequests ?? []
   const discoveredPullRequests = snapshot?.discoveredPullRequests ?? []
   const renderPullRequest = (pr: InspectorPullRequest) => {
@@ -159,9 +146,19 @@ export function ChatInspector(props: ChatInspectorProps) {
     </button>
   }
   const branchContent = <>
-    {workspace?.isWorktree ? <Workflow size={16} aria-hidden="true" /> : workspace ? <GitBranch size={14} aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
+    {workspace ? (
+      <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.35} aria-hidden="true">
+        <path d="M4 4.5v7M4 11.5c0-5 8-1.5 8-7" />
+        <circle cx="4" cy="3" r="1.5" />
+        <circle cx="4" cy="13" r="1.5" />
+        <circle cx="12" cy="3" r="1.5" />
+      </svg>
+    ) : <Layers size={14} aria-hidden="true" />}
     <span>{branchLabel}</span>
-    {stats ? <small><span data-diff="addition">+{stats.additions}</span>{' '}<span data-diff="deletion">−{stats.deletions}</span></small> : null}
+    {stats && <small>
+      <span data-diff="addition">+{stats.additions}</span>{' '}
+      <span data-diff="deletion">−{stats.deletions}</span>
+    </small>}
   </>
   const chatTitle = props.chatTitle?.trim() || 'New Chat'
   const folderName = workspacePath ? projectLabelForRootPath(workspacePath) : null
@@ -213,8 +210,9 @@ export function ChatInspector(props: ChatInspectorProps) {
           type="button"
           className="chat-inspector-heading"
           title={workspace.path}
-          aria-label={`Open changes for ${branchLabel}.${stats ? ` ${stats.changedFiles} changed files, ${stats.additions} additions, ${stats.deletions} deletions` : ''}`}
-          onClick={() => props.onOpenChanges?.(workspace.path, reviewTarget)}
+          aria-label={`Review branch ${branchLabel}`}
+          aria-description={stats ? `${stats.additions} lines added, ${stats.deletions} lines deleted` : undefined}
+          onClick={() => props.onOpenChanges?.(workspace.path, { projectPath: workspace.path, mode: 'branch' })}
         >
           {branchContent}
         </button>
@@ -251,7 +249,7 @@ export function ChatInspector(props: ChatInspectorProps) {
         {attachments.map(attachment => <div className="chat-inspector-row chat-inspector-row-with-actions" key={`${attachment.kind}:${attachment.key}`}>
           <Paperclip size={14} aria-hidden="true" />
           <button type="button" className="chat-inspector-attachment-link" title={attachment.target} onClick={() => openAttachment(attachment)}>{attachment.label}</button>
-          <button type="button" aria-label={`Detach ${attachment.label}`} title="Detach reference only" disabled={busy} onClick={() => void perform(() => client.mutate({ action: 'detach', kind: attachment.kind, key: attachment.key }))}><X size={12} /></button>
+          <button type="button" className="chat-inspector-detach" aria-label={`Detach ${attachment.label}`} title="Detach reference only" disabled={busy} onClick={() => void perform(() => client.mutate({ action: 'detach', kind: attachment.kind, key: attachment.key }))}><X size={12} /></button>
         </div>)}
       </Collection>
     </div>

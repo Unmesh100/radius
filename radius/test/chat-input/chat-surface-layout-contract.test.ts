@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -11,9 +12,9 @@ const layoutPath = join(
   import.meta.dirname,
   '../../src/renderer/features/chat/components/chat-surface-layout.tsx',
 )
-const appPath = join(
+const providersPath = join(
   import.meta.dirname,
-  '../../src/renderer/app/App.tsx',
+  '../../src/renderer/app/browser-renderer-base-providers.tsx',
 )
 const browserShellCssPath = join(
   import.meta.dirname,
@@ -51,10 +52,6 @@ const newtabPagePath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/newtab/NewTab.tsx',
 )
-const chatInternalPagePath = join(
-  import.meta.dirname,
-  '../../src/renderer/internal-pages/chat/main.tsx',
-)
 const chatBootShellPath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/chat/boot-shell.ts',
@@ -86,10 +83,6 @@ const permissionSelectorPath = join(
 const chatInputPath = join(
   import.meta.dirname,
   '../../../packages/chat-ui/src/composer/ChatInput.tsx',
-)
-const chatInputJsPath = join(
-  import.meta.dirname,
-  '../../../packages/chat-ui/src/composer/ChatInput.jsx',
 )
 const attachmentCardPath = join(
   import.meta.dirname,
@@ -152,12 +145,12 @@ test('attachment cards and icon tiles use opaque surfaces in every chat theme', 
 test('private side chat matches main dark chat sent surfaces', async () => {
   const [cssSource, surfaceSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatSurfacePath, 'utf8'),
+    readChatPageSource('main.tsx', 'use-chat-composer.tsx'),
   ])
 
   assert.match(
     surfaceSource,
-    /buildChatSurfaceAccentStyle\(profileColor\.hex\)/,
+    /buildChatSurfaceAccentStyle\(profileColorHex\)/,
     'side chat should use the same profile color sent to the main chat document',
   )
   assert.doesNotMatch(
@@ -206,28 +199,14 @@ test('chat surface input wrapper matches desktop docked and fullscreen geometry'
   )
   assert.match(
     cssSource,
-    /--internal-chat-start-input-top: calc\(50vh \+ 34px\);/,
-    'internal chat start surface should default near exact centered group geometry before measurement',
+    /\.internal-chat-start-greeting \{[^}]*var\(--chat-start-greeting-bottom-inset,[^}]*grid-template-rows: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[^}]*justify-items: center;[^}]*\}\s*\.internal-chat-start-greeting h1 \{[^}]*grid-row: 2;/,
+    'the greeting should center in the space above the docked composer',
   )
-  assert.match(
-    cssSource,
-    /\.internal-chat-start-logo \{[\s\S]*top: calc\([\s\S]*var\(--internal-chat-start-input-top\)[\s\S]*- var\(--chat-input-frame-half-height, 58px\)[\s\S]*- var\(--internal-chat-start-logo-height\)[\s\S]*- var\(--internal-chat-start-logo-gap\)[\s\S]*\);/,
-    'internal chat start logo should anchor above the measured composer top edge instead of using a fixed center offset',
-  )
-  assert.match(
-    inputFrameHeightVarSource,
-    /const groupHeight = logoHeight \+ START_LOGO_GAP_PX \+ inputFrameHeight[\s\S]*const groupTop = \(surfaceHeight - groupHeight\) \/ 2 \+ START_GROUP_VERTICAL_OFFSET_PX[\s\S]*const inputTop = groupTop \+ logoHeight \+ START_LOGO_GAP_PX/,
-    'measured fullscreen composer geometry should exactly center the logo-gap-composer group',
-  )
-  assert.match(
-    inputFrameHeightVarSource,
-    /surface\.style\.setProperty\(\s*'--internal-chat-start-input-top',\s*`\$\{startGeometry\.inputCenterY\}px`,\s*\)/,
-    'measured fullscreen composer geometry should publish the resolved start anchor for the logo',
-  )
+  assert.doesNotMatch(inputFrameHeightVarSource, /--internal-chat-start-input-(top|translate-y)/)
   assert.match(
     inputFrameHeightVarSource,
     /resizeObserver\.observe\(inputFrame\)[\s\S]*resizeObserver\.observe\(surface\)/,
-    'centered start geometry should resync when the page surface itself resizes',
+    'composer geometry should resync when the page surface itself resizes',
   )
   assert.doesNotMatch(
     source,
@@ -281,12 +260,12 @@ test('fullscreen composer backing stays anchored to the input card and covers th
   )
   assert.match(
     inputFrameHeightVarSource,
-    /measureChatInputBackingBottomExtensionPx\(inputFrame\)[\s\S]*surface\.style\.setProperty\(\s*'--chat-input-backing-bottom-extension',\s*`\$\{inputBackingBottomExtension\}px`,\s*\)/,
+    /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/,
     'the hydrated composer should measure the distance from the input card through the frame footer',
   )
   assert.match(
     bootShellSource,
-    /measureChatInputBackingBottomExtensionPx\(inputFrame\)[\s\S]*surface\.style\.setProperty\(\s*'--chat-input-backing-bottom-extension',\s*`\$\{inputBackingBottomExtension\}px`,\s*\)/,
+    /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/,
     'the prelaunch composer should publish the same measured footer coverage',
   )
   assert.doesNotMatch(
@@ -445,14 +424,14 @@ test('chat surface fullscreen bottom dock bumps input and transcript instead of 
 })
 
 test('project diff drawer is a shared browser-cell right dock', async () => {
-  const chatSurfaceSource = await readFile(chatSurfacePath, 'utf8')
+  const chatSurfaceSource = readChatPageSource('main.tsx')
   const splitCellSource = await readFile(splitCellPath, 'utf8')
   const diffDockSource = await readFile(diffDockPath, 'utf8')
   const drawerSource = await readFile(diffDrawerPath, 'utf8')
 
   assert.match(
     chatSurfaceSource,
-    /bottomDock:\s*\([\s\S]*<ProjectTerminalDock/,
+    /bottomDock: canRenderTerminalDock \? \([\s\S]*<ProjectTerminalDock/,
     'terminal should continue to render through the bottom dock slot',
   )
   assert.doesNotMatch(
@@ -548,7 +527,7 @@ test('chat surface layout wires drag-over state into the drop-zone frame', async
   assert.doesNotMatch(source, /ring-2 ring-inset ring-blue-400/)
 })
 
-test('fullscreen chat keeps branch row compact below the composer', async () => {
+test('fullscreen chat uses a compact project strip alongside the composer', async () => {
   const [css, chatSurfaceSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
     readFile(chatSurfacePath, 'utf8'),
@@ -556,8 +535,8 @@ test('fullscreen chat keeps branch row compact below the composer', async () => 
 
   assert.match(
     chatSurfaceSource,
-    /browser-shell-chat-composer-stack--with-branch/,
-    'composer should mark the branch footer so fullscreen can keep its compact branch styling',
+    /className="newtab-controls chat-input-project-strip">\s*<ChatBranchDropdown/,
+    'the branch dropdown belongs in the shared project strip',
   )
   assert.doesNotMatch(
     css,
@@ -567,7 +546,7 @@ test('fullscreen chat keeps branch row compact below the composer', async () => 
 
   assert.match(
     css,
-    /\[data-browser-shell-chat-presentation='fullscreen'\]\s+\.browser-shell-chat-branch\s*\{[^}]*min-height:\s*28px;[^}]*padding-bottom:\s*0;[^}]*padding-top:\s*1px;/s,
+    /\.chat-input-project-strip\.newtab-controls\s*\{[^}]*margin: 0 var\(--chat-project-strip-inset, 22px\) -12px;[^}]*padding: 6px 10px 18px;/,
     'fullscreen branch row should not push the chat input border too far up the transcript',
   )
 })
@@ -597,7 +576,7 @@ test('composer activity and queued messages share one above-composer stack', asy
   const [chatSurfaceSource, chatInputSource, internalChatSource] = await Promise.all([
     readFile(chatSurfacePath, 'utf8'),
     readFile(chatInputPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('use-chat-composer.tsx', 'main.tsx'),
   ])
 
   assert.match(
@@ -621,28 +600,23 @@ test('composer activity and queued messages share one above-composer stack', asy
     'the shared stack should reserve height instead of covering preceding composer activity',
   )
   assert.match(
-    chatSurfaceSource,
-    /const composerActivityContent = planProgressState\.activePlan \|\| backgroundTasksContent[\s\S]*?\? \([\s\S]*?<PlanProgressActivity/,
-    'the host composer should pass null instead of a truthy empty activity element',
-  )
-  assert.match(
     internalChatSource,
-    /activityContent: planProgressState\.activePlan \|\| backgroundTaskEntries\.length > 0[\s\S]*?\? \([\s\S]*?<PlanProgressActivity/,
-    'the internal chat composer should pass null instead of a truthy empty activity element',
+    /activityContent: planProgressState\.activePlan\s*\? <PlanProgressActivity[^>]*\/>\s*: null/,
+    'the page should pass null when there is no active plan',
   )
 })
 
 test('fullscreen chat branch shortcut copies the branch and bumps the toast', async () => {
-  const [appSource, branchSource, chatSurfaceSource, css] = await Promise.all([
-    readFile(appPath, 'utf8'),
+  const [providersSource, branchSource, chatSurfaceSource, css] = await Promise.all([
+    readFile(providersPath, 'utf8'),
     readFile(chatBranchDropdownPath, 'utf8'),
     readFile(chatSurfacePath, 'utf8'),
     readFile(browserShellCssPath, 'utf8'),
   ])
 
-  assert.match(appSource, /import \{ Toaster \} from 'sonner'/)
+  assert.match(providersSource, /import \{ Toaster \} from 'sonner'/)
   assert.match(
-    appSource,
+    providersSource,
     /<Toaster[\s\S]*?className="browser-shell-toast-host"[\s\S]*?position="bottom-right"[\s\S]*?offset=\{24\}/,
     'Radius should mount a Sonner toaster at the page bottom-right',
   )
@@ -692,7 +666,7 @@ test('fullscreen chat branch shortcut copies the branch and bumps the toast', as
   assert.match(branchSource, /browser-shell-chat-branch-copy-toast--bump-even/)
   assert.match(branchSource, /browser-shell-chat-branch-copy-toast--bump-odd/)
   assert.match(chatSurfaceSource, /branchCopyToastContextKey\?: string \| number \| null/)
-  assert.match(chatSurfaceSource, /branchCopyToastContextKey: activeConversation\.browserTabId/)
+  assert.match(readChatPageSource('use-chat-composer.tsx'), /branchCopyToastContextKey: snapshot\?\.conversation\?\.browserTabId \?\? resolvedChatId \?\? 'new-chat'/)
   assert.match(chatSurfaceSource, /copyToastContextKey=\{controller\.branchCopyToastContextKey\}/)
 
   assert.doesNotMatch(css, /\.browser-shell-chat-branch-copy-toast-region/)
@@ -763,7 +737,7 @@ test('browser shell has no host start-chat composer surface', async () => {
 test('internal start-chat permissions menu stacks above project controls without hiding branch controls', async () => {
   const [css, chatPageSource, permissionSelectorSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('use-chat-composer.tsx', 'use-chat-project.tsx', 'use-chat-model-controls.ts'),
     readFile(permissionSelectorPath, 'utf8'),
   ])
 
@@ -779,7 +753,7 @@ test('internal start-chat permissions menu stacks above project controls without
   )
   assert.match(
     chatPageSource,
-    /className="newtab-controls"[\s\S]*<ProjectGitBranchMenu/,
+    /className="newtab-controls chat-input-project-strip"[\s\S]*<ProjectGitBranchMenuPortal/,
     'branch controls should stay mounted while the start composer controls are visible',
   )
   assert.match(
@@ -815,28 +789,22 @@ test('internal start-chat permissions menu stacks above project controls without
 })
 
 test('narrow chat composers preserve the permission reveal without covering send', async () => {
-  const sources = await Promise.all([
-    readFile(chatInputPath, 'utf8'),
-    readFile(chatInputJsPath, 'utf8'),
-  ])
-
-  for (const inputSource of sources) {
-    assert.match(
-      inputSource,
-      /<div className="min-w-0 shrink">\s*<ModelSelector/,
-      'the model control should absorb toolbar width pressure instead of overflowing into send',
-    )
-    assert.match(
-      inputSource,
-      /revealTextOnHover=\{permissionFeature\.revealTextOnHover\}/,
-      'the permission label should retain its hover reveal at abbreviated model widths',
-    )
-    assert.doesNotMatch(
-      inputSource,
-      /revealTextOnHover=\{permissionFeature\.revealTextOnHover &&/,
-      'the permission reveal should not be disabled by a coarse composer-width breakpoint',
-    )
-  }
+  const inputSource = await readFile(chatInputPath, 'utf8')
+  assert.match(
+    inputSource,
+    /<div className="min-w-0 shrink">\s*<ModelSelector/,
+    'the model control should absorb toolbar width pressure instead of overflowing into send',
+  )
+  assert.match(
+    inputSource,
+    /revealTextOnHover=\{permissionFeature\.revealTextOnHover\}/,
+    'the permission label should retain its hover reveal at abbreviated model widths',
+  )
+  assert.doesNotMatch(
+    inputSource,
+    /revealTextOnHover=\{permissionFeature\.revealTextOnHover &&/,
+    'the permission reveal should not be disabled by a coarse composer-width breakpoint',
+  )
 })
 
 test('branch pickers cap and reveal long branch names with matching tooltips', async () => {
@@ -849,7 +817,7 @@ test('branch pickers cap and reveal long branch names with matching tooltips', a
     nativeTooltipSource,
   ] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('use-chat-composer.tsx', 'use-chat-project.tsx', 'use-chat-model-controls.ts'),
     readFile(newtabPagePath, 'utf8'),
     readFile(chatBranchDropdownPath, 'utf8'),
     readFile(projectGitBranchMenuPath, 'utf8'),
@@ -883,17 +851,17 @@ test('branch pickers cap and reveal long branch names with matching tooltips', a
   )
   assert.match(
     chatPageSource,
-    /<Tooltip[\s\S]*?title=\{branchTriggerLabel\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="newtab-bottom-control newtab-branch-control"/,
+    /<Tooltip\s+fullWidth\s+title=\{branchTriggerLabel\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="newtab-bottom-control newtab-branch-control"/,
     'the internal start-chat branch trigger should reveal its full label above the control',
   )
   assert.match(
     newtabSource,
-    /<Tooltip[\s\S]*?title=\{currentBranch\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="newtab-bottom-control newtab-branch-control"/,
+    /<Tooltip\s+fullWidth\s+title=\{branchTriggerLabel\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="newtab-bottom-control newtab-branch-control"/,
     'the newtab branch trigger should reveal its full label above the control',
   )
   assert.match(
     branchDropdownSource,
-    /const branchTriggerRef = React\.useRef<HTMLButtonElement \| null>\(null\)[\s\S]*?<Tooltip[\s\S]*?title=\{triggerLabel\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="browser-shell-chat-branch-trigger"/,
+    /const branchTriggerRef = React\.useRef<HTMLButtonElement \| null>\(null\)[\s\S]*?<Tooltip\s+fullWidth\s+title=\{triggerLabel\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="browser-shell-chat-branch-trigger"/,
     'the shared chat branch trigger should use the same full-name tooltip',
   )
   assert.match(
@@ -937,11 +905,14 @@ test('branch popup keeps a compact scrollable height', async () => {
 })
 
 test('internal start-chat composer opens provider menu downward and model menu upward', async () => {
-  const chatPageSource = await readFile(chatInternalPagePath, 'utf8')
+  const chatPageSource = readChatPageSource(
+    'use-chat-history.ts', 'use-chat-submission.ts', 'main.tsx',
+    'use-chat-composer.tsx',
+  )
 
   assert.match(
     chatPageSource,
-    /function startComposerDropdownController\(controller: ChatComposerController\): ChatComposerController \{[\s\S]*providers: controller\.providers[\s\S]*openDirection: 'down' as const[\s\S]*models: controller\.models[\s\S]*openDirection: 'up' as const/s,
+    /function startComposerDropdownController\(controller: PageComposerController\): PageComposerController \{[\s\S]*providers: controller\.providers[\s\S]*openDirection: 'down' as const[\s\S]*models: controller\.models[\s\S]*openDirection: 'up' as const/s,
     'the pre-message start composer should keep provider menus downward while opening the model menu upward',
   )
   assert.match(
@@ -973,7 +944,7 @@ test('first fullscreen chat message gets a single page-spanning rise and fade', 
     'transcript should detect the live first user message transition and remember its key',
   )
   assert.match(
-    transcriptSource,
+    await readFile(join(scrollableTranscriptPath, '../ChatTranscriptTurn.tsx'), 'utf8'),
     /data-first-user-message-entrance=\{animateUserMessageEntrance \? '' : undefined\}/,
     'first user message should expose a scoped data hook for the entrance animation',
   )
@@ -982,7 +953,7 @@ test('first fullscreen chat message gets a single page-spanning rise and fade', 
     /\[data-first-user-message-entrance\]\s*\{[^}]*animation:\s*browserShellFirstUserMessageEnter var\(--internal-chat-start-motion-duration, var\(--interaction-duration\)\)\s*var\(--internal-chat-start-motion-easing, cubic-bezier\(0\.22, 1, 0\.36, 1\)\) backwards;[^}]*\}/s,
     'the message should share the page-transition timing without a delayed second fade',
   )
-  assert.match(css, /--internal-chat-start-motion-duration:\s*520ms/)
+  assert.match(css, /--internal-chat-start-motion-duration:\s*var\(--interaction-duration, 80ms\)/)
   assert.match(css, /--chat-composer-bottom-motion-duration:\s*180ms/)
   assert.match(
     css,

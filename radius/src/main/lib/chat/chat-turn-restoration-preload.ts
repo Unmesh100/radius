@@ -2,7 +2,6 @@ import { openChatTurnJournal } from './chat-turn-journal.ts'
 import type { AgentChatDatabase } from './chat-sqlite.ts'
 import { CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, ChatTurnViewportProjector } from './chat-turn-viewport-projection.ts'
 import { loadChatTurnRestorationLayouts } from './chat-turn-restoration-layout.ts'
-import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 
 const pendingByDatabase = new WeakMap<AgentChatDatabase, Map<string, Promise<void>>>()
 
@@ -31,33 +30,19 @@ async function rebuildLegacyLayouts(db: AgentChatDatabase, conversationId: strin
   const journal = openChatTurnJournal({ db })
   let remainingEvents = 20_000
   let remainingBytes = 64 * 1024 * 1024
-  const metadata = db.prepare('SELECT COUNT(*) AS count, COALESCE(MAX(seq), 0) AS seq FROM events WHERE turn_id = ?')
   for (const candidate of candidates) {
     if (candidate.event_count > remainingEvents || candidate.payload_bytes > remainingBytes) continue
     remainingEvents -= candidate.event_count
     remainingBytes -= candidate.payload_bytes
     const projector = new ChatTurnViewportProjector(candidate.active_turn_index)
-    let batch: CanonicalRadiusAgentEvent[] = []
-    let batchBytes = 0
-    const flush = () => {
-      projector.applyBatch(batch)
-      batch = []
-      batchBytes = 0
-    }
-    const visit = await journal.visitConversationTurnEventsAsync(conversationId, candidate.active_turn_index, {
+    const visit = await journal.visitConversationTurnEventBatches(conversationId, candidate.active_turn_index, {
       maxEventCount: candidate.event_count, maxPayloadBytes: candidate.payload_bytes,
-    }, (event, bytes) => {
-      batch.push(event)
-      batchBytes += bytes
-      if (batch.length >= 32 || batchBytes >= 256 * 1024) flush()
-    })
-    flush()
+    }, batch => projector.applyBatch(batch))
     if (!visit?.admitted || visit.parseFailed || visit.turn.id !== candidate.id || visit.turn.status === 'running') continue
-    const current = metadata.get(candidate.id) as { count: number; seq: number }
-    // The asynchronous visitor may yield to a late event or replacement turn.
-    // Never stamp a partial replay with the journal's newer revision.
-    if (current.count !== candidate.event_count || current.seq !== candidate.last_seq) continue
-    journal.storeViewportProjection(candidate.id, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify(projector.finish()))
+    if (visit.eventCount !== candidate.event_count || visit.lastEventSeq !== candidate.last_seq) continue
+    journal.storeViewportProjection(
+      candidate.id, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify(projector.finish()), visit,
+    )
   }
 }
 

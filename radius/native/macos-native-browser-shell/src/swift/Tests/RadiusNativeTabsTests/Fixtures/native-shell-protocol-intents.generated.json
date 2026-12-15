@@ -1,6 +1,6 @@
 [
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-1",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -10,7 +10,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-2",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -20,7 +20,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-3",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -31,7 +31,7 @@
     "cellId": "cell-primary"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-4",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -42,7 +42,7 @@
     "cellId": "cell-primary"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-5",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -58,7 +58,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-6",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -68,7 +68,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-7",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -89,7 +89,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-8",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -109,7 +109,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-9",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -130,7 +130,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-10",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -139,7 +139,7 @@
     "action": "new-tab"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-11",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -149,7 +149,7 @@
     "collapsed": true
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-12",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -159,7 +159,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-13",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -169,7 +169,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-14",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -179,7 +179,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-15",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -189,7 +189,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-16",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -199,7 +199,7 @@
     "tabId": 11
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-17",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -211,7 +211,7 @@
     "focusIfOpen": false
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-18",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -222,7 +222,7 @@
     "cellId": "cell-primary"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-19",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -233,7 +233,7 @@
     "cellId": "cell-primary"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-20",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -250,7 +250,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-21",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -262,7 +262,7 @@
     "bookmarkId": "bookmark-contract"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-22",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -276,7 +276,7 @@
     "value": "Renamed bookmark"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-23",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -294,7 +294,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-24",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -311,7 +311,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-25",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -329,7 +329,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-26",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -351,7 +351,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-27",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -368,7 +368,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-28",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -381,7 +381,7 @@
     "targetTabId": 12
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-29",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -390,7 +390,7 @@
     "action": "add-project"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-30",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -399,7 +399,7 @@
     "action": "clear-tabs"
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-31",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -415,7 +415,7 @@
     }
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-32",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
@@ -428,8 +428,18 @@
     ]
   },
   {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "commandId": "protocol-fixture-33",
+    "sourceRevision": 17,
+    "sourceNativeRevision": 13,
+    "sourceNativeLayoutRevision": 5,
+    "shellId": "shell-contract-fixture",
+    "action": "warm-space",
+    "spaceId": "work"
+  },
+  {
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-34",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -438,8 +448,8 @@
     "spaceId": "work"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-34",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-35",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -451,8 +461,8 @@
     "color": "purple"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-35",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-36",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -461,8 +471,8 @@
     "draftId": "draft-work"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-36",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-37",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -476,8 +486,8 @@
     }
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-37",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-38",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -491,8 +501,8 @@
     }
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-38",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-39",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -501,8 +511,8 @@
     "updateAction": "download-update"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-39",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-40",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -516,8 +526,8 @@
     }
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-40",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-41",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -525,8 +535,8 @@
     "action": "run-update"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-41",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-42",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -535,8 +545,8 @@
     "sectionId": "section-contract"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-42",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-43",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -545,8 +555,8 @@
     "width": 248
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-43",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-44",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -563,8 +573,8 @@
     ]
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-44",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-45",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -575,8 +585,8 @@
     "value": "Renamed Tab"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-45",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-46",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -587,8 +597,8 @@
     "value": "Renamed Group"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-46",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-47",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -610,8 +620,8 @@
     }
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-47",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-48",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -631,8 +641,8 @@
     "index": 2
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-48",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-49",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
@@ -645,8 +655,8 @@
     "command": "toggle-ads"
   },
   {
-    "protocolVersion": 57,
-    "commandId": "protocol-fixture-49",
+    "protocolVersion": 58,
+    "commandId": "protocol-fixture-50",
     "sourceRevision": 17,
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,

@@ -71,7 +71,8 @@ enum {
   ELECTRON_NATIVE_BROWSER_CAP_PANE_INSERTION = 1 << 24,
   ELECTRON_NATIVE_BROWSER_CAP_PANE_PREVIEWS = 1 << 25,
   ELECTRON_NATIVE_BROWSER_CAP_PANE_COLORS = 1 << 26,
-  ELECTRON_NATIVE_BROWSER_CAP_PANE_TRANSITION = 1 << 27
+  ELECTRON_NATIVE_BROWSER_CAP_PANE_TRANSITION = 1 << 27,
+  ELECTRON_NATIVE_BROWSER_CAP_PANE_RESIZE_HANDOFF = 1 << 28
 };
 
 typedef struct ElectronNativeBrowserStateV1 {
@@ -698,6 +699,9 @@ typedef struct ElectronNativeBrowserPaneTransitionFrameV1 {
 } ElectronNativeBrowserPaneTransitionFrameV1;
 typedef struct ElectronNativeBrowserPaneTransitionV1 {
   uint64_t session_id, expected_model_revision, expected_layout_revision;
+  // 5 prepares matching live frames beneath retained cards without releasing
+  // them. OK means the parent frame presented; the caller can commit native
+  // chrome and call phase 3 in the same transaction. CAP_PANE_RESIZE_HANDOFF.
   uint32_t phase, count; // 0 begin/retarget, 1 sample, 2 cancel, 3 finish, 4 ready.
   const ElectronNativeBrowserPaneTransitionFrameV1* frames;
 } ElectronNativeBrowserPaneTransitionV1;

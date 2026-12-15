@@ -6,6 +6,7 @@ import type { ChatMessage } from '@inspector/contracts'
 import {
   getConfirmedUserMessageIds,
   isPendingUserMessageConfirmed,
+  reuseUnchangedConfirmations,
   type PendingUserMessage,
 } from '../../src/renderer/internal-pages/chat/pending-user-message-reconciliation.ts'
 
@@ -45,4 +46,20 @@ test('pending user message reconciliation does not treat transport text as ident
   ])
 
   assert.equal(isPendingUserMessageConfirmed(pendingMessage(), confirmedClientMessageIds), false)
+})
+
+test('assistant deltas reuse confirmations while edits and truncations invalidate them', () => {
+  const user = userMessage('question', { clientMessageId: 'old' })
+  const previous = [user, { ...user, role: 'assistant' as const }]
+  const ids = getConfirmedUserMessageIds(previous)
+  const next = [user, { ...previous[1], parts: [] }]
+  reuseUnchangedConfirmations(previous, next, 1)
+  assert.equal(getConfirmedUserMessageIds(next), ids)
+  const edited = [userMessage('question', { clientMessageId: 'new' })]
+  reuseUnchangedConfirmations(next, edited, 0)
+  assert.deepEqual([...getConfirmedUserMessageIds(edited)], ['new'])
+  const cleared: ChatMessage[] = []
+  reuseUnchangedConfirmations(edited, cleared, 0)
+  assert.equal(getConfirmedUserMessageIds(cleared).size, 0)
+  assert.deepEqual([...ids], ['old'])
 })

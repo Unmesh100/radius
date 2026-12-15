@@ -1,3 +1,4 @@
+import { ensureSavedPageFaviconDataUri } from '@renderer/shared/lib/favicon-cache'
 import type { BrowserTab } from '@renderer/features/tabs/runtime/browser-tab-model'
 import { readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
 import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
@@ -495,6 +496,7 @@ export class RendererOmniboxWindowController {
         }), createTabSearchSubactions(promptId, {
           profileKey: () => rendererProfilesStore.getSnapshot().currentProfile?.id ?? '',
           loadRecentlyClosed: loadTabSearchRecentlyClosedEntries,
+          loadPageFavicon: url => ensureSavedPageFaviconDataUri(url, suggestionSource),
           prepareFavicons: () => prefetchTabSearchFavicons(
             rendererNativeBrowserShellTabsBridgeStore.getSnapshot()?.source.getSnapshot().tabs ?? []),
           readTabs: () => {

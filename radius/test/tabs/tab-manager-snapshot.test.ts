@@ -23,6 +23,48 @@ registerHooks({
 const { TabManager } = await import('../../src/renderer/features/tabs/lib/tab-manager.ts')
 const { getTerminalPageFaviconDataUri } = await import('../../src/renderer/features/tabs/lib/chat-page-favicon.ts')
 
+for (const count of [30, 70, 200, 1000]) {
+  test(`authoritative snapshot duplicate validation is linear at ${count} IDs`, () => {
+    const fixture = installWebContentsCreate()
+    try {
+      const manager = new TabManager({ defaultUrl: 'radius://newtab' })
+      let reads = 0
+      const ids = new Proxy(Array.from({ length: count }, (_, i) => i + 1), {
+        get(target, property, receiver) {
+          if (typeof property === 'string' && /^(0|[1-9]\d*)$/.test(property)) reads += 1
+          return Reflect.get(target, property, receiver)
+        },
+      })
+      assert.equal(manager.foldNativeSnapshotOrder(ids), true)
+      console.log(`ALGORITHM snapshot-ids tabs=${count} idReads=${reads}`)
+      assert.ok(reads <= 8 * count, `ID reads ${reads} exceed the linear bound ${8 * count}`)
+      assert.deepEqual(manager.list(), [], 'An ID-only snapshot must not invent or hydrate handles')
+    } finally { fixture.restoreWindow() }
+  })
+}
+
+test('linear duplicate validation rejects before mutating order, including NaN and signed zero', t => {
+  const fixture = installWebContentsCreate()
+  const errors: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => { errors.push(args) })
+  try {
+    const manager = new TabManager({ defaultUrl: 'radius://newtab' })
+    const first = fixture.createNativeTab('https://fixture.invalid/first')
+    const second = fixture.createNativeTab('https://fixture.invalid/second')
+    manager.adopt(first); manager.adopt(second)
+    const before = manager.list()
+    errors.length = 0
+    for (const ids of [[second.id, first.id, second.id], [NaN], [0, -0]]) {
+      assert.equal(manager.foldNativeSnapshotOrder(ids), false)
+      assert.equal(manager.list(), before)
+      assert.deepEqual(manager.list(), [first, second])
+    }
+    assert.deepEqual(errors.map(args => args[1]), [
+      { duplicateIds: [second.id] }, { duplicateIds: [NaN] }, { duplicateIds: [0] },
+    ])
+  } finally { fixture.restoreWindow() }
+})
+
 for (const scenario of [
   'explicit-target', 'missing-target', 'target-destroyed-in-queue',
   'native-active', 'no-native-active', 'invalid-native-active',

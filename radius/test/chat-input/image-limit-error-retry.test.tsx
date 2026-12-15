@@ -3,10 +3,9 @@ import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { ChatMessage } from '@inspector/contracts'
 import { classifyChatError } from './chat-core-error-banner-test-entry.ts'
 import { BrowserShellChatErrorBanner } from '../../src/renderer/features/chat/components/chat-error-banner.tsx'
-import { useChatErrorRetry } from '../../src/renderer/features/chat/host/hooks/use-chat-error-retry.ts'
+import { harness } from './image-limit-page-fixture.ts'
 
 const failure = 'Exceeded maximum number of images (50) allowed in the request.'
 
@@ -33,25 +32,11 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
   dom.window.cancelAnimationFrame = (id) => dom.window.clearTimeout(id)
   const element = dom.window.document.getElementById('root')!
   const root = createRoot(element)
-  type Session = Parameters<typeof useChatErrorRetry>[0]
-  const sent: unknown[] = []
-  const resubmitted: unknown[] = []
-  let release!: () => void
-  let pending = new Promise<void>((resolve) => { release = resolve })
-  const messages = [
-    { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Finish the task' }] },
-    { id: 'assistant', role: 'assistant', parts: [{ type: 'text', text: 'Already edited the file' }] },
-  ] as ChatMessage[]
-  const original = JSON.stringify(messages)
-  const session = {
-    error: new Error(JSON.stringify({ error: { message: failure, type: 'invalid_request_error' } })),
-    chatContext: { runtime: { provider: 'codex-bridge' } }, clearError: () => {},
-    sendMessage: async (input: unknown) => { sent.push(input); await pending },
-    resubmitMessage: async (input: unknown) => { resubmitted.push(input) },
-  } as Session
+  const h = harness()
+  h.sandbox.snapshot.session.errorMessage = JSON.stringify({ error: { message: failure, type: 'invalid_request_error' } })
+  const original = JSON.stringify(h.history)
   function Surface() {
-    const retry = useChatErrorRetry(session, messages)
-    return <BrowserShellChatErrorBanner error={session.error} onRetry={retry} onDismiss={() => {}} />
+    return <BrowserShellChatErrorBanner error={h.visibleError()!} onRetry={h.sandbox.retry} onDismiss={() => {}} />
   }
   try {
     await act(async () => { root.render(<Surface />) })
@@ -63,27 +48,29 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
       button.click()
       window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', metaKey: true }))
     })
-    assert.equal(sent.length, 1, 'duplicate clicks and shortcuts cannot start competing recoveries')
-    assert.equal(resubmitted.length, 0, 'does not replace the turn or invoke the revert/resubmit path')
-    assert.equal(JSON.stringify(messages), original)
-    assert.deepEqual((sent[0] as { metadata: unknown }).metadata, { codexContextRecovery: 'image-limit' })
-    assert.match((sent[0] as { text: string }).text, /do not repeat actions that already succeeded/)
-    await act(async () => { release(); await pending })
-    pending = Promise.resolve()
+    assert.equal(h.sends.length, 1, 'duplicate clicks and shortcuts cannot start competing recoveries')
+    assert.equal(h.resubmits.length, 0, 'does not replace the turn or invoke the revert/resubmit path')
+    assert.equal(JSON.stringify(h.history), original)
+    assert.equal(h.sends[0]!.input.metadata.codexContextRecovery, 'image-limit')
+    assert.equal(h.commands[0]?.preserveDraft, true)
+    assert.match(h.sends[0]!.input.text, /do not repeat actions that already succeeded/)
+    await act(async () => { h.accept() })
     await act(async () => {
       window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }))
     })
-    assert.equal(sent.length, 2, 'the shortcut uses the same recovery action')
+    assert.equal(h.sends.length, 2, 'the shortcut uses the same recovery action')
 
+    await act(async () => { h.accept() })
     for (const [provider, error] of [['claude-code', failure], ['codex-bridge', 'An unrelated failure']]) {
-      session.chatContext.runtime.provider = provider as typeof session.chatContext.runtime.provider
-      session.error = new Error(error)
+      h.sandbox.runtime.provider = provider!
+      h.sandbox.snapshot.session.errorMessage = error!
       await act(async () => { root.render(<Surface />) })
       await act(async () => { button.click() })
     }
-    assert.equal(sent.length, 2)
-    assert.equal(resubmitted.length, 2, 'other errors retain the existing retry behavior')
+    assert.equal(h.sends.length, 2)
+    assert.equal(h.resubmits.length, 2, 'other errors retain the existing retry behavior')
   } finally {
+    h.waiter.dispose()
     await act(async () => root.unmount())
     for (const [key, descriptor] of previous) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor)

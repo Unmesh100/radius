@@ -21,8 +21,10 @@ export function piInferenceProviderIconName(logo: PiInferenceProviderLogo): Bran
   return undefined
 }
 
-export function runtimeModelIconName(selection: BrowserShellRuntimeSelection): BrandIconName | undefined {
-  return selection.provider === PI_RUNTIME_PROVIDER_ID
-    ? piInferenceProviderIconName(getPiInferenceProviderDefinition(parsePiRuntimeModel(selection.model).provider).logo)
-    : runtimeProviderIconName(selection.provider)
+export function runtimeModelIconName(selection: Partial<BrowserShellRuntimeSelection>): BrandIconName | undefined {
+  if (!selection.provider) return undefined
+  if (selection.provider !== PI_RUNTIME_PROVIDER_ID) return runtimeProviderIconName(selection.provider)
+  if (!selection.model) return undefined
+  const { provider } = parsePiRuntimeModel(selection.model)
+  return piInferenceProviderIconName(getPiInferenceProviderDefinition(provider).logo)
 }

@@ -87,6 +87,7 @@
     return MAX(15.0, ceil([measurement.cell cellSizeForBounds:NSMakeRect(0, 0, textWidthForRow(row), CGFLOAT_MAX)].height));
   };
   CGFloat (^heightForRow)(NSDictionary*) = ^CGFloat(NSDictionary* row) {
+    if ([row[@"id"] isEqual:@"sidebar-position"]) return 106;
     if ([row[@"kind"] isEqual:@"illustration"]) return 174;
     if ([row[@"kind"] isEqual:@"editor"]) return 196;
     if ([row[@"kind"] isEqual:@"note"]) {
@@ -183,6 +184,7 @@
       RadiusSettingsRowView* rowView = [[RadiusSettingsRowView alloc]
         initWithFrame:NSMakeRect(0, rowY, contentWidth, thisRowHeight)];
       [card addSubview:rowView];
+      if ([row[@"id"] isEqual:@"general-update"]) self.updateRow = rowView;
       // Each row owns its label, description and controls in reading order.
       CGFloat centerY = floor((thisRowHeight - 18.0) / 2.0);
       CGFloat labelY = caption.length > 0 ? 9.0 : centerY;
@@ -369,11 +371,13 @@
             }
           }
           if (segmentLabels.count > 0) {
+            BOOL sidebarPosition = [row[@"id"] isEqual:@"sidebar-position"];
+            Class controlClass = sidebarPosition ? RadiusSidebarPositionControl.class : RadiusSettingsSegmentedControl.class;
             NSSegmentedControl* segmented =
-              [RadiusSettingsSegmentedControl segmentedControlWithLabels:segmentLabels
-                                                trackingMode:NSSegmentSwitchTrackingSelectOne
-                                                      target:self
-                                                      action:@selector(settingsSegmentSelectionChanged:)];
+              [controlClass segmentedControlWithLabels:segmentLabels
+                                          trackingMode:NSSegmentSwitchTrackingSelectOne
+                                                target:self
+                                                action:@selector(settingsSegmentSelectionChanged:)];
             segmented.segmentStyle = NSSegmentStyleRounded;
             segmented.controlSize = NSControlSizeRegular;
             segmented.font = [NSFont systemFontOfSize:13];
@@ -386,7 +390,8 @@
               [segmented setWidth:segmentWidth forSegment:(NSInteger)segmentIndex];
             }
             CGFloat controlWidth = segmentWidth * (CGFloat)segmentLabels.count + 6.0;
-            segmented.frame = NSMakeRect(rightEdge - controlWidth, floor((thisRowHeight - 32.0) / 2), controlWidth, 32.0);
+            CGFloat height = sidebarPosition ? 90 : 32;
+            segmented.frame = NSMakeRect(rightEdge - controlWidth, floor((thisRowHeight - height) / 2), controlWidth, height);
             segmented.selectedSegment = selectedSegment;
             segmented.enabled = !row[@"enabled"] || [row[@"enabled"] boolValue];
             objc_setAssociatedObject(segmented, kSegmentPayloadsKey, segmentPayloads, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

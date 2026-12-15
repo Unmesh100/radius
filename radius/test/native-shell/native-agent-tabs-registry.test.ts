@@ -31,7 +31,9 @@ function fixture() {
   const window = (ids: number[]) => {
     const value = Object.assign(new EventEmitter(), { ids, reads: 0, dead: false,
       isDestroyed() { return this.dead },
-      getBrowserTabModelSnapshot() { this.reads++; return { ids: this.ids } },
+      getBrowserTabModelSnapshot() { throw Error('Ownership must not serialize a full snapshot') },
+      getBrowserTabIds() { this.reads++; return this.ids },
+      hasBrowserTab(id: number) { return this.ids.includes(id) },
       getBrowserTab(id: number) { return this.ids.includes(id) ? { id } : null },
     })
     const off = api.registerNativeAgentTabsWindow(value as never, { inheritPopup() {} } as never)

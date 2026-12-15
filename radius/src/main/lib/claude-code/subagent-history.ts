@@ -19,9 +19,9 @@ export async function readExistingClaudeSubagent(parentSessionId: string, thread
     bytes += JSON.stringify(messages).length
     if (bytes > 4_000_000) throw new Error('Subagent history exceeds the display limit.')
     for (const message of messages) {
-      const content = message.message as { model?: string; content?: Array<{ type?: string }> }
+      const content = message.message as { model?: string; content?: Array<{ type?: string; text?: string }> | string }
       if (typeof content?.model === 'string') model = content.model
-      finished = message.type === 'assistant' && !!content?.content?.some(block => block.type === 'text')
+      finished = message.type === 'assistant' && Array.isArray(content?.content) && content.content.some(block => block.type === 'text')
         && !content.content.some(block => block.type === 'tool_use')
       projection.ingest(message as SDKMessage)
     }
@@ -30,5 +30,5 @@ export async function readExistingClaudeSubagent(parentSessionId: string, thread
   const status = finished ? 'completed' : 'interrupted'
   projection.finish(status)
   return { threadId, agentPath: child.agentId, name: 'Subagent', provider: 'claude-code', status, model,
-    updatedAt: 0, runs: [projection.run(0)] }
+    initialPrompt: projection.initialPrompt, updatedAt: 0, runs: [projection.run(0)] }
 }

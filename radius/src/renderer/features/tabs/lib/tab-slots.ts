@@ -1,23 +1,7 @@
-export type SplitAxis = 'horizontal' | 'vertical'
+import { findLeafByTabId, type SplitAxis, type TabSlotLeaf, type TabSlotNode, type TabSlotSplit } from '@shared/tabs/split-pane-layout'
+export { findLeafByTabId, type SplitAxis, type TabSlotLeaf, type TabSlotNode, type TabSlotSplit } from '@shared/tabs/split-pane-layout'
+
 export type SplitDirection = 'left' | 'right' | 'up' | 'down'
-
-export interface TabSlotLeaf {
-  readonly kind: 'leaf'
-  readonly id: string
-  readonly tabId: number
-  readonly metadata?: unknown
-}
-
-export interface TabSlotSplit {
-  readonly kind: 'split'
-  readonly id: string
-  readonly axis: SplitAxis
-  readonly children: readonly TabSlotNode[]
-  readonly sizes?: readonly number[]
-  readonly metadata?: unknown
-}
-
-export type TabSlotNode = TabSlotLeaf | TabSlotSplit
 
 export interface TabSlot {
   readonly id: string
@@ -190,24 +174,11 @@ export function expandTabIdsToContainingSplitSlots(
   return [...ordered, ...missing]
 }
 
-export function isSplitSlot(slot: TabSlot): boolean {
-  return flattenLeaves(slot.root).length > 1
-}
-
 export function findLeaf(node: TabSlotNode, cellId: string | null): TabSlotLeaf | null {
   if (!cellId) return null
   if (node.kind === 'leaf') return node.id === cellId ? node : null
   for (const child of node.children) {
     const found = findLeaf(child, cellId)
-    if (found) return found
-  }
-  return null
-}
-
-export function findLeafByTabId(node: TabSlotNode, tabId: number): TabSlotLeaf | null {
-  if (node.kind === 'leaf') return node.tabId === tabId ? node : null
-  for (const child of node.children) {
-    const found = findLeafByTabId(child, tabId)
     if (found) return found
   }
   return null
@@ -294,20 +265,6 @@ export function tabSlotsFromTabIds(
 
   const next = { slots: preserved, activeSlotId, focusedCellId }
   return tabSlotsStateEqual(previous, next) ? previous : next
-}
-
-/** Append browser-owned tabs without rebuilding every existing split slot. */
-export function appendTabsToSlots(
-  state: TabSlotsState,
-  tabIds: readonly number[],
-  activeTabId: number | null,
-): TabSlotsState {
-  const existing = new Set(state.slots.flatMap((slot) => visibleTabIds(slot.root)))
-  const appended = tabIds.filter((tabId) => !existing.has(tabId))
-  const next = appended.length > 0
-    ? { ...state, slots: [...state.slots, ...appended.map(makeSingleTabSlot)] }
-    : state
-  return activeTabId === null ? next : setActiveTab(next, activeTabId)
 }
 
 export function splitFocusedCellWithTab(
@@ -408,22 +365,6 @@ export function setActiveTab(state: TabSlotsState, tabId: number): TabSlotsState
   const focusedCellId = leaf?.id ?? state.focusedCellId
   if (state.activeSlotId === slot.id && state.focusedCellId === focusedCellId) return state
   return { ...state, activeSlotId: slot.id, focusedCellId }
-}
-
-export function moveSlot(state: TabSlotsState, slotId: string, toIndex: number): TabSlotsState {
-  const from = state.slots.findIndex((slot) => slot.id === slotId)
-  if (from < 0) return state
-  const target = Math.max(0, Math.min(state.slots.length - 1, Math.floor(toIndex)))
-  if (target === from) return state
-  const slots = state.slots.slice()
-  const [removed] = slots.splice(from, 1)
-  slots.splice(target, 0, removed)
-  return { ...state, slots }
-}
-
-export function moveSlotContainingTab(state: TabSlotsState, tabId: number, toIndex: number): TabSlotsState {
-  const slot = findSlotContainingTab(state, tabId)
-  return slot ? moveSlot(state, slot.id, toIndex) : state
 }
 
 export function moveTabIdBlock(

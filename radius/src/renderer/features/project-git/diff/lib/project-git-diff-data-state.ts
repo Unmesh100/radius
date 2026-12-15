@@ -1258,27 +1258,19 @@ export function updateFileLoads(state: DiffPanelState, updates: FileLoadUpdate[]
   })
 }
 
-export function calculateDiffTotals(files: FileEntry[]): DiffTotals {
-  return files.reduce(
-    (acc, file) => {
-      if (file.hasLineStats) {
-        return {
-          additions: acc.additions + file.additions,
-          deletions: acc.deletions + file.deletions,
-        }
-      }
-      return acc
-    },
-    { additions: 0, deletions: 0 },
-  )
-}
-
-export function hasPendingDiffTotals(file: FileEntry): boolean {
-  return !file.hasLineStats && file.load.kind !== 'binary'
-}
-
-export function hasPartialDiffTotals(file: FileEntry): boolean {
-  return !file.hasLineStats && file.load.kind !== 'binary'
+export function summarizeDiffLineStats(files: FileEntry[]): { totals: DiffTotals; partialTotals: boolean } {
+  let additions = 0
+  let deletions = 0
+  let partialTotals = false
+  for (const file of files) {
+    if (file.hasLineStats) {
+      additions += file.additions
+      deletions += file.deletions
+    } else if (file.load.kind !== 'binary') {
+      partialTotals = true
+    }
+  }
+  return { totals: { additions, deletions }, partialTotals }
 }
 
 export function hasDiffTotals(totals: DiffTotals): boolean {

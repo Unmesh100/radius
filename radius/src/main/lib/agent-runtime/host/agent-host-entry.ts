@@ -1105,21 +1105,6 @@ async function startPiTurn(
   }
 }
 
-async function prewarmPiSession(
-  message: Extract<RadiusAgentHostClientMessage, { type: 'prewarm_pi_session' }>,
-): Promise<void> {
-  try {
-    const session = await getOrCreatePiSession(message.cwd, message.chatId, message.pi)
-    if (session.currentRun) return
-    const runtimeSettings = clampRuntimeSettingsForSelectedModel(message.runtimeSettings, message.selectedModel)
-    await writePiRuntimeOptions(session, runtimeSettings, message.selectedModel)
-    await ensurePiSelectedModel(session, message.selectedModel)
-    await ensurePiThinkingLevel(session, runtimeSettings.intelligenceLevel)
-  } catch (error) {
-    sendError(error instanceof Error ? error.message : String(error))
-  }
-}
-
 async function generatePiTitle(
   message: Extract<RadiusAgentHostClientMessage, { type: 'generate_pi_title' }>,
 ): Promise<void> {
@@ -1291,9 +1276,6 @@ function handleClientMessage(message: RadiusAgentHostClientMessage): void {
   switch (message.type) {
     case 'start_pi_turn':
       void startPiTurn(message)
-      return
-    case 'prewarm_pi_session':
-      void prewarmPiSession(message)
       return
     case 'generate_pi_title':
       void generatePiTitle(message)

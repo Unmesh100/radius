@@ -45,6 +45,9 @@ final class RadiusNativeSidebarResizeRoutingTests: XCTestCase {
     XCTAssertTrue(controller.setSpacePresented(true))
     canvas.layoutSubtreeIfNeeded()
     XCTAssertFalse(RadiusNativeSpacePageHost.forWindow(window).surface.isHidden)
+    let navigation = try XCTUnwrap(descendants(canvas).compactMap { $0 as? RadiusNativeNavigationControlsView }.first { $0.sidebarLayout })
+    let toggle = try XCTUnwrap(descendants(navigation).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Toggle Sidebar" })
+    var buttonHits = 0
     var resizeRequests: [CGFloat] = []
     handle.onResize = { resizeRequests.append($0) }
     for y: CGFloat in [20, 150, 350, 600, 690] {
@@ -56,14 +59,19 @@ final class RadiusNativeSidebarResizeRoutingTests: XCTestCase {
         let point = canvas.superview.map { $0.convert(location, from: nil) }
           ?? canvas.convert(location, from: nil)
         let receiver = canvas.hitTest(point)
+        if toggle.bounds.contains(toggle.convert(location, from: nil)) {
+          XCTAssertTrue(receiver === toggle || receiver?.isDescendant(of: toggle) == true)
+          buttonHits += 1
+          continue
+        }
         XCTAssertTrue(receiver === handle,
           "Resize x=\(x), y=\(y) intercepted by \(String(describing: receiver))")
         // Even a forwarded press must fail the window-drag background gate.
         sidebar.mouseDown(with: down)
         XCTAssertTrue(window.dragEvents.isEmpty)
-        receiver?.mouseDown(with: down)
-        XCTAssertTrue(window.dragEvents.isEmpty, "The actual hit receiver must not start window dragging")
         guard receiver === handle else { continue }
+        handle.mouseDown(with: down)
+        XCTAssertTrue(window.dragEvents.isEmpty, "The actual hit receiver must not start window dragging")
         let drag = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDragged,
           location: CGPoint(x: location.x + 12, y: location.y), modifierFlags: [], timestamp: 2,
           windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 1))
@@ -72,7 +80,8 @@ final class RadiusNativeSidebarResizeRoutingTests: XCTestCase {
         handle.mouseUp(with: down)
       }
     }
-    XCTAssertEqual(resizeRequests.count, 20)
+    XCTAssertEqual(resizeRequests.count + buttonHits, 20)
+    XCTAssertGreaterThan(resizeRequests.count, 0)
 
     func centerHit() -> NSView? {
       let location = handle.convert(CGPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)

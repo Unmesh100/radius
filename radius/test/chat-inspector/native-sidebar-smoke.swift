@@ -54,7 +54,7 @@ let sidebar = descendants(canvas).first { $0.accessibilityIdentifier() == "radiu
 let rows = descendants(sidebar).compactMap { $0 as? RadiusNativeTabRowView }.filter { $0.item.kind == .tab }
 precondition(rows.count == examples.count, "Must use the actual production tab rows")
 let badges = descendants(sidebar).compactMap { $0 as? RadiusNativeChatIndicatorsView }.filter { !$0.isHiddenOrHasHiddenAncestor }
-precondition(badges.count == 7, "Plain chats must not show a badge")
+precondition(badges.count == examples.filter { $0.1 != nil }.count, "Only chats with a pull request show a badge")
 for badge in badges {
   precondition(badge.bounds.width > 0)
   let close = badge.superview!.subviews.compactMap { $0 as? NSButton }.first { $0 !== badge && $0.frame.width > 0 }

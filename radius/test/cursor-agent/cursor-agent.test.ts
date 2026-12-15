@@ -52,11 +52,8 @@ import type { ToolDefinition } from '../../src/main/lib/pi/runtime-extension/typ
 const CURSOR_AGENT_HARNESS_MANIFEST_PATH = fileURLToPath(
   new URL('../../src/main/extensions/agent-harnesses/cursor/manifest.yaml', import.meta.url),
 )
-const CHAT_SURFACE_PATH = fileURLToPath(
-  new URL('../../src/renderer/features/chat/components/chat-surface.tsx', import.meta.url),
-)
 const INTERNAL_CHAT_PAGE_PATH = fileURLToPath(
-  new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url),
+  new URL('../../src/renderer/internal-pages/chat/use-chat-model-controls.ts', import.meta.url),
 )
 const CURSOR_AGENT_RUNNER_PATH = fileURLToPath(
   new URL('../../src/main/lib/cursor/cursor-agent-runner.ts', import.meta.url),
@@ -836,21 +833,10 @@ test('runtime selection preserves shared permissions and clamps Cursor at execut
 })
 
 test('cursor chat surfaces consume catalog-owned composer controls', async () => {
-  const [surfaceSource, internalPageSource] = await Promise.all([
-    readFile(CHAT_SURFACE_PATH, 'utf8'),
-    readFile(INTERNAL_CHAT_PAGE_PATH, 'utf8'),
-  ])
-  for (const source of [surfaceSource, internalPageSource]) {
-    assert.match(
-      source,
-      /const showIntelligence = shouldShowIntelligenceControlForRuntimeModel\(runtime\.model\)/,
-    )
-    assert.match(
-      source,
-      /const showSpeed = speedOptions\.some\(\(option\) => option\.id === 'fast'\)/,
-    )
-    assert.doesNotMatch(source, /CURSOR_AGENT_PROVIDER_ID/)
-  }
+  const source = await readFile(INTERNAL_CHAT_PAGE_PATH, 'utf8')
+  assert.match(source, /const showIntelligence = shouldShowIntelligenceControlForRuntimeModel\(runtime\.model\)/)
+  assert.match(source, /const showSpeed = speedOptions\.some\(\(option\) => option\.id === 'fast'\)/)
+  assert.doesNotMatch(source, /CURSOR_AGENT_PROVIDER_ID/)
 })
 
 test('cursor harness runner is safe to import in the external worker process', async () => {

@@ -15,9 +15,6 @@ test('browser panes delegate native ContentView lifetime to a stable window host
     'src/renderer/features/contentview/runtime/renderer-content-fullscreen-controller.ts',
   )
   const browserCell = source('src/renderer/features/shell/components/browser-cell-content.tsx')
-  const readAnything = source(
-    'src/renderer/features/read-anything/components/read-anything-side-panel.tsx',
-  )
 
   assert.match(viewport, /hostId: string/)
   assert.match(viewport, /rendererContentViewHostService\.mount\(hostId, hostOwner, element/)
@@ -27,7 +24,6 @@ test('browser panes delegate native ContentView lifetime to a stable window host
   assert.doesNotMatch(viewport, /\.unbindWebContents\(/)
 
   assert.match(browserCell, /hostId=\{`browser-cell:\$\{cell\.leaf\.id\}`\}/)
-  assert.match(readAnything, /hostId=\{`read-anything:\$\{surface\.id\}`\}/)
   assert.match(hostService, /currentBoundWebContentsId === identity\.webContentsId/)
   assert.match(hostService, /bind:cleanup-retain-for-rebind/)
   assert.match(hostService, /host\.mountGeneration !== mountGeneration/)

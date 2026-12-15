@@ -77,6 +77,8 @@ export function PermissionApprovalPrompt({
       const action = allow ? onAllow
         : matchesComposerAccelerator(shortcutEvent, 'Escape', isMac) ? deny : undefined
       if (!action) return
+      // esc from the composer waits so an open @ or / menu closes first
+      if (action === deny && !insideCard && event.eventPhase === Event.CAPTURING_PHASE) return
       // Also consume while sending: a repeated shortcut must not fall through
       // to submit a preserved composer draft or send a duplicate decision.
       event.preventDefault()
@@ -84,7 +86,11 @@ export function PermissionApprovalPrompt({
       if (!event.repeat) void submit(action)
     }
     scope.addEventListener('keydown', handleKeyDown as EventListener, true)
-    return () => scope.removeEventListener('keydown', handleKeyDown as EventListener, true)
+    scope.addEventListener('keydown', handleKeyDown as EventListener)
+    return () => {
+      scope.removeEventListener('keydown', handleKeyDown as EventListener, true)
+      scope.removeEventListener('keydown', handleKeyDown as EventListener)
+    }
   })
   return (
     <div

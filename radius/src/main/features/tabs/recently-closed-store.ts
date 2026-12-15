@@ -19,7 +19,6 @@ export { closeUndoLedgerStorage } from './recently-closed-storage-runtime'
 
 type ResolveProfileId = (windowId: number) => string | null
 type RegisterRecentlyClosedTabHandlersOptions = {
-  onChanged?: (profileId: string | null) => void
   restoreWindow?: (window: BrowserWindow, entryId: string) => Promise<BrowserShellRecentlyClosedWindowRestoreResponse>
   shouldPersistProfile?: (profileId: string | null) => boolean
   captureAuthorization?: (window: BrowserWindow) => () => boolean
@@ -126,7 +125,6 @@ export function registerRecentlyClosedTabHandlers(resolveProfileId: ResolveProfi
     if (!owner) return null
     const entry = await recordRecentlyClosedTab(owner.profileId, request as BrowserShellRecentlyClosedTabRecordRequest)
     owner.check()
-    if (entry) options.onChanged?.(owner.profileId)
     return entry
   })
   ipcMain.handle(RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL, async (event, request: unknown) => {
@@ -134,7 +132,6 @@ export function registerRecentlyClosedTabHandlers(resolveProfileId: ResolveProfi
     if (!owner) return null
     const entry = await recordRecentlyClosedTabGroup(owner.profileId, request as BrowserShellRecentlyClosedTabGroupRecordRequest)
     owner.check()
-    if (entry) options.onChanged?.(owner.profileId)
     return entry
   })
   const list = async (event: IpcMainInvokeEvent, request: unknown) => {
@@ -151,7 +148,6 @@ export function registerRecentlyClosedTabHandlers(resolveProfileId: ResolveProfi
     if (!owner) return emptySnapshot()
     const snapshot = await clearRecentlyClosedTabs(owner.profileId)
     owner.check()
-    options.onChanged?.(owner.profileId)
     return snapshot
   })
   ipcMain.handle(RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL, async (event, request: unknown) => {
@@ -160,7 +156,6 @@ export function registerRecentlyClosedTabHandlers(resolveProfileId: ResolveProfi
     const { id, type } = (request ?? {}) as BrowserShellRecentlyClosedEntryRemoveRequest
     const snapshot = await removeRecentlyClosedEntry(owner.profileId, id, type)
     owner.check()
-    options.onChanged?.(owner.profileId)
     return snapshot
   })
   ipcMain.handle(RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL, async (event, request: unknown) => {

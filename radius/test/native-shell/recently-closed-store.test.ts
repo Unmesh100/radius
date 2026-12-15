@@ -34,7 +34,7 @@ const compiled = esbuild.build({ entryPoints: [source], bundle: true, write: fal
 
 async function fixture() {
   const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>()
-  const state = { profileId: 'one' as string | null, authorized: true, private: false, destroyed: false, changed: 0, reads: 0, writes: 0 }
+  const state = { profileId: 'one' as string | null, authorized: true, private: false, destroyed: false, reads: 0, writes: 0 }
   const frame = {}, sender = { mainFrame: frame, isDestroyed: () => false }
   const window = { id: 1, isDestroyed: () => state.destroyed }
   const snapshot = { version: 1 as const, tabs: [{ id: 'one-entry', url: 'https://closed.test', closedAt: 1 }], tabGroups: [], windows: [] }
@@ -59,7 +59,6 @@ async function fixture() {
   const api = module.exports as typeof import('../../src/main/features/tabs/recently-closed-store')
   const restores: Array<{ window: unknown; id: string }> = []
   api.registerRecentlyClosedTabHandlers(() => state.profileId, {
-    onChanged: () => { state.changed++ },
     captureAuthorization: () => () => state.authorized,
     restoreWindow: async (target, id) => { restores.push({ window: target, id }); return { restored: true, entryId: id } },
   })
@@ -104,13 +103,16 @@ test('record acknowledgements wait for the worker and omit opaque captures from 
   f.storage.record = async value => { path = value; await new Promise<void>(resolve => { finish = resolve }) }
   const pending = f.call(RECENTLY_CLOSED_TABS_RECORD_CHANNEL,
     { id: 'accepted', closedAt: 1, url: 'https://closed.test', nativeSessionJSON: '{"native":"capture"}' })
+  let settled = false
+  void pending.then(() => { settled = true })
   assert.equal(path, '/native-one')
-  assert.equal(f.state.changed, 0)
+  await Promise.resolve()
+  assert.equal(settled, false)
   finish()
   const reply = await pending as { id: string; nativeSessionJSON?: string }
   assert.equal(reply.id, 'accepted')
   assert.equal(reply.nativeSessionJSON, undefined)
-  assert.equal(f.state.changed, 1)
+  assert.equal(settled, true)
 })
 
 test('main adapters cannot call synchronous Electron recently-closed ledger APIs or import the disk backend', () => {

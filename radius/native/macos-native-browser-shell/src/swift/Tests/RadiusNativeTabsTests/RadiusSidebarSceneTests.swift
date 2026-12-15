@@ -53,7 +53,7 @@ final class RadiusSidebarSceneTests: XCTestCase {
       [
         CGRect(x: 8, y: 30, width: 210, height: 88),
         CGRect(x: 8, y: 122, width: 210, height: 8),
-        CGRect(x: 0, y: 134, width: 220, height: 30),
+        CGRect(x: 8, y: 134, width: 210, height: 30),
         CGRect(x: 8, y: 210, width: 210, height: 34),
       ]
     )

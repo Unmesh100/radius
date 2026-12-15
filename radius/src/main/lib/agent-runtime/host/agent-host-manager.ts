@@ -47,13 +47,6 @@ export type StartHostedPiTurnOptions = {
   images: RadiusAgentHostImage[]
 }
 
-export type PrewarmHostedPiSessionOptions = {
-  chatId: string
-  cwd: string
-  selectedModel: ParsedPiRuntimeModel
-  runtimeSettings: RadiusAgentHostRuntimeSettings
-}
-
 export type GenerateHostedPiTitleOptions = {
   requestId: string
   chatId: string
@@ -126,20 +119,6 @@ class RadiusAgentHostManager {
         this.pendingPiTurns.delete(options.requestId)
         reject(error instanceof Error ? error : new Error(String(error)))
       }
-    })
-  }
-
-  async prewarm(): Promise<void> {
-    await this.ensureStarted()
-  }
-
-  async prewarmPiSession(options: PrewarmHostedPiSessionOptions): Promise<void> {
-    await this.ensureStarted()
-    const pi = await this.buildPiConfig()
-    this.send({
-      type: 'prewarm_pi_session',
-      ...options,
-      pi,
     })
   }
 

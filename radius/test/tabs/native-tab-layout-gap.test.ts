@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { RendererNativeTabLayoutReconciliationService } from '../../src/renderer/features/tabs/runtime/renderer-native-tab-layout-reconciliation-service.ts'
 
 import {
   evaluateNativeTabLayoutEvent,
@@ -73,17 +73,25 @@ test('a revisionless event is accepted without a gap', () => {
 })
 
 test('runtime resyncs native window handles when a layout revision gap is detected', () => {
-  const runtimeSource = readFileSync(
-    new URL(
-      '../../src/renderer/features/tabs/runtime/renderer-native-tab-layout-reconciliation-service.ts',
-      import.meta.url,
-    ),
-    'utf8',
-  )
-  assert.match(runtimeSource, /if \(decision\.gapDetected\) \{/)
-  assert.match(runtimeSource, /nativeWindowLayout\.revisionGap/)
-  assert.match(
-    runtimeSource,
-    /if \(decision\.gapDetected\) \{[\s\S]{0,600}?binding\.reconcileWindow\(\)/,
-  )
+  let listener: ((layout: unknown, revision?: number) => void) | undefined
+  let revision = 5, reconciliations = 0
+  const service = new RendererNativeTabLayoutReconciliationService({ subscribe: callback => {
+    listener = callback
+    return () => {}
+  } })
+  service.bind({}, {
+    enabled: true, getCurrentLayout: () => layoutOf([1, 2]),
+    getWorkspaceLayoutRevision: () => revision,
+    applyLayout: () => assert.fail('A gap must recover the complete native tuple'),
+    reconcileWindow: snapshot => {
+      assert.equal(snapshot, undefined, 'Legacy hints still require a native read')
+      reconciliations += 1
+      revision = 9
+    },
+  })
+  listener?.(layoutOf([2, 1]), 8)
+  assert.equal(reconciliations, 1)
+  assert.equal(service.getAcceptedRevision(), 9)
+  listener?.(layoutOf([2, 1]), 8)
+  assert.equal(reconciliations, 1, 'A stale replay must not cause a recovery loop')
 })

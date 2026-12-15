@@ -22,7 +22,6 @@ import type {
 import type { BrowserShellWorkspaceKind } from '@shared/worktrees/contracts'
 import type { HarnessFailureDetails } from './harness-failure'
 
-export const CHAT_PREWARM_CHANNEL = 'browser-shell:agent-chat:prewarm'
 export const CHAT_PICK_PROJECT_DIRECTORY_CHANNEL = 'browser-shell:agent-chat:pick-project-directory'
 export const CHAT_PICK_FILES_CHANNEL = 'browser-shell:agent-chat:pick-files'
 export const CHAT_PERMISSION_REPLY_CHANNEL = 'browser-shell:agent-chat:permission-reply'
@@ -30,6 +29,7 @@ export const CHAT_SET_PERMISSION_MODE_CHANNEL = 'browser-shell:agent-chat:set-pe
 export const CHAT_QUESTION_RESOLVE_CHANNEL = 'browser-shell:agent-chat:question-resolve'
 export const CHAT_PLAN_REPLY_CHANNEL = 'browser-shell:agent-chat:plan-reply'
 export const CHAT_AUTH_FALLBACK_EVENT = 'browser-shell:agent-chat:auth-fallback'
+export const BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL = 'browser-shell:clipboard:read-text'
 export const BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL = 'browser-shell:clipboard:write-text'
 export const BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL = 'browser-shell:file:save-text'
 
@@ -602,20 +602,6 @@ export interface BrowserShellChatTurnSteerRequest {
 
 export interface BrowserShellChatTurnSteerResponse {
   ok: boolean
-  error?: string
-}
-
-export interface BrowserShellChatPrewarmRequest {
-  conversationId: string
-  sessionId: string
-  chatTitle?: string
-  identity: BrowserShellChatIdentity
-  runtime: BrowserShellRuntimeSelection
-}
-
-export interface BrowserShellChatPrewarmResponse {
-  success: boolean
-  alreadyWarmed: boolean
   error?: string
 }
 

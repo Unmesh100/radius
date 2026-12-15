@@ -1600,7 +1600,7 @@ test('codex turn diff updates send only the files that changed', () => {
   // The first update of a turn sends every file.
   assert.deepEqual(sent(update({ 'a.json': ['1'], 'b.json': ['1'] })), [
     { path: 'a.json', snapshotPaths: ['a.json', 'b.json'], args: { path: '2 files' } },
-    { path: 'b.json', snapshotPaths: ['a.json', 'b.json'], args: { path: '2 files' } },
+    { path: 'b.json', snapshotPaths: undefined, args: { path: '2 files' } },
   ])
   // A third file appears: only it is sent, and the path list still names all three.
   assert.deepEqual(sent(update({ 'a.json': ['1'], 'b.json': ['1'], 'c.json': ['1'] })), [

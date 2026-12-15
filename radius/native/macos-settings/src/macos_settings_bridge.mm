@@ -38,6 +38,7 @@ static void RadiusSettingsPresentMenu(NSMenu* menu, NSView* anchor);
 #import "ui/settings_navigation_controls.inc.mm"
 #import "ui/settings_design_system.inc.mm"
 #import "ui/settings_controls.inc.mm"
+#import "ui/settings_search_sites.inc.mm"
 #import "ui/settings_nux_playback.inc.mm"
 #import "ui/settings_onboarding.inc.mm"
 #import "ui/settings_nux_choices.inc.mm"

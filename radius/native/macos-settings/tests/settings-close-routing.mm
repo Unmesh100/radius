@@ -2,6 +2,8 @@
 // No user profile, app activation, global keyboard input, or external auth.
 #import <AppKit/AppKit.h>
 static NSString* recordedAction;
+static NSString* actionReply;
+#define RADIUS_SETTINGS_STUB_ACTION_REPLY(json) actionReply
 #define RADIUS_SETTINGS_STUB_ACTION(json) recordedAction = [json copy]
 #import "../src/macos_settings_bridge.mm"
 
@@ -149,11 +151,43 @@ static void CheckShortcutReferenceContent(void) {
   Check(!controller.window.visible, @"Native content tests never order the window onscreen");
 }
 
+static void CheckSearchSiteSaveRetry(void) {
+  PreferencesWindowController* controller = [[PreferencesWindowController alloc] init];
+  [controller editSearchSite:@{@"profileId" : @"test"}];
+  NSWindow* window = controller.window.attachedSheet;
+  NSButton* save = (NSButton*)window.defaultButtonCell.controlView;
+  RadiusSearchSiteAlert* sheet = (RadiusSearchSiteAlert*)save.target;
+  Check([sheet isKindOfClass:RadiusSearchSiteAlert.class], @"Save belongs to the site sheet");
+  NSMutableArray<NSTextField*>* fields = [NSMutableArray array];
+  for (NSView* view in sheet.accessoryView.subviews) {
+    if ([view isKindOfClass:NSTextField.class] && [(NSTextField*)view isEditable]) [fields addObject:(NSTextField*)view];
+  }
+  Check(fields.count == 3, @"All three site fields are editable");
+  fields[0].stringValue = @"Team Docs";
+  fields[1].stringValue = @"team";
+  fields[2].stringValue = @"https://docs.example/find";
+  actionReply = JsonString(@{@"success" : @NO,
+    @"error" : @"Missing %s"});
+  [save performClick:nil];
+  Check(controller.window.attachedSheet == window && [sheet.informativeText isEqual:@"Missing %s"], @"Failed save keeps the editor open with its error");
+  Check([fields[0].stringValue isEqual:@"Team Docs"] && [fields[1].stringValue isEqual:@"team"] &&
+          [fields[2].stringValue isEqual:@"https://docs.example/find"],
+    @"Failed save preserves every input");
+  fields[2].stringValue = @"https://docs.example/find?q=%s";
+  actionReply = JsonString(@{@"success" : @YES});
+  [save performClick:nil];
+  Check([ParseSnapshotJson(recordedAction)[@"template"] isEqual:fields[2].stringValue], @"Retry submits the corrected template");
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+  Check(controller.window.attachedSheet == nil, @"Successful retry dismisses the site sheet");
+  actionReply = nil;
+}
+
 int main() {
   @autoreleasepool {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     CheckShortcutReferenceContent();
+    CheckSearchSiteSaveRetry();
     CloseRoutingController* controller = [[CloseRoutingController alloc] init];
     // Replace only the test window, retaining the real controller/monitor.
     CloseRoutingWindow* window = (CloseRoutingWindow*)HiddenWindow(CloseRoutingWindow.class);

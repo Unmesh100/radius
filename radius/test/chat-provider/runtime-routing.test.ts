@@ -1,3 +1,5 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -97,12 +99,9 @@ test('runtime model-selection helper switches to the explicit harness provider',
 })
 
 test('fresh chat start composer preserves harness selection before first send', async () => {
-  const internalChatSource = await readFile(
-    join(
-      import.meta.dirname,
-      '../../src/renderer/internal-pages/chat/main.tsx',
-    ),
-    'utf8',
+  const internalChatSource = readChatPageSource(
+    'use-chat-model-controls.ts', 'use-chat-submission.ts', 'use-chat-runtime-selection.ts',
+    'chat-send-payload.ts', 'use-chat-queue.ts',
   )
 
   const modelChangeStart = internalChatSource.indexOf('const handleModelChange')
@@ -112,14 +111,14 @@ test('fresh chat start composer preserves harness selection before first send', 
   assert.match(internalChatSource, /const \[startRuntimeOverride, setStartRuntimeOverride\]/)
   assert.match(internalChatSource, /const \[conversationRuntimeOverride, setConversationRuntimeOverride\]/)
   assert.match(internalChatSource, /const localRuntimeOverride = conversationRuntimeOverride\?\.chatId === resolvedChatId/)
-  assert.match(internalChatSource, /const runtime = React\.useMemo\(\(\) => \{[\s\S]*overrideRevision > snapshotRevision \? localRuntimeOverride : snapshotRuntime/)
+  assert.match(internalChatSource, /resolveChatPageRuntime\(\{[\s\S]*?localRuntimeOverride, firstSubmitRuntime/)
   assert.match(internalChatSource, /resolveBrowserShellRuntimeSelectionForModelSelection\({/)
   assert.match(internalChatSource, /const applyOptimisticRuntimePatch = React\.useCallback/)
   assert.match(modelChangeBlock, /applyOptimisticRuntimePatch\(runtimePatch, 'model'\)[\s\S]*if \(!resolvedChatId\) return/)
   assert.match(internalChatSource, /debugHarnessSelection\('internal-chat:optimistic-runtime-selected'/)
   assert.match(internalChatSource, /debugHarnessSelection\('internal-chat:start-chat-runtime-sent'/)
   assert.match(internalChatSource, /const sendRuntime = runtimeForModelSelection\(content\.modelSelection\)/)
-  assert.match(internalChatSource, /post\('newtab:start-chat'[\s\S]*runtime: \{[\s\S]*provider: sendRuntime\.provider,[\s\S]*model: sendRuntime\.model/)
+  assert.match(internalChatSource, /const submitPayload = \{[\s\S]*runtime: \{\s*provider: sendRuntime\.provider,\s*model: sendRuntime\.model,[\s\S]*firstChatSubmit\.submit\(\{ \.\.\.submitPayload, clientMessageId \}, payload => post\('newtab:start-chat', payload\)/)
 })
 
 test('existing chat pages defer settings-triggered snapshot refresh until host runtime updates', async () => {
@@ -133,18 +132,15 @@ test('existing chat pages defer settings-triggered snapshot refresh until host r
 
   assert.match(bridgeSource, /const scheduleActiveTabSnapshotRefresh = \(\) => \{[\s\S]*?setTimeout/)
   assert.match(bridgeSource, /scheduleActiveTabSnapshotRefresh\(\)/)
-  assert.match(bridgeSource, /runChatReadyForUrl\(getTab\(\)\?\.url\)/)
+  assert.match(bridgeSource, /runChatReadyForUrl\(getTab\(\)\?\.url, false\)/)
   assert.match(bridgeSource, /if \(activeTabSnapshotRefreshTimer\) clearTimeout\(activeTabSnapshotRefreshTimer\)/)
 })
 
 test('internal chat page uses select-runtime and host pushes runtime revision snapshots', async () => {
   const [internalChatSource, bridgeSource, bridgeRuntimeSource, bridgeBootstrapSource] = await Promise.all([
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/internal-pages/chat/main.tsx',
-      ),
-      'utf8',
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-submission.ts', 'use-chat-runtime-selection.ts',
+      'chat-send-payload.ts', 'use-chat-queue.ts',
     ),
     readFile(
       join(
@@ -190,12 +186,9 @@ test('chat page send commands carry the selected runtime and bridge applies it b
       ),
       'utf8',
     ),
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/internal-pages/chat/main.tsx',
-      ),
-      'utf8',
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-submission.ts', 'use-chat-runtime-selection.ts',
+      'chat-send-payload.ts', 'use-chat-queue.ts',
     ),
     readFile(
       join(
@@ -214,8 +207,12 @@ test('chat page send commands carry the selected runtime and bridge applies it b
   assert.match(internalChatSource, /internal-chat:content-runtime-override/)
   assert.match(internalChatSource, /type: 'send'[\s\S]*?runtime: runtimeCommandSnapshot\(sendRuntime\)/)
   assert.match(internalChatSource, /type: 'steer'[\s\S]*?runtime: runtimeCommandSnapshot\(sendRuntime\)/)
-  assert.match(bridgeSource, /function toRuntimeSelectionPatch\(value: unknown\)/)
-  assert.match(bridgeSource, /const runtime = toRuntimeSelectionPatch\(message\.runtime\)/)
+  for (const type of ['send', 'steer'] as const) {
+    const runtime = { provider: 'codex-bridge', model: 'gpt-5', revision: 7 }
+    const parsed = toChatPageCommand({ type, chatId: 'chat', text: 'hello', runtime })
+    assert.ok(parsed?.type === type)
+    assert.deepEqual(parsed.runtime, runtime)
+  }
   assert.match(bridgeSource, /contextWithCommandRuntime\(/)
   assert.match(bridgeSource, /ensureCommandSession\(command\.chatId, command\.runtime, 'send'\)/)
   assert.match(bridgeSource, /ensureCommandSession\(command\.chatId, command\.runtime, 'steer'\)/)
@@ -225,38 +222,17 @@ test('chat page send commands carry the selected runtime and bridge applies it b
 })
 
 test('host send and transport preserve explicit selected runtime fields', async () => {
-  const [sendHookSource, sessionHookSource, transportSource] = await Promise.all([
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/features/chat/host/hooks/use-chat-send.ts',
-      ),
-      'utf8',
-    ),
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts',
-      ),
-      'utf8',
-    ),
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/features/chat/transport/browser-shell-chat-transport.ts',
-      ),
-      'utf8',
-    ),
+  const [bridge, queue, transportSource] = await Promise.all([
+    readFile(join(import.meta.dirname, '../../src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
+    readFile(join(import.meta.dirname, '../../src/renderer/features/chat/host/browser-shell-queued-messages-store.ts'), 'utf8'),
+    readFile(join(import.meta.dirname, '../../src/renderer/features/chat/transport/browser-shell-chat-transport.ts'), 'utf8'),
   ])
 
-  assert.match(sendHookSource, /modelSelection\?: ChatInputModelSelection/)
-  assert.match(sendHookSource, /resolveBrowserShellRuntimeSelectionForModelSelection\({/)
-  assert.doesNotMatch(sendHookSource, /function runtimeForModelSelection/)
-  assert.match(sendHookSource, /runtime,[\s\S]*body: \{[\s\S]*model: runtime\.model,[\s\S]*provider: runtime\.provider/)
-  assert.match(sendHookSource, /preparedRuntimeMetadata\(chatContext, stampedRuntime\)/)
-  assert.match(sessionHookSource, /model: options\?\.body\?\.model \?\? host\.runtime\.model/)
-  assert.match(sessionHookSource, /provider: options\?\.body\?\.provider \?\? host\.runtime\.provider/)
-  assert.match(sessionHookSource, /agentExecutionMode: options\?\.body\?\.agentExecutionMode \?\? host\.runtime\.agentExecutionMode/)
+  assert.match(bridge, /body: \{\s*model: session\.context\.runtime\.model,\s*provider: session\.context\.runtime\.provider/)
+  assert.match(queue, /const stampedRuntime = entry\.prepared\.runtime \?\? entry\.chatContext\.runtime/)
+  assert.match(queue, /model: body\.model \?\? context\.runtime\.model/)
+  assert.match(queue, /provider: body\.provider \?\? context\.runtime\.provider/)
+  assert.match(queue, /agentExecutionMode: body\.agentExecutionMode \?\? context\.runtime\.agentExecutionMode/)
   assert.match(transportSource, /function effectiveRuntimeForRequest/)
   assert.match(transportSource, /chat-transport:runtime-from-request/)
   assert.match(transportSource, /const baseContext = getBrowserShellChatContext\(request\.scopeId, sessionId\)/)
@@ -381,15 +357,9 @@ test('active turn steering is scoped to the selected harness runtime', async () 
   assert.match(source, /requestedSource: source/)
 })
 
-test('browser-shell bound chat sessions refresh when runtime selection changes', async () => {
-  const source = await readFile(
-    join(
-      import.meta.dirname,
-      '../../src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts',
-    ),
-    'utf8',
-  )
-  assert.match(source, /const chatContext = resolveChatContext\(identity\)/)
-  assert.doesNotMatch(source, /React\.useMemo\(\s*\(\) => resolveChatContext\(identity\)/)
-  assert.match(source, /BrowserShellStreamingSessionService\.setModel\(scopeId, sessionId, chatContext\.runtime\.model\)/)
+test('binding a live chat updates the registered context before reusing subscriptions', async () => {
+  const bridge = await readFile(join(import.meta.dirname, '../../src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8')
+  const bind = bridge.slice(bridge.indexOf('const bindLiveSession ='), bridge.indexOf('const handleReady ='))
+  assert.match(bind, /const context = contextWithFreshSelectedRuntime\(rawContext\)/)
+  assert.match(bind, /setBrowserShellChatContext\(context\.identity\.scopeId, context\.identity\.sessionId, context\)[\s\S]*if \(sameSessionLive\)/)
 })

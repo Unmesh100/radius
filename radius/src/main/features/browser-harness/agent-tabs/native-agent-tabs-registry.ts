@@ -7,7 +7,10 @@ import { onWindowClosed } from '@main/browser-runtime/window-lifetime'
 
 export { nativeAgentTabOwnership }
 
-type NativeAgentWindow = BrowserWindow & NativeSessionWindow
+type NativeAgentWindow = BrowserWindow & NativeSessionWindow & {
+  getBrowserTabIds(): number[]
+  hasBrowserTab(tabId: number): boolean
+}
 
 const windows = new Map<NativeAgentWindow, NativeAgentTabsService>()
 const listeners = new Set<() => void>()
@@ -40,7 +43,7 @@ function observeContents(contents: WebContents): void {
     const child = webContents.fromId(childId)
     if (child) observeContents(child)
     for (const [window, service] of windows) {
-      if (!window.isDestroyed() && window.getBrowserTab(childId)) {
+      if (!window.isDestroyed() && window.hasBrowserTab(childId)) {
         pendingHandoffs.delete(childId)
         try { service.inheritPopup(contents.id, childId) } catch (error) { console.error('[agent-tabs] Native popup grouping failed', error) }
         break
@@ -48,7 +51,7 @@ function observeContents(contents: WebContents): void {
     }
   })
   contents.once('destroyed', () => {
-    if (pendingHandoffs.has(contents.id) && ![...windows.keys()].some(window => !window.isDestroyed() && window.getBrowserTab(contents.id))) {
+    if (pendingHandoffs.has(contents.id) && ![...windows.keys()].some(window => !window.isDestroyed() && window.hasBrowserTab(contents.id))) {
       pendingHandoffs.delete(contents.id)
       nativeAgentTabOwnership.delete(contents.id)
     }
@@ -70,7 +73,7 @@ export function registerNativeAgentTabsWindow(window: NativeAgentWindow, service
     if (nativeAgentTabOwnership.isEmpty()) { changed(); return }
     // Prune against ALL windows together: a native transfer is not a close.
     const live = new Set([...windows.keys()].filter(window => !window.isDestroyed())
-      .flatMap(window => window.getBrowserTabModelSnapshot().ids))
+      .flatMap(window => window.getBrowserTabIds()))
     for (const id of pendingHandoffs) {
       if (live.has(id)) pendingHandoffs.delete(id)
       else live.add(id)
@@ -93,7 +96,7 @@ export function registerNativeAgentTabsWindow(window: NativeAgentWindow, service
 export function agentTabsProjection(window: BrowserWindow) {
   const native = window as NativeAgentWindow
   if (!windows.has(native) || window.isDestroyed()) throw new Error('Native Agent Tabs window is unavailable')
-  const ids = nativeAgentTabOwnership.isEmpty() ? [] : native.getBrowserTabModelSnapshot().ids
+  const ids = nativeAgentTabOwnership.isEmpty() ? [] : native.getBrowserTabIds()
   return { ...nativeAgentTabOwnership.snapshot(new Set(ids)), revision }
 }
 

@@ -20,6 +20,13 @@ final class RadiusNativePerformanceTrace {
     case tabReveal
     case dragUpdate
     case splitResize
+    case splitHeaders
+    case sidebarFooter
+    case paneResizeAcquire
+    case paneResizePrepare
+    case paneResizeRelease
+    // Wall-clock fence lifetime, NOT CPU time and not proof of display.
+    case paneResizeWait
     case paneDragPrepare
     case paneDragThumbnail
     case paneDragReady
@@ -118,7 +125,7 @@ final class RadiusNativePerformanceTrace {
     enabled ? clock() : nil
   }
 
-  func finishSpan(_ stage: Stage, startedAt: UInt64?, nativeRevision: Int) {
+  func finishSpan(_ stage: Stage, startedAt: UInt64?, nativeRevision: Int?, nativeLayoutRevision: Int? = nil) {
     guard enabled, let startedAt else { return }
     let finishedAt = clock()
     // A reversed injected/invalid clock is not a zero-cost successful sample.
@@ -128,7 +135,8 @@ final class RadiusNativePerformanceTrace {
     }
     append(
       stage: stage, timestamp: startedAt,
-      duration: finishedAt - startedAt, nativeRevision: nativeRevision
+      duration: finishedAt - startedAt, nativeRevision: nativeRevision,
+      nativeLayoutRevision: nativeLayoutRevision
     )
   }
 

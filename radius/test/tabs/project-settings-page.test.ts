@@ -16,6 +16,10 @@ const repoRoot = resolve(import.meta.dirname, '..', '..')
 const menuModelSource = readFileSync(resolve(repoRoot, 'src/main/features/tabs/tab-context-menu-model.ts'), 'utf8')
 const sidebarSource = readFileSync(resolve(repoRoot, 'src/renderer/features/tabs/components/tabs-sidebar.tsx'), 'utf8')
 const pageSource = readFileSync(resolve(repoRoot, 'src/renderer/internal-pages/project-settings/main.tsx'), 'utf8')
+const syncSource = readFileSync(
+  resolve(repoRoot, 'src/renderer/internal-pages/project-settings/use-project-settings-sync.ts'),
+  'utf8',
+)
 const openButtonSource = readFileSync(
   resolve(repoRoot, 'src/renderer/internal-pages/project-settings/open-shared-settings-button.tsx'),
   'utf8',
@@ -111,5 +115,6 @@ test('environment form imports one batch through the existing local-settings sav
   assert.match(pageSource, /<EnvironmentVariableForm onAdd=\{addVariables\}/)
   assert.match(pageSource, /environmentVariables: mergeEnvironmentEntries\(previous\.environmentVariables, entries, secret/)
   assert.match(pageSource, /setRevealedIds\(new Set\(\)\)/)
-  assert.match(pageSource, /window\.browserShell\.projectSettings\.updateLocal\(/)
+  assert.match(pageSource, /useProjectSettingsSync\(settingsApi, /)
+  assert.match(syncSource, /api\.updateLocal\(\{ projectPath, settings: next \}\)/)
 })

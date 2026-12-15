@@ -10,6 +10,7 @@ on:
     paths:
       - '.github/scripts/issue-claims*.mjs'
       - '.github/workflows/issue-claims.yml'
+      - '.github/trusted-contributors.json'
   issues:
     types: [opened, assigned, labeled]
   issue_comment:

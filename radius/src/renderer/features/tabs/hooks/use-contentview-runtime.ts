@@ -6324,8 +6324,8 @@ export function useContentViewRuntime(options: {
         getCurrentLayout: () => workspaceModel.getLatest().splits,
         getWorkspaceLayoutRevision: () => workspaceModel.getLatest().nativeLayoutRevision,
         logSelectionDebug: logTabSelectionDebug,
-        reconcileWindow: () => {
-          const snapshot = getWebContentsNamespace().getCurrentWindowSnapshot()
+        reconcileWindow: (pushedSnapshot) => {
+          const snapshot = pushedSnapshot ?? getWebContentsNamespace().getCurrentWindowSnapshot()
           reconcileNativeWindowHandles(snapshot.ids, snapshot)
         },
       },
@@ -6495,9 +6495,6 @@ export function useContentViewRuntime(options: {
         recordTabGroup: (request) => window.browserShell.recordRecentlyClosedTabGroup(request),
         removeEntry: (request) => window.browserShell.removeRecentlyClosedEntry(request),
         restoreWindow: (request) => window.browserShell.restoreRecentlyClosedWindow(request),
-        subscribeRestoreRequested: (listener) => (
-          window.browserShell.onRestoreRecentlyClosedEntry(listener)
-        ),
         tabManager: manager,
       },
       savedProjectGroups: {

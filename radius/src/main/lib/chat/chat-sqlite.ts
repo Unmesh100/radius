@@ -161,9 +161,11 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       created_at INTEGER NOT NULL,
       completed_at INTEGER,
       error TEXT,
-      reported_run_id TEXT
+      reported_run_id TEXT,
+      remote_host TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_chat_turns_request_id ON turns(request_id);
+    CREATE INDEX IF NOT EXISTS idx_agent_chat_turns_chronological ON turns(conversation_id, created_at DESC, id DESC);
 
     CREATE TABLE IF NOT EXISTS events (
       turn_id TEXT NOT NULL,
@@ -310,12 +312,43 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
   if (!hasColumn(db, 'turn_file_changes', 'snapshot_scope')) {
     db.exec("ALTER TABLE turn_file_changes ADD COLUMN snapshot_scope TEXT CHECK(snapshot_scope IN ('item', 'turn') OR snapshot_scope IS NULL)")
   }
+  if (!hasColumn(db, 'turns', 'file_index_current')) {
+    db.transaction(() => {
+      if (!hasColumn(db, 'turns', 'file_index_current')) db.exec('ALTER TABLE turns ADD COLUMN file_index_current INTEGER NOT NULL DEFAULT 0')
+    })()
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_pending_file_index ON turns(conversation_id) WHERE file_index_current = 0;
+    CREATE TABLE IF NOT EXISTS chat_overview_dirty (
+      turn_id TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE, conversation_id TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_overview_dirty ON chat_overview_dirty(conversation_id);
+    CREATE TABLE IF NOT EXISTS chat_overview_edits (
+      turn_id TEXT NOT NULL REFERENCES turns(id) ON DELETE CASCADE, conversation_id TEXT NOT NULL,
+      target TEXT NOT NULL, project_path TEXT NOT NULL, additions INTEGER NOT NULL, deletions INTEGER NOT NULL,
+      PRIMARY KEY(turn_id, target, project_path)
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_overview_files ON chat_overview_edits(conversation_id, target);
+    CREATE TABLE IF NOT EXISTS chat_change_versions (conversation_id TEXT PRIMARY KEY, version INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS chat_changes_turn_created AFTER INSERT ON turns BEGIN
+      INSERT INTO chat_change_versions VALUES (NEW.conversation_id, 1)
+      ON CONFLICT(conversation_id) DO UPDATE SET version = version + 1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS chat_changes_turn_deleted AFTER DELETE ON turns BEGIN
+      INSERT INTO chat_change_versions VALUES (OLD.conversation_id, 1)
+      ON CONFLICT(conversation_id) DO UPDATE SET version = version + 1;
+    END;
+  `)
   migrateTurnFileChangesLayout(db)
   db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_snapshot_path ON turn_file_changes(turn_id, snapshot_scope, project_path, path, tool_id);
     CREATE INDEX IF NOT EXISTS idx_agent_chat_turn_file_changes_turn ON turn_file_changes(turn_id, seq);
     CREATE INDEX IF NOT EXISTS idx_agent_chat_turn_file_changes_project ON turn_file_changes(project_path, turn_id);
   `)
   ensureSubagentThreadIndex(db)
+  if (!hasColumn(db, 'turns', 'remote_host')) {
+    db.exec('ALTER TABLE turns ADD COLUMN remote_host TEXT')
+  }
   if (!hasColumn(db, 'turns', 'reported_run_id')) {
     db.exec('ALTER TABLE turns ADD COLUMN reported_run_id TEXT')
   }

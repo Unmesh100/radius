@@ -171,30 +171,37 @@
             }
           ],
           "segmentControlWidth": 224
+        },
+        {
+          "id": "sidebar-position",
+          "kind": "info",
+          "label": "Sidebar position",
+          "segmentControlWidth": 236,
+          "segmentOptions": [
+            {
+              "id": "left",
+              "label": "Left",
+              "selected": true,
+              "actionPayload": {
+                "type": "update-preference",
+                "key": "sidebarOnRight",
+                "value": false
+              }
+            },
+            {
+              "id": "right",
+              "label": "Right",
+              "selected": false,
+              "actionPayload": {
+                "type": "update-preference",
+                "key": "sidebarOnRight",
+                "value": true
+              }
+            }
+          ]
         }
       ],
-      "tabs": {
-        "layoutOptions": [
-          {
-            "id": "top-of-window",
-            "label": "Top of Window",
-            "imagePath": "@assets/settings/tabs/top_window_tabs.png",
-            "disabled": true,
-            "badgeLabel": "Coming soon"
-          },
-          {
-            "id": "sidebar",
-            "label": "Sidebar",
-            "imagePath": "@assets/settings/tabs/sidebar_tabs.png",
-            "selected": true,
-            "actionPayload": {
-              "type": "update-preference",
-              "key": "tabLayout",
-              "value": "sidebar"
-            }
-          }
-        ]
-      }
+      "tabs": {}
     },
     "privacy": {
       "id": "privacy",
@@ -896,29 +903,37 @@
             }
           ],
           "segmentControlWidth": 224
+        },
+        {
+          "id": "sidebar-position",
+          "kind": "info",
+          "label": "Sidebar position",
+          "segmentControlWidth": 236,
+          "segmentOptions": [
+            {
+              "id": "left",
+              "label": "Left",
+              "selected": true,
+              "actionPayload": {
+                "type": "update-preference",
+                "key": "sidebarOnRight",
+                "value": false
+              }
+            },
+            {
+              "id": "right",
+              "label": "Right",
+              "selected": false,
+              "actionPayload": {
+                "type": "update-preference",
+                "key": "sidebarOnRight",
+                "value": true
+              }
+            }
+          ]
         }
       ],
       "tabs": {
-        "layoutOptions": [
-          {
-            "id": "top-of-window",
-            "label": "Top of Window",
-            "imagePath": "@assets/settings/tabs/top_window_tabs.png",
-            "disabled": true,
-            "badgeLabel": "Coming soon"
-          },
-          {
-            "id": "sidebar",
-            "label": "Sidebar",
-            "imagePath": "@assets/settings/tabs/sidebar_tabs.png",
-            "selected": true,
-            "actionPayload": {
-              "type": "update-preference",
-              "key": "tabLayout",
-              "value": "sidebar"
-            }
-          }
-        ],
         "appIconOptions": [
           {
             "id": "powder",

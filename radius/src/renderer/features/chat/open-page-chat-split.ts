@@ -3,7 +3,7 @@ import {
   browserShellTabExtrasStore,
   type BrowserShellTabExtras,
 } from '@renderer/features/tabs/state/tab-extras-store'
-import { buildRadiusCoreChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
+import { buildRadiusCoreChatPageUrl, parseChatPageUrl, withInitialChatComposerFocus } from '@shared/chat/chat-url'
 import { withChatPageContextSeed, type ChatPageContextSeed } from '@shared/chat/chat-page-context'
 import { rendererChatRuntimeService } from './host/renderer-chat-runtime-service'
 import { rendererChatConversationService } from './host/renderer-chat-conversation-service'
@@ -56,7 +56,7 @@ export async function openPageChatSplit(
   // The new document needs its card before the native create ACK and the
   // first host snapshot. Tab extras below remain the durable host projection.
   const url = withWorkspaceTabPresentation(
-    withChatPageContextSeed(buildRadiusCoreChatPageUrl(chatId), chatPageContext), scope,
+    withChatPageContextSeed(withInitialChatComposerFocus(buildRadiusCoreChatPageUrl(chatId)), chatPageContext), scope,
   )
   let createdTabId: number | undefined
   try {

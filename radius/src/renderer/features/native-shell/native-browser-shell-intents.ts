@@ -667,6 +667,8 @@ export async function dispatchNativeBrowserShellIntent({
     case 'open-profile-menu':
       effects.openProfileMenu(intent)
       return accepted()
+    case 'warm-space':
+      return rejected('Space prewarming belongs to the native window.')
     case 'select-space':
       if (!state.spaces?.some(space => space.id === intent.spaceId) || !effects.selectSpace) {
         return rejected('The requested Space is no longer available.')

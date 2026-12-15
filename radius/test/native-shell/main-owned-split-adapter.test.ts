@@ -27,15 +27,17 @@ test('managed split adapters dispatch without a renderer content binding and nev
     await service.splitTabWithTab(2, 'left')
     await service.moveSplitTab(2, 'right')
     await service.separateTabFromSplit(2, { wholeSplit: true })
+    await service.focusAdjacentSplitPane('up')
     assert.deepEqual(commands, [
       { type: 'capability', capability: 'splits', command: 'open-picker', argument: { tabId: 1, direction: 'down', expectedRevision: 12, expectedLayoutRevision: 8 } },
       { type: 'capability', capability: 'splits', command: 'drop', argument: { tabId: 1, targetTabId: 2, direction: 'left', expectedRevision: 12, expectedLayoutRevision: 8 } },
       { type: 'capability', capability: 'splits', command: 'move', argument: { tabId: 2, direction: 'right', expectedRevision: 12, expectedLayoutRevision: 8 } },
       { type: 'capability', capability: 'splits', command: 'separate', argument: { tabId: 2, wholeSplit: true, expectedRevision: 12, expectedLayoutRevision: 8 } },
+      { type: 'capability', capability: 'splits', command: 'focus-adjacent', argument: 'up' },
     ])
     rejected = true
     await assert.rejects(service.moveSplitTab(2, 'left'), /native split rejected/)
-    assert.equal(commands.length, 5)
+    assert.equal(commands.length, 6)
     rejected = false
     const callbacks: number[] = []
     assert.equal(await service.splitTabWithUrl('https://example.test/', 'down', {

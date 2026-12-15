@@ -9,12 +9,12 @@ export function getChatInputBackingBottomExtensionPx(
   return Math.max(0, Math.ceil(inputFrameRect.bottom - inputShellAnchorRect.bottom))
 }
 
-export function measureChatInputBackingBottomExtensionPx(inputFrame: HTMLElement): number {
+function measureChatInputBackingBottomExtensionPx(inputFrame: HTMLElement, frameRect: BottomEdgeRect): number {
   const inputShellAnchor = inputFrame.querySelector<HTMLElement>('[data-chat-input-shell-anchor]')
   if (!inputShellAnchor) return 0
 
   return getChatInputBackingBottomExtensionPx(
-    inputFrame.getBoundingClientRect(),
+    frameRect,
     inputShellAnchor.getBoundingClientRect(),
   )
 }
@@ -44,4 +44,22 @@ export function measureStartGreetingBottomInsetPx(
     inputFrameHeight,
     suggestion.getBoundingClientRect().height + (Number.isFinite(marginBottom) ? marginBottom : 0),
   )
+}
+
+/** Use the same measurements before and after editor handoff. Read all bounds
+ * before writing styles so a resize never needs a second layout for these insets. */
+export function syncChatInputFrameGeometry(
+  surface: HTMLElement,
+  inputFrame: HTMLElement,
+  bottomInsetExtra = 0,
+): void {
+  const frame = inputFrame.getBoundingClientRect()
+  const height = Math.ceil(frame.height)
+  const backing = measureChatInputBackingBottomExtensionPx(inputFrame, frame)
+  const greeting = measureStartGreetingBottomInsetPx(inputFrame, frame.height)
+
+  surface.style.setProperty('--chat-input-frame-height', `${height}px`)
+  surface.style.setProperty('--chat-start-greeting-bottom-inset', `${greeting}px`)
+  surface.style.setProperty('--chat-input-backing-bottom-extension', `${backing}px`)
+  surface.style.setProperty('--chat-transcript-bottom-inset', `${Math.max(height + bottomInsetExtra + 16, 96)}px`)
 }

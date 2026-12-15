@@ -14,10 +14,13 @@ export interface NativeSessionWindow {
   on(event: string, listener: (...args: unknown[]) => void): unknown
   removeListener(event: string, listener: (...args: unknown[]) => void): unknown
   getBrowserTabModelSnapshot(): BrowserWindowModel
+  getBrowserTabIds(): number[]
+  hasBrowserTab(tabId: number): boolean
+  getBrowserTabObservationToken(): string | null
   getBrowserTabClosePlan?(tabId: number, mode: 'other' | 'right'): { tabIds: number[]; expectedModelRevision: string } | null
   getBrowserTabGroupClosePlan?(groupId: number, mode: 'other' | 'right' | 'members'): NativeClosePlan | null
   getBrowserTabCellClosePlan?(tabId: number, cellId: string): NativeClosePlan | null
-  getBrowserTab(tabId: number): { id: number; webContentsHandleId: number; focused?: boolean; loading?: boolean } | null
+  getBrowserTab(tabId: number): { id: number; webContentsHandleId: number; focused?: boolean; loading?: boolean; url?: string } | null
   getBrowserTabGroups(): BrowserGroupObservation[]
   updateBrowserTabGroup(groupId: number, options: { collapsed?: boolean; title?: string; metadata?: unknown }): BrowserGroupObservation | null
   deleteBrowserTabGroup?(groupId: number): boolean
@@ -109,12 +112,18 @@ export function resolveCloseCommand(window: Pick<NativeSessionWindow, 'getBrowse
 }
 
 export function electronWindowDriver(window: NativeSessionWindow, policy: WindowSessionPolicy): BrowserWindowDriver {
-  for (const key of ['getBrowserTabModelSnapshot', 'applyBrowserTabModelTransaction', 'requestCloseBrowserTab'] as const) {
+  for (const key of ['getBrowserTabModelSnapshot', 'getBrowserTabObservationToken', 'applyBrowserTabModelTransaction', 'requestCloseBrowserTab'] as const) {
     if (typeof window[key] !== 'function') throw Error(`The Electron fork must provide BrowserWindow.${key}()`)
   }
   const assertLive = () => { if (window.isDestroyed()) throw Error('Browser window is closed') }
   return {
     read: () => { assertLive(); return window.getBrowserTabModelSnapshot() },
+    observationToken: () => {
+      assertLive()
+      const token = window.getBrowserTabObservationToken()
+      if (token !== null && (typeof token !== 'string' || !token)) throw Error('Invalid native tab observation token')
+      return token ?? undefined
+    },
     observe(changed, closed) {
       window.on('browser-tab-model-changed', changed)
       window.on('closed', closed)

@@ -33,6 +33,7 @@ export type {
   TabLayoutPreference,
   SettingsWindowShowOptions,
   ThemePreference,
+  LocalePreference,
   PreferredEditor,
   BookmarkBarVisibilityPreference,
   ChatEnterDuringTurnPreference,

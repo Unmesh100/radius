@@ -23,6 +23,7 @@ import {
   makeTargetKey,
   patchSummarySuccess,
   selectAutoLoadFileIndexes,
+  summarizeDiffLineStats,
   updateFileLoad,
 } from '../../src/renderer/features/project-git/diff/lib/project-git-diff-data-state.ts'
 import {
@@ -132,6 +133,17 @@ test('summary success materializes selected files and totals', () => {
   assert.equal(state.files.length, 2)
   assert.deepEqual(state.files.map((file) => file.path), ['src/a.ts', 'src/b.ts'])
   assert.deepEqual(state.summariesByTargetKey[targetKey].totals, { additions: 5, deletions: 1 })
+})
+
+test('diff line totals exclude binary files and mark missing text stats as partial', () => {
+  const files = createFileEntries([
+    makeFile({ additions: 12, deletions: 3 }),
+    makeFile({ path: 'icon.png', isBinary: true, hasLineStats: false }),
+    makeFile({ path: 'pending.ts', hasLineStats: false }),
+  ], 'branch', 'target', {}, {})
+  const totals = { additions: 12, deletions: 3 }
+  assert.deepEqual(summarizeDiffLineStats(files.slice(0, 2)), { totals, partialTotals: false })
+  assert.deepEqual(summarizeDiffLineStats(files), { totals, partialTotals: true })
 })
 
 test('summary failure preserves the previous visible summary for the target', () => {

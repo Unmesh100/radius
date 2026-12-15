@@ -8,6 +8,7 @@ final class RadiusNativeFloatingSidebarBackdrop: NSView {
   // Match the page beneath the drawer so its corners cannot peek through.
   static let cornerRadius = RadiusNativePageCorners.radius
   static let windowInset = RadiusNativeBrowserGeometryEngine.outerInset
+  static let rightWindowInset: CGFloat = 2
   // Docked rows have this glass gap before the browser card. Carry it into
   // the floating card as trailing space, without changing content widths.
   static let trailingSpace: CGFloat = RadiusNativeBrowserGeometryEngine.outerInset

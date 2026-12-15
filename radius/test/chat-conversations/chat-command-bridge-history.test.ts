@@ -38,9 +38,10 @@ test('bootstrap retries share history, completed ready replays reuse it, and rel
   const selected = { conversation: { id: 'chat', label: 'test' } }
   const sandbox = {
     completedConversationLookups: new Set(),
+    deliveredSnapshot: { supportsMessageReferences: true, messageRevision: 'previous' },
     pendingHistoryLoads: new Map(), loadedHistorySessions: new Set(), initializingHistorySessions: new Set(['key']),
     historyBindingGeneration: 0, boundSessionKey: 'key', disposed: false,
-    readyHandledForCurrentLoad: false, lastObservedReady: false, turnHydrationMode: 'surface-owned',
+    readyHandledForCurrentLoad: false, lastObservedReady: false,
     hasReadyChatDocument: false, pageReadyForDocument: true, hostReadySnapshotFallbackTimer: null,
     clearTimeout,
     getTab: () => ({ url: 'radius://chat/?id=chat' }), sessionKeyForContext: () => 'key',
@@ -74,6 +75,8 @@ test('bootstrap retries share history, completed ready replays reuse it, and rel
   assert.equal(reads, 1, 'initial document commit preserves prefetched history')
   sandbox.documentReady()
   sandbox.documentChanged()
+  assert.equal(sandbox.deliveredSnapshot.messageRevision, undefined)
+  assert.equal(sandbox.deliveredSnapshot.supportsMessageReferences, false)
   const documentReload = load()
   assert.equal(reads, 2, 'committed document replacement invalidates even without ready=false')
   resolveLoad({ messages: [{ id: 'one', role: 'assistant', parts: [] }] })

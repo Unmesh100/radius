@@ -136,7 +136,10 @@ export default defineConfig({
     extensions: [...RADIUS_VITE_RESOLVE_EXTENSIONS],
     dedupe: [...RADIUS_VITE_DEDUPE],
   },
-  define: rendererSentryDefines,
+  define: {
+    ...rendererSentryDefines,
+    __RADIUS_SPLIT_REPLAY__: JSON.stringify(PAGE === 'chat'),
+  },
   plugins: [
     initialPageLoading(),
     react(),

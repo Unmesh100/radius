@@ -20,13 +20,6 @@ struct RadiusNativeBrowserCardTheme: Equatable, Sendable {
     dark ? [shadow(0, 1, 3, 0.28), shadow(0, 5, 16, 0.24)]
       : [shadow(0, 1, 2, 0.07), shadow(0, 5, 16, 0.08)]
   }
-  var cellShadows: [RadiusNativeShadowStyle] {
-    dark ? insetCardShadows : [shadow(0, 1, 2, 0.035), shadow(0, 3, 10, 0.04)]
-  }
-  var insetCardShadows: [RadiusNativeShadowStyle] {
-    dark ? [shadow(1, 0, 3, 0.10), shadow(0, 1, 3, 0.12), shadow(0, 2, 6, 0.08)]
-      : [shadow(1, 0, 3, 0.03), shadow(0, 1, 3, 0.04), shadow(0, 2, 6, 0.03)]
-  }
   private func shadow(_ x: Double, _ y: Double, _ blur: Double, _ alpha: Double) -> RadiusNativeShadowStyle {
     .init(blur: blur, offsetX: x, offsetY: y, color: .black.withAlpha(alpha))
   }
@@ -47,7 +40,6 @@ struct RadiusNativeBrowserCardPaint: Equatable, Sendable {
   let separatorColor: RadiusNativeRGBA
   let topEdge: RadiusNativeRGBA
   let bottomEdge: RadiusNativeRGBA
-  let clipToFrame: Bool
 }
 
 struct RadiusNativeBrowserCardFocusRing: Equatable, Sendable {
@@ -106,8 +98,7 @@ struct RadiusNativeBrowserCardChromePlan: Equatable, Sendable {
         fullscreen: false, split: false, hasToolbar: geometry.toolbarFrame != nil)))
       cards.append(card(key: "single", frame: frame, radius: RadiusNativePageCorners.radius, theme: theme,
         header: geometry.toolbarFrame, hasSeparator: false,
-        borderWidth: 0, shadows: theme.outerShadows,
-        shadowRadius: 8, clipToFrame: false))
+        borderWidth: 0))
     } else {
       guard panes.count >= 2, contexts.count == panes.count, splitViewports.count == panes.count,
         Set(panes.map(\.cellId)).count == panes.count,
@@ -138,8 +129,7 @@ struct RadiusNativeBrowserCardChromePlan: Equatable, Sendable {
         cards.append(card(key: RadiusNativeURLBarTarget(tabID: pane.tabId, cellID: pane.cellId).identity,
           frame: pane.frame, radius: RadiusNativePageCorners.radius, theme: theme,
           header: header, hasSeparator: false,
-          borderWidth: 1, shadows: pane.focused ? [] : theme.cellShadows,
-          shadowRadius: pane.focused ? 2 : 6, clipToFrame: true, focused: pane.focused))
+          borderWidth: 1, focused: pane.focused))
         if pane.focused {
           guard focus == nil, pane.tabId == activeTabID else { return nil }
           focus = .init(frame: pane.frame, accent: accent.withAlpha(accent.alpha*0.54))
@@ -179,23 +169,21 @@ struct RadiusNativeBrowserCardChromePlan: Equatable, Sendable {
       corners: RadiusNativePageCorners.viewport(fullscreen: false, split: false, hasToolbar: false))
     return .init(bounds: geometry.windowContentBounds, frame: frame,
       cards: [card(key: "empty-window", frame: frame, radius: RadiusNativePageCorners.radius,
-        theme: theme, header: nil, hasSeparator: false, borderWidth: 0,
-        shadows: theme.outerShadows, shadowRadius: 8, clipToFrame: false)],
+        theme: theme, header: nil, hasSeparator: false, borderWidth: 0)],
       focusRing: nil, protectedContent: [frame],
       paintRegions: regions(in: paintBounds, excluding: [frame]), contentClips: [clip])
   }
 
   private static func card(key: String, frame: CGRect, radius: CGFloat, theme: RadiusNativeBrowserCardTheme,
-    header: CGRect?, hasSeparator: Bool, borderWidth: CGFloat, shadows: [RadiusNativeShadowStyle],
-    shadowRadius: CGFloat, clipToFrame: Bool, focused: Bool = false) -> RadiusNativeBrowserCardPaint {
+    header: CGRect?, hasSeparator: Bool, borderWidth: CGFloat, focused: Bool = false) -> RadiusNativeBrowserCardPaint {
     let border = theme.urlTheme.subtleBorder
     return .init(key: key, frame: frame, radius: radius, fill: theme.pane,
       border: focused ? .clear : border.withAlpha(border.alpha*0.55), borderWidth: borderWidth,
-      shadows: shadows, shadowRadius: shadowRadius, header: header,
+      shadows: theme.outerShadows, shadowRadius: 8, header: header,
       headerFill: theme.urlTheme.chrome,
       separator: header.flatMap { hasSeparator && $0.height >= 1
         ? CGRect(x: $0.minX, y: $0.maxY-1, width: $0.width, height: 1) : nil },
-      separatorColor: border, topEdge: theme.topEdge, bottomEdge: theme.bottomEdge, clipToFrame: clipToFrame)
+      separatorColor: border, topEdge: theme.topEdge, bottomEdge: theme.bottomEdge)
   }
 
   static func valid(_ rect: CGRect) -> Bool {
@@ -288,6 +276,7 @@ struct RadiusNativeBrowserCardPresentationGate {
   private var accepted: Token?
   private var completed: Token?
   var mayPaint: Bool { pending != nil && pending == accepted }
+  var pendingRejected: Bool { pending != nil && pending == completed && pending != accepted }
   mutating func prepare(_ token: Token) {
     if pending != token { completed = nil; accepted = nil }
     pending = token

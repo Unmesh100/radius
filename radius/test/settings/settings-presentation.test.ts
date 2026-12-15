@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { arrangeNativeSettingsPanes } from '../../src/shared/settings/presentation'
-import { normalizeSettingsSection, SETTINGS_NATIVE_TOOLBAR_ITEMS } from '../../src/shared/settings/registry'
+import { getNativeToolbarItemIdForSection, getSettingsGroupForSection, normalizeSettingsSection, SETTINGS_NATIVE_TOOLBAR_ITEMS } from '../../src/shared/settings/registry'
 import type { NativeSettingsPaneSnapshot, SettingsSectionId } from '../../src/shared/settings/types'
 
 test('settings reorganization preserves control payloads and separates tasks', () => {
@@ -36,8 +36,13 @@ test('sidebar exposes task pages and legacy visual links reach Appearance', () =
   assert.equal(normalizeSettingsSection('layout'), 'appearance')
   assert.equal(normalizeSettingsSection('advanced'), 'advanced')
   assert.equal(normalizeSettingsSection(), 'general')
+  assert.equal(normalizeSettingsSection('field'), 'command-palette')
+  assert.equal(normalizeSettingsSection('search-sites'), 'command-palette')
+  assert.equal(SETTINGS_NATIVE_TOOLBAR_ITEMS.find(item => item.paneId === 'command-palette')?.label, 'Field')
+  assert.equal(getSettingsGroupForSection('search-sites'), 'command-palette')
+  assert.equal(getNativeToolbarItemIdForSection('search-sites'), 'command-palette')
   assert.deepEqual(SETTINGS_NATIVE_TOOLBAR_ITEMS.map(item => item.paneId), [
-    'general', 'appearance', 'sync', 'shortcuts', 'chat', 'spaces', 'profiles', 'autofill', 'privacy', 'extensions', 'advanced', 'about',
+    'general', 'appearance', 'command-palette', 'sync', 'shortcuts', 'chat', 'spaces', 'profiles', 'autofill', 'privacy', 'extensions', 'advanced', 'about',
   ])
 })
 

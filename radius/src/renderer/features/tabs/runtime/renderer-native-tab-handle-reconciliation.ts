@@ -117,6 +117,7 @@ export function reconcileNativeTabHandles(
 ): RendererNativeTabHandleReconciliationResult {
   const beforeHandles = [...manager.list()]
   const beforeIds = beforeHandles.map((handle) => handle.id)
+  const knownById = new Map(beforeHandles.map((handle) => [handle.id, handle]))
   const candidateNativeIds = input.nativeSnapshot?.ids ?? input.webContentsIds
   const candidateNativeIdSet = candidateNativeIds ? new Set(candidateNativeIds) : null
   const snapshotStatesById = new Map<number, WebContentsObservedState>(
@@ -124,11 +125,10 @@ export function reconcileNativeTabHandles(
   )
   const unresolvedVisibleIds = (input.nativeSnapshot
     ? missingNativeVisibleTabHandleIds(beforeHandles, input.nativeSnapshot)
-    : (candidateNativeIds ?? []).filter(id => !beforeIds.includes(id))
+    : (candidateNativeIds ?? []).filter(id => !knownById.has(id))
   ).filter(id => !input.isClosing(id) && !input.tearOutInFlightTabIds.has(id))
   let rawNativeHandles: readonly WebContentsHandle[] | null = null
   if (input.namespace) {
-    const knownById = new Map(beforeHandles.map((handle) => [handle.id, handle]))
     if (candidateNativeIdSet) {
       const resolvedVisibleHandles = unresolvedVisibleIds.length > 0
         ? input.namespace.fromIds(unresolvedVisibleIds, {
@@ -143,12 +143,21 @@ export function reconcileNativeTabHandles(
             return known && !known.isDestroyed ? known : handle
           })
         : []
-      rawNativeHandles = [
+      const uniqueHandles: WebContentsHandle[] = []
+      const seenIds = new Set<number>()
+      for (const handle of [
         ...beforeHandles.filter((handle) => !handle.isDestroyed && candidateNativeIdSet.has(handle.id)),
         ...resolvedVisibleHandles,
-      ].filter((handle, index, handles) => (
-        handles.findIndex((candidate) => candidate.id === handle.id) === index
-      ))
+      ]) {
+        const id = handle.id
+        // Preserve the first handle, including preference for a live known
+        // handle, without searching the entire combined list for every entry.
+        // NaN never matched the previous strict-equality findIndex predicate.
+        if (Number.isNaN(id) || seenIds.has(id)) continue
+        seenIds.add(id)
+        uniqueHandles.push(handle)
+      }
+      rawNativeHandles = uniqueHandles
     } else {
       try {
         rawNativeHandles = input.namespace.getAll({ adopt: true }).map((handle) => {

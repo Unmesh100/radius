@@ -119,13 +119,16 @@ final class RadiusNativeTabSelectionGlassTests: XCTestCase {
       let glass = try XCTUnwrap(background.glassView)
       let layers = try XCTUnwrap(background.layer?.sublayers)
       let fill = try XCTUnwrap(layers.compactMap { $0 as? CAGradientLayer }.first)
-      let rim = try XCTUnwrap(layers.compactMap { $0 as? CAGradientLayer }.last)
+      var paintedLayers: [CALayer]?
       for (reduceTransparency, increaseContrast) in [(true, false), (false, true), (true, true)] {
         background.applyEnvironment(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
+        let currentLayers = try XCTUnwrap(background.layer?.sublayers)
+        if let paintedLayers { XCTAssertEqual(currentLayers, paintedLayers) } else { paintedLayers = currentLayers }
         XCTAssertTrue(glass.isHidden)
         XCTAssertFalse(fill.isHidden)
         XCTAssertTrue(try XCTUnwrap(fill.colors as? [CGColor]).allSatisfy { $0.alpha == 1 })
         if increaseContrast {
+          let rim = try XCTUnwrap(currentLayers.compactMap { $0 as? CAGradientLayer }.last)
           XCTAssertTrue(try XCTUnwrap(rim.colors as? [CGColor]).allSatisfy { $0.alpha == 0.65 })
         }
       }
@@ -133,7 +136,7 @@ final class RadiusNativeTabSelectionGlassTests: XCTestCase {
       XCTAssertTrue(background.glassView === glass)
       XCTAssertFalse(glass.isHidden)
       XCTAssertTrue(fill.isHidden)
-      XCTAssertEqual(background.layer?.sublayers, layers)
+      XCTAssertEqual(background.layer?.sublayers, paintedLayers)
       XCTAssertTrue(layers.allSatisfy { $0.animationKeys()?.isEmpty ?? true })
     }
   }

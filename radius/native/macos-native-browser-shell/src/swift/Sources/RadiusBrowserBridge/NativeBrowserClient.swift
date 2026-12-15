@@ -731,11 +731,17 @@ public final class NativeBrowserClient {
       api.present_pane_transition != nil
   }
   public static var supportsPaneTransition: Bool {
+    supportsPaneTransitionCapability(UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_TRANSITION))
+  }
+  public static var supportsPaneResizeHandoff: Bool {
+    supportsPaneTransitionCapability(UInt64(ELECTRON_NATIVE_BROWSER_CAP_PANE_RESIZE_HANDOFF))
+  }
+  private static func supportsPaneTransitionCapability(_ capability: UInt64) -> Bool {
     guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "ElectronNativeBrowserBridgeGetAPI") else { return false }
     let get = unsafeBitCast(symbol, to: ElectronNativeBrowserGetAPIFn.self)
     guard let pointer = get(UInt32(ELECTRON_NATIVE_BROWSER_ABI_V1), UInt32(minimumAPISize)),
       let api = try? copyAPI(pointer) else { return false }
-    return hasPaneTransitionAPI(api)
+    return hasPaneTransitionAPI(api) && api.capabilities & capability != 0
   }
   func withPaneTransitionAPI<T>(_ body: (ElectronNativeBrowserAPIv1, OpaquePointer) throws -> T) throws -> T {
     guard let host, shutdownTask == nil else { throw NativeBrowserClientError.closed }

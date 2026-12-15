@@ -2,6 +2,21 @@ import XCTest
 @testable import RadiusNativeTabs
 
 final class RadiusNativePerformanceTraceTests: XCTestCase {
+  func testPaneWaitRetainsLayoutFenceWithoutInventingModelRevisionOrDisplayProof() async {
+    await MainActor.run {
+      var now: UInt64 = 10
+      let trace = RadiusNativePerformanceTrace(enabled: true, clock: { now })
+      let start = trace.beginSpan()
+      now = 90
+      trace.finishSpan(.paneResizeWait, startedAt: start, nativeRevision: nil, nativeLayoutRevision: 42)
+      let sample = trace.snapshot().samples.first
+      XCTAssertEqual(sample?.durationNanoseconds, 80)
+      XCTAssertEqual(sample?.nativeLayoutRevision, 42)
+      XCTAssertNil(sample?.nativeRevision)
+      XCTAssertFalse(trace.snapshot().containsVisibleFrameEvidence)
+    }
+  }
+
   func testDisabledTraceDoesNotReadClockOrAllocateSamples() async {
     await MainActor.run {
       var reads = 0

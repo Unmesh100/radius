@@ -101,24 +101,26 @@ test('sidebar Update and Restart controls show only actionable updates, progress
 
 test('native updater presents every lifecycle state using updater capabilities', () => {
   const cases = [
-    [{}, 'check-for-updates', 'Check for Updates…', true, 'none'],
-    [{ status: 'checking' }, 'check-for-updates', 'Checking for Updates…', false, 'loading'],
-    [{ status: 'no-update' }, 'check-for-updates', 'Check for Updates…', true, 'success'],
-    [{ status: 'update-available', canDownload: true }, 'download-update', 'Update and Restart', true, 'none'],
-    [{ status: 'forced-update-required', canDownload: true }, 'download-update', 'Update and Restart', true, 'none'],
-    [{ status: 'downloading', progress: 42.6, canDownload: true }, 'check-for-updates', 'Downloading Update 43%…', false, 'loading'],
-    [{ status: 'downloaded', canInstall: true }, 'install-update', 'Restart to Update', true, 'none'],
-    [{ status: 'ready-to-install', canInstall: true }, 'install-update', 'Restart to Update', true, 'none'],
-    [{ status: 'installing', canInstall: true }, 'check-for-updates', 'Installing Update…', false, 'loading'],
-    [{ status: 'error', error: 'Offline' }, 'check-for-updates', 'Check for Updates…', true, 'none'],
-    [{ status: 'error', canDownload: true }, 'download-update', 'Retry Update and Restart', true, 'none'],
+    [{}, 'check-for-updates', 'Check for Updates…', true],
+    [{ status: 'checking' }, 'check-for-updates', 'Checking for Updates…', false],
+    [{ status: 'no-update' }, 'check-for-updates', 'Check for Updates…', true],
+    [{ status: 'update-available', canDownload: true }, 'download-update', 'Update and Restart', true],
+    [{ status: 'forced-update-required', canDownload: true }, 'download-update', 'Update and Restart', true],
+    [{ status: 'downloading', progress: 42.6, canDownload: true }, 'check-for-updates', 'Downloading Update 43%…', false],
+    [{ status: 'downloaded', canInstall: true }, 'install-update', 'Restart to Update', true],
+    [{ status: 'ready-to-install', canInstall: true }, 'install-update', 'Restart to Update', true],
+    [{ status: 'installing', canInstall: true }, 'check-for-updates', 'Installing Update…', false],
+    [{ status: 'error', error: 'Offline' }, 'check-for-updates', 'Check for Updates…', true],
+    [{ status: 'error', canDownload: true }, 'download-update', 'Retry Update and Restart', true],
   ]
-  for (const [patch, action, label, enabled, accessory] of cases) {
+  for (const [patch, action, label, enabled] of cases) {
     const result = getNativeUpdatePresentation(state(patch))
     assert.equal(result.action, action, patch.status)
     assert.equal(result.buttonLabel, label, patch.status)
     assert.equal(result.enabled, enabled, patch.status)
-    assert.equal(result.statusAccessory, accessory, patch.status)
+    const row = presentationModule.generalSettingsUpdateRow(state(patch))
+    assert.equal(row.statusAccessory, undefined, patch.status)
+    assert.ok(!row.reserveStatusAccessory, patch.status)
   }
 })
 
@@ -195,7 +197,7 @@ test('native update refresh patches only update rows and preserves channel selec
   assert.deepEqual(unlisted.segmentOptions.map(option => option.selected), [false, false, false])
   assert.equal(unlisted.description, '')
   assert.equal(updated.panes.general.rows[0].buttonLabel, 'Downloading Update 37%…')
-  assert.equal(updated.panes.general.rows[0].reserveStatusAccessory, true)
+  assert.equal(updated.panes.general.rows[0].buttonEnabled, false)
 })
 
 test('native progress refresh avoids auth probes and slow snapshots cannot rewind updater state', async () => {
@@ -227,6 +229,11 @@ test('native progress refresh avoids auth probes and slow snapshots cannot rewin
   builds[1](settingsSnapshot())
   await new Promise(setImmediate)
   assert.equal(published.at(-1).panes.general.rows[0].actionPayload.type, 'install-update')
+  current = state({ status: 'no-update' })
+  presenter.refreshUpdateState(current, true)
+  assert.equal(published.at(-1).showUpToDateToast, true)
+  presenter.refreshUpdateState(current)
+  assert.equal(published.at(-1).showUpToDateToast, undefined, 'a background refresh cannot replay the confirmation')
   presenter.close()
   const count = published.length
   presenter.refreshUpdateState(state({ status: 'no-update' }))

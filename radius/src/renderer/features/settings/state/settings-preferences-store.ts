@@ -11,6 +11,8 @@ import {
   type AgentPermissionSetting,
 } from '@shared/chat/agent-permission-settings'
 import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { isSupportedLocale, syncRadiusLanguage } from '@shared/i18n'
+import { initRadiusReactI18n } from '@shared/i18n/react'
 import type { ChatEnterDuringTurnPreference } from '@shared/settings/contracts'
 import {
   parseChatLastUsedRuntimeMemory,
@@ -156,20 +158,38 @@ const INITIAL_SETTINGS_PREFERENCES_SNAPSHOT: SettingsPreferencesSnapshot = {
 
 type BrowserShellSettingsApi = Pick<
   Window['browserShell'],
-  'getSettingsPreferences' | 'getSettingsPreferencesSync' | 'onSettingsPreferencesUpdated'
+  'getSettingsPreferences' | 'onSettingsPreferencesUpdated'
 >
 
+/**
+ * The live store only needs the async read and the update subscription. The
+ * extension-hosted internal pages (browser-shell-shim) expose exactly those
+ * and no synchronous read, so requiring `getSettingsPreferencesSync` here
+ * would leave those pages unhydrated and their renderer language stuck at
+ * English. The sync read is an optional boot seed handled separately below.
+ */
 function getBrowserShellSettingsApi(): BrowserShellSettingsApi | null {
   if (typeof window === 'undefined') return null
   const api = window.browserShell
   if (
-    typeof api?.getSettingsPreferencesSync !== 'function' ||
     typeof api?.getSettingsPreferences !== 'function' ||
     typeof api.onSettingsPreferencesUpdated !== 'function'
   ) {
     return null
   }
   return api
+}
+
+initRadiusReactI18n()
+
+export function syncRendererLanguage(preferences: Record<string, unknown>): void {
+  if (isSupportedLocale(preferences.resolvedLanguage)) {
+    syncRadiusLanguage(preferences.resolvedLanguage)
+    return
+  }
+  const language = typeof preferences.language === 'string' ? preferences.language : undefined
+  const systemLocale = typeof navigator !== 'undefined' ? navigator.language : undefined
+  syncRadiusLanguage(language, systemLocale)
 }
 
 /**
@@ -192,6 +212,7 @@ function readInitialSettingsPreferencesSnapshot(): SettingsPreferencesSnapshot {
   try {
     const preferences = read()
     if (!isRecord(preferences)) return INITIAL_SETTINGS_PREFERENCES_SNAPSHOT
+    syncRendererLanguage(preferences)
     applyRuntimeProviderModelsFromSettingsPreferences(preferences)
     return settingsPreferencesSnapshotFromPreferences(preferences)
   } catch {
@@ -257,6 +278,7 @@ function publishSettingsPreferences(
     ? { ...preferencesWithDefaults, chatLastUsedRuntime: lastUsed }
     : preferencesWithDefaults
 
+  syncRendererLanguage(effectivePreferences)
   applyRuntimeProviderModelsFromSettingsPreferences(effectivePreferences)
   settingsPreferencesExternalStore.setState((previous) =>
     settingsPreferencesSnapshotFromPreferences(effectivePreferences, previous),

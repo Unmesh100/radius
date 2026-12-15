@@ -227,6 +227,16 @@ final class RadiusNativeSpaceBackdropPresentationView: NSView {
     updateLayer()
   }
 
+  func landingLayers(toward destination: RadiusNativeSpaceBackdropAppearance) -> [(CALayer, CGFloat)] {
+    let paints = samples.filter { $0.weight > 0 }
+    // Identical endpoints already paint a constant sum. Only crossfade when
+    // exactly one of the prepared layers owns the destination appearance.
+    guard isReady, paints.count == 2, paints.filter({ $0.appearance == destination }).count == 1 else { return [] }
+    return zip(endpointLayers, paints).map { layer, sample in
+      (layer, sample.appearance == destination ? 1 : 0)
+    }
+  }
+
   override func updateLayer() {
     guard let layer else { return }
     let cache = paintCache, owner = ObjectIdentifier(self)

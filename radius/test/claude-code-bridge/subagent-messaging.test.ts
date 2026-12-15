@@ -185,7 +185,9 @@ test(`child native permission is visible and scoped; exact child name only for $
 
 test('bounded pre-accept cancellation keeps draft unaccepted and frees parent lease without restart', async t => {
   const s = await setup(t, 40)
-  const result = await s.manager.sendSubagentMessage(request)
+  // The child timeout is unref'd; without another handle Node may exit before it fires.
+  const keepAlive = setInterval(() => {}, 1000)
+  const result = await s.manager.sendSubagentMessage(request).finally(() => clearInterval(keepAlive))
   assert.equal(result.ok, false)
   assert.match(result.error!, /limit/)
   assert.equal(s.client.closed, true)

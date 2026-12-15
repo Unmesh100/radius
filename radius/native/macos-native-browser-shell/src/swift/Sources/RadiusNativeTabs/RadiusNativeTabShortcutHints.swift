@@ -39,21 +39,40 @@ enum RadiusNativeTabShortcutHints {
 /// stays centered on pinned tiles or slightly inset from the close control.
 final class RadiusNativeTabShortcutHintView: NSView {
   private static let trailingInset: CGFloat = 4
-  var number: Int? { didSet { isHidden = number == nil; needsDisplay = true } }
-  var textColor: NSColor = .secondaryLabelColor { didSet { needsDisplay = true } }
-  var dark = false { didSet { needsDisplay = true } }
+  private static var cachedBadgeSizes: [String: NSSize] = [:]
+  var number: Int? {
+    didSet {
+      guard number != oldValue else { return }
+      isHidden = number == nil
+      needsDisplay = true
+    }
+  }
+  var textColor: NSColor = .secondaryLabelColor {
+    didSet { if !textColor.isEqual(oldValue) { needsDisplay = true } }
+  }
+  var dark = false {
+    didSet { if dark != oldValue { needsDisplay = true } }
+  }
   var font = NSFont.systemFont(ofSize: CGFloat(RadiusNativeTabAppearance.radiusDefaults.tabTitleFontSize),
-    weight: .regular) { didSet { needsDisplay = true } }
+    weight: .regular) {
+    didSet { if !font.isEqual(oldValue) { needsDisplay = true } }
+  }
   var badgeSize: NSSize {
+    let key = "\(font.fontName):\(font.pointSize)"
+    if let cached = Self.cachedBadgeSizes[key] { return cached }
     // Reserve the widest digit so a reordered slot cannot resize the keycap.
     let sizes = (1...9).map { ("⌘\($0)" as NSString).size(withAttributes: [.font: font]) }
-    return NSSize(width: ceil(sizes.map(\.width).max() ?? 0) + 8,
+    let computed = NSSize(width: ceil(sizes.map(\.width).max() ?? 0) + 8,
       height: ceil(sizes.map(\.height).max() ?? 0) + 4)
+    Self.cachedBadgeSizes[key] = computed
+    return computed
   }
   func layoutBadge(anchor: NSRect, centered: Bool = false) {
+    guard !isHidden else { return }
     let size = badgeSize
-    frame = NSRect(x: centered ? anchor.midX - size.width / 2 : anchor.maxX - size.width - Self.trailingInset,
+    let next = NSRect(x: centered ? anchor.midX - size.width / 2 : anchor.maxX - size.width - Self.trailingInset,
       y: anchor.midY - size.height / 2, width: size.width, height: size.height)
+    if frame != next { frame = next }
   }
   func titleFrameAvoidingBadge(_ titleFrame: NSRect) -> NSRect {
     guard !isHidden else { return titleFrame }

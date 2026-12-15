@@ -76,14 +76,6 @@ export type RadiusAgentHostClientMessage =
       pi: RadiusAgentHostPiConfig
     }
   | {
-      type: 'prewarm_pi_session'
-      chatId: string
-      cwd: string
-      selectedModel: ParsedPiRuntimeModel
-      runtimeSettings: RadiusAgentHostRuntimeSettings
-      pi: RadiusAgentHostPiConfig
-    }
-  | {
       type: 'generate_pi_title'
       requestId: string
       chatId: string

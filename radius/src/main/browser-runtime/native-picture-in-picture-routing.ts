@@ -3,7 +3,7 @@ import type { EventEmitter } from 'node:events'
 import { onWindowClosed } from './window-lifetime'
 import { PictureInPictureReturnHandler, type PictureInPictureReturnRequest } from './picture-in-picture-return'
 
-type NativeWindow = BrowserWindow & { getBrowserTabModelSnapshot(): { ids: readonly number[] } }
+type NativeWindow = BrowserWindow & { hasBrowserTab(tabId: number): boolean }
 type Capture = (tabId: number) => PictureInPictureReturnRequest | null
 type Owner = { capture: Capture; invalidations: Set<() => void> }
 const owners = new Map<NativeWindow, Owner>()
@@ -18,10 +18,10 @@ function observe(contents: WebContents): void {
     isDestroyed: () => contents.isDestroyed(),
     capture: () => {
       for (const [window, owner] of owners) {
-        if (window.isDestroyed() || !window.getBrowserTabModelSnapshot().ids.includes(contents.id)) continue
+        if (window.isDestroyed() || !window.hasBrowserTab(contents.id)) continue
         const request = owner.capture(contents.id)
         const isCurrent = () => owners.get(window) === owner && !window.isDestroyed()
-          && window.getBrowserTabModelSnapshot().ids.includes(contents.id) && Boolean(request?.isCurrent())
+          && window.hasBrowserTab(contents.id) && Boolean(request?.isCurrent())
         return request && {
           ...request,
           isCurrent,

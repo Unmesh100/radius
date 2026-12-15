@@ -99,6 +99,39 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
     XCTAssertFalse(window.isVisible)
   }
 
+  @MainActor func testProjectSettingsAndNewChatUseMatchingBackgrounds() throws {
+    let header = RadiusNativeGroupHeaderView(rasterizer: RadiusNativeGroupFaviconRasterizer())
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 266, height: 34),
+      styleMask: [.borderless], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = header
+    let group = RadiusNativeTabGroup(id: "group", name: "Radius", tabIds: [1], projectId: "project")
+    for dark in [false, true] {
+      header.apply(.init(group: group, collapsed: false, preview: .init(), projectMenuSectionID: "section"),
+        dark: dark, rowFocused: false, dragging: false, draggingFromThisGroup: false,
+        reducedMotion: true, appearance: .radiusDefaults)
+      header.layoutSubtreeIfNeeded()
+      header.mouseEntered(with: NSEvent())
+      let menu = header.projectMenu
+      let newChat = try XCTUnwrap(header.accessibleControls.last)
+      menu.mouseEntered(with: NSEvent())
+      newChat.mouseEntered(with: NSEvent())
+      let hover = try XCTUnwrap(newChat.layer?.backgroundColor)
+      XCTAssertGreaterThan(hover.alpha, 0)
+      XCTAssertEqual(menu.layer?.backgroundColor, hover)
+      menu.highlight(true)
+      newChat.highlight(true)
+      XCTAssertEqual(menu.layer?.backgroundColor, newChat.layer?.backgroundColor)
+      menu.highlight(false)
+      newChat.highlight(false)
+      menu.mouseExited(with: NSEvent())
+      newChat.mouseExited(with: NSEvent())
+      XCTAssertEqual(menu.layer?.backgroundColor?.alpha, 0)
+      XCTAssertEqual(newChat.layer?.backgroundColor?.alpha, 0)
+    }
+  }
+
   @MainActor func testGroupCloseAndProjectNewTabShareAlignmentAndKeepTheirCommands() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 96),
       styleMask: [.borderless], backing: .buffered, defer: true)

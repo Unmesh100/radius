@@ -276,6 +276,7 @@ function useDismissablePopover<T extends HTMLElement>({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       if (event.key === 'Escape') onClose()
     }
 

@@ -91,6 +91,18 @@ final class RadiusNativeSplitTitleHeader: NSView {
   private var titleTextWidth: CGFloat = 0
   private var pageAppearance: RadiusNativePaneHeaderAppearance?
   private var fallbackDark = false
+  private struct Presentation: Equatable {
+    let title: String
+    let favicon: String?
+    let loading: Bool
+    let streaming: Bool
+    let cellID: String
+    let dark: Bool
+    let splitEnabled: Bool
+    let closeEnabled: Bool
+    let showsInspectorToggle: Bool
+  }
+  private var lastPresentation: Presentation?
   var titleDragRect: CGRect {
     let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle)
     guard !geometry.favicon.isEmpty else { return .zero }
@@ -176,6 +188,16 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   func update(tab: RadiusNativeTab?, cellId: String, dark: Bool, splitEnabled: Bool, closeEnabled: Bool,
               showsInspectorToggle: Bool = false) {
+    let next = Presentation(title: tab?.title ?? "", favicon: tab?.favicons.first,
+      loading: tab?.loading == true, streaming: tab?.faviconStatus == .streaming,
+      cellID: cellId, dark: dark, splitEnabled: splitEnabled, closeEnabled: closeEnabled,
+      showsInspectorToggle: showsInspectorToggle)
+    // Geometry changes still invalidate NSView.layout; page colors and hover
+    // have their own setters. Model/geometry echoes must not repaint every
+    // control, rewrite accessibility, or restart header layout when unchanged.
+    guard lastPresentation != next || sidewaysButton.isEnabled != splitEnabled ||
+      downButton.isEnabled != splitEnabled || closeButton.isEnabled != closeEnabled else { return }
+    lastPresentation = next
     self.showsInspectorToggle = showsInspectorToggle
     inspectorToggleButton.isHidden = !showsInspectorToggle
     inspectorToggleButton.setAccessibilityIdentifier("radius.split-header.chat-details.\(cellId)")

@@ -1121,6 +1121,8 @@ test('native main renderer geometry reserves AppKit sidebar space without a DOM 
     height: 800,
   }), 'applied')
   assert.deepEqual(calls.at(-1), { x: 220, y: 0, width: 980, height: 800 })
+  controller.applyState({ ...state, sidebarOnRight: true }, { x: 0, y: 0, width: 1200, height: 800 })
+  assert.deepEqual(calls.at(-1), { x: 0, y: 0, width: 980, height: 800 })
 
   const geometry = {
     protocolVersion: NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,

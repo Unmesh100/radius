@@ -79,7 +79,7 @@ public enum RadiusTabSceneBuilder {
     style: RadiusNativeTabStyle = .radius,
     previewEmptyGroupIds: Set<String> = []
   ) -> RadiusTabScene {
-    let metrics = style.metrics(sidebarWidth: state.sidebarWidth)
+    let metrics = style.metrics(sidebarWidth: state.sidebarWidth, sidebarOnRight: state.sidebarOnRight, floating: state.sidebarCollapsed)
     let contentWidth = CGFloat(metrics.sidebarWidth)
     let rows = RadiusTabLayoutEngine.presentationItems(
       state: state,

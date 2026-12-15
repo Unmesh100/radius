@@ -22,12 +22,15 @@ test('renderer tab-layout store owns settings subscription outside React', async
   assert.equal(parseRendererTabLayoutPreference('top'), 'sidebar')
   assert.deepEqual(store.getSnapshot(), {
     layout: 'sidebar',
+    sidebarOnRight: false,
     ready: true,
     revision: 1,
   })
   settingsListener?.({ tabLayout: 'sidebar' })
   assert.equal(store.getSnapshot().revision, 1)
 
+  settingsListener?.({ tabLayout: 'sidebar', sidebarOnRight: true })
+  assert.equal(store.getSnapshot().sidebarOnRight, true)
   store.dispose()
   assert.equal(unsubscribed, true)
 })

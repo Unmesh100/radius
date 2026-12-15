@@ -1,8 +1,7 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const pagePath = new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url)
 
 // Regression: the internal chat page used to hand the transcript
 // `isStreaming={visible ? isStreaming : false}`. With the transcript kept
@@ -11,7 +10,7 @@ const pagePath = new URL('../../src/renderer/internal-pages/chat/main.tsx', impo
 // in-progress final text; switching back flipped it again, so the drawer
 // re-animated open and rows re-entered on every tab return.
 test('chat page passes the real streaming state to the transcript regardless of tab visibility', async () => {
-  const pageSource = await readFile(pagePath, 'utf8')
+  const pageSource = readChatPageSource('use-chat-history.ts', 'use-chat-transcript.tsx')
   assert.doesNotMatch(
     pageSource,
     /isInternalChatPageVisible\s*\?\s*isStreaming\s*:\s*false/,

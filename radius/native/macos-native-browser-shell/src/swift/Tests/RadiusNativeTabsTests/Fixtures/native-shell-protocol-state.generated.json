@@ -1,10 +1,11 @@
 {
-  "protocolVersion": 57,
+  "protocolVersion": 58,
   "revision": 17,
   "nativeRevision": 13,
   "nativeLayoutRevision": 5,
   "shellId": "shell-contract-fixture",
   "profileName": "Contract Profile",
+  "sidebarOnRight": true,
   "stackSplitTabFavicons": true,
   "spaces": [
     {

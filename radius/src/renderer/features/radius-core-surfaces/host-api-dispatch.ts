@@ -28,6 +28,8 @@ import {
 } from '@renderer/features/chat/transport/browser-shell-chat-turn-subscription'
 import { agentBrowserPreviewStore, installAgentBrowserPreviewBridge } from '@renderer/features/browser-harness/agent-browser-preview-store'
 import { rendererAgentTabsBridgeService } from '@renderer/features/tabs/agent-tabs/renderer-agent-tabs-bridge-service'
+import { focusedLeaf, type TabSlotsState } from '@renderer/features/tabs/lib/tab-slots'
+import { activeTabIdFromNativeSnapshot } from '@renderer/features/tabs/runtime/renderer-native-tab-snapshot-policy'
 
 const runtimeMethodPaths = new Set(getRadiusCoreHostApiRequestGroupPaths('runtime'))
 const capabilityMethodPaths = new Set(getRadiusCoreHostApiRequestGroupPaths('capabilities'))
@@ -322,11 +324,22 @@ function nativeGroupSnapshotFromCurrentWindow(
   }
 }
 
+function activeTabIdForCurrentWindowSnapshot(
+  snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
+): number | null {
+  const focusedSlotTabId = snapshot.layout
+    ? (focusedLeaf(snapshot.layout as TabSlotsState)?.tabId ?? null)
+    : null
+  return activeTabIdFromNativeSnapshot(snapshot, focusedSlotTabId)
+}
+
 function nativeTabSnapshotFromCurrentWindow(
   snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
   state: ElectronWebContentsObservedState & { id: number },
+  activeTabId: number | null = activeTabIdForCurrentWindowSnapshot(snapshot),
 ): NativeBrowserTabSnapshot {
-  const active = state.highlighted === true
+  const highlighted = state.highlighted === true
+  const active = activeTabId !== null && state.id === activeTabId
   return {
     active,
     audible: state.audible === true,
@@ -337,7 +350,7 @@ function nativeTabSnapshotFromCurrentWindow(
     focused: active,
     frozen: state.frozen === true,
     groupId: typeof state.groupId === 'number' ? state.groupId : -1,
-    highlighted: active,
+    highlighted,
     id: browserTabIdFromState(state),
     index: snapshot.ids.indexOf(state.id),
     loading: state.loading === true,
@@ -355,10 +368,11 @@ function nativeTabSnapshotFromCurrentWindow(
 
 function currentWindowNativeTabsSnapshot(): NativeBrowserTabsSnapshot {
   const snapshot = currentWebContentsNamespace().getCurrentWindowSnapshot()
+  const activeTabId = activeTabIdForCurrentWindowSnapshot(snapshot)
   return {
     groups: snapshot.groups.map((group) => nativeGroupSnapshotFromCurrentWindow(snapshot, group)),
     surfaceTabs: [],
-    tabs: snapshot.states.map((state) => nativeTabSnapshotFromCurrentWindow(snapshot, state)),
+    tabs: snapshot.states.map((state) => nativeTabSnapshotFromCurrentWindow(snapshot, state, activeTabId)),
     windowId: snapshot.states.find((state) => typeof state.browserWindowId === 'number')?.browserWindowId ?? 0,
   }
 }
@@ -761,7 +775,7 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
     const request = scopedArgs[0] as Parameters<typeof browserShell.chatInspector>[0]
     const snapshot = await browserShell.chatInspector(request)
     // The sidebar badges read this chat through this window's own client.
-    if (request.action !== 'get' && request.action !== 'open-worktree') refreshChatInspector(readHostChatInspector, request.conversationId)
+    if (request.action !== 'changes' && request.action !== 'get' && request.action !== 'open-worktree') refreshChatInspector(readHostChatInspector, request.conversationId)
     return snapshot
   }
   if (path === 'agent.sendSubagentMessage') {

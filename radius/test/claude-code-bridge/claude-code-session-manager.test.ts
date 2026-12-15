@@ -2106,7 +2106,7 @@ test('a Claude session with nothing to resume is given the page itself', async (
   await turn
 })
 
-test('remote spawn names the pinned runtime and never leaves the model to the other Mac\'s settings', async () => {
+test('remote spawn names the pinned runtime and never leaves the model to the other Mac\'s settings', { skip: process.platform !== 'darwin' }, async () => {
   const previous = process.env.RADIUS_CLAUDE_REMOTE_TARGET
   process.env.RADIUS_CLAUDE_REMOTE_TARGET = 'mini'
   try {
@@ -2338,7 +2338,11 @@ test('the model moves its own session to another Mac and back: checked first, mo
     assert.equal(same.isError, true)
     assert.match(same.content[0].text, /already on mini:\/Users\/dev\/app/)
     // The transcript shows the move as one row of that turn: live while it happens, then where it went.
-    const moveRows = human.events.filter((event) => event.payload?.toolName === 'mcp__radius_workspace__switch_workspace')
+    const moveEvents = human.events.filter((event) => event.payload?.toolName === 'mcp__radius_workspace__switch_workspace')
+    // Progress stages ("Copying session", ...) update the same row while the move runs.
+    const isStage = (event: (typeof moveEvents)[number]) => (event.raw as { reason?: string } | undefined)?.reason === 'workspace-move-stage'
+    assert.ok(moveEvents.some(isStage))
+    const moveRows = moveEvents.filter((event) => !isStage(event))
     assert.deepEqual(moveRows.map((event) => [event.kind, event.status]), [['tool.started', 'running'], ['tool.completed', 'completed']])
     assert.equal(moveRows[0].payload?.toolId, moveRows[1].payload?.toolId)
     const landed = moveRows[1].payload?.result as { success?: { text?: string; move?: { state?: string } } }
@@ -2407,7 +2411,11 @@ test('a move that fails leaves the session where it was and tells the model why'
     assert.match(clients[1].sent[0].text, /still on this Mac:\/tmp/)
     // Same turn, still open; its move row says the move did not happen.
     assert.deepEqual(human.ends, [])
-    const moveRows = human.events.filter((event) => event.payload?.toolName === 'mcp__radius_workspace__switch_workspace')
+    const moveEvents = human.events.filter((event) => event.payload?.toolName === 'mcp__radius_workspace__switch_workspace')
+    // Progress stages ("Copying session", ...) update the same row while the move runs.
+    const isStage = (event: (typeof moveEvents)[number]) => (event.raw as { reason?: string } | undefined)?.reason === 'workspace-move-stage'
+    assert.ok(moveEvents.some(isStage))
+    const moveRows = moveEvents.filter((event) => !isStage(event))
     assert.deepEqual(moveRows.map((event) => [event.kind, event.status]), [['tool.started', 'running'], ['tool.completed', 'failed']])
     // It opens to why, so the person can see what to fix.
     assert.equal(

@@ -1,0 +1,75 @@
+name: Maintainer Edits
+
+# Fork pull requests must leave "Allow edits by maintainers" on, so maintainers
+# can rebase onto main and push small fixes before merging.
+#
+# Security: pull_request_target runs with a write token, so this workflow must
+# never check out or run code from the pull request. It only reads the event
+# payload and posts a comment. Keep it that way.
+#
+# Re-running this job replays the original event, so it can't see a box ticked
+# later. The comment asks the author to edit the description or push a commit,
+# which sends a fresh event.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: maintainer-edits-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Maintainer edits allowed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Check "Allow edits by maintainers"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_OWNER_TYPE: ${{ github.event.pull_request.head.repo.owner.type }}
+          CAN_MODIFY: ${{ github.event.pull_request.maintainer_can_modify }}
+        run: |
+          set -euo pipefail
+          marker='<!-- maintainer-edits-check -->'
+
+          if [ "$HEAD_REPO" = "$REPO" ]; then
+            echo "Branch lives in $REPO; maintainers can already push to it."
+            exit 0
+          fi
+          if [ "$CAN_MODIFY" = "true" ]; then
+            echo "Allow edits by maintainers is on."
+            exit 0
+          fi
+
+          if [ "$HEAD_OWNER_TYPE" = "Organization" ]; then
+            body="$marker
+          @$PR_AUTHOR thanks for the pull request! This branch is in a fork owned by an organization, and GitHub doesn't let maintainers edit those. We need to be able to rebase onto \`main\` and push small fixes before merging.
+
+          Please fork the repository to your personal account, push the branch there and open the pull request from it, with **Allow edits by maintainers** left checked."
+          else
+            body="$marker
+          @$PR_AUTHOR thanks for the pull request! Please turn on **Allow edits by maintainers** in the pull request sidebar, so we can rebase onto \`main\` and push small fixes before merging.
+
+          Ticking the box doesn't re-run this check by itself. Afterwards, make any edit to the pull request description, or push a commit, and the check will pass."
+          fi
+
+          # --jq runs once per page, so print one line per match rather than a
+          # per-page count, and treat empty output as "no reminder yet".
+          existing=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          if [ -z "$existing" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$body"
+          fi
+
+          echo "::error::Turn on \"Allow edits by maintainers\" for this pull request."
+          exit 1

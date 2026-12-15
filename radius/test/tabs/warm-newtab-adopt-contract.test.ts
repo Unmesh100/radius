@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -335,7 +336,7 @@ test('runtime activation is delta-projected once and left to the canonical obser
 // ---------------------------------------------------------------------------
 
 test('chat page resets synchronously and acks before native promotion', () => {
-  const source = readRepoFile('src/renderer/internal-pages/chat/main.tsx')
+  const source = readChatPageSource('use-chat-page-bridge.ts', 'use-chat-session.ts')
   const adopt = sliceBetween(
     source,
     'const handleWarmNewtabAdopt = React.useCallback',

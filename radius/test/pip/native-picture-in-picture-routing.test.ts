@@ -26,7 +26,9 @@ function fixture() {
       return { app, webContents: { getAllWebContents: () => [contents] } }
     } })
   const makeWindow = (ids: number[]) => Object.assign(new EventEmitter(), { ids, destroyed: false,
-    isDestroyed() { return this.destroyed }, getBrowserTabModelSnapshot() { return { ids: this.ids } } })
+    isDestroyed() { return this.destroyed },
+    hasBrowserTab(id: number) { return this.ids.includes(id) },
+    getBrowserTabModelSnapshot() { throw Error('PiP must not serialize a full snapshot') } })
   return { app, contents, makeContents, makeWindow, errors, register: exports.registerNativePictureInPictureRouting }
 }
 

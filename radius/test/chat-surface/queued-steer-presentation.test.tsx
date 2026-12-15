@@ -2,41 +2,16 @@
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import pageSource from '../../src/renderer/internal-pages/chat/main.tsx?raw'
-import ts from 'typescript'
+import { createHostQueueFeature } from '../../src/renderer/internal-pages/chat/host-queue-feature'
 import { expect, it, vi } from 'vitest'
 import type { ChatMessage } from '@inspector/contracts'
 import { ChatScrollableTranscript } from '../../../packages/chat-ui/src/shells/ChatScrollableTranscript'
 import { QueuedMessagesPanel } from '../../../packages/chat-ui/src/composer/QueuedMessagesPanel'
-import type { ChatInputQueueFeature } from '../../../packages/chat-ui/src/composer/composerTypes'
 import { buildUserMessageEntryRecords } from '../../src/renderer/features/chat/components/chat-surface.helpers'
-import { getConfirmedUserMessageIds, isPendingUserMessageConfirmed, type PendingUserMessage } from '../../src/renderer/internal-pages/chat/pending-user-message-reconciliation'
+import { getConfirmedUserMessageIds, isPendingUserMessageConfirmed, pendingMessageToEntry, type PendingUserMessage } from '../../src/renderer/internal-pages/chat/pending-user-message-reconciliation'
 import type { ChatPageQueuedMessageSnapshot } from '../../src/shared/internal-pages/contracts/chat'
 
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
-
-// Exercise the page's actual queue projection and click handler without booting
-// its native window, workspace/terminal services, or first-chat initialization.
-const source = ts.createSourceFile('main.tsx', pageSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const page = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'ChatInternalPage')!
-const queue = page.body!.statements.flatMap(node => ts.isVariableStatement(node) ? [...node.declarationList.declarations] : [])
-  .find(node => node.name.getText(source) === 'queueFeature')!
-const factory = (queue.initializer as ts.CallExpression).arguments[0] as ts.ArrowFunction
-const branch = (factory.body as ts.Block).statements[0] as ts.IfStatement
-const projection = (branch.thenStatement as ts.Block).statements.find(ts.isReturnStatement)!.expression as ts.ObjectLiteralExpression
-const fields = projection.properties.filter(node => node.name && ['messages', 'onSteer'].includes(node.name.getText(source)))
-const pendingEntry = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'pendingMessageToEntry')!
-const compiled = ts.transpileModule(`
-export function queueProjection({ hostQueuedMessages, pendingUserMessages, setPendingUserMessages, isStreaming, canSteerActiveTurn, resolvedChatId, snapshot, postChatCommand }) {
-  return { ${fields.map(node => node.getText(source)).join(',')} }
-}
-export ${pendingEntry.getText(source)}
-`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const production = {} as {
-  queueProjection: (bindings: Record<string, unknown>) => ChatInputQueueFeature
-  pendingMessageToEntry: (message: PendingUserMessage, index: number, baseMessageIndex: number, baseTurnIndex: number) => ReturnType<typeof buildUserMessageEntryRecords>[number]['entry']
-}
-new Function('exports', compiled)(production)
 
 it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue chip and reconciles when %s', async result => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -58,11 +33,11 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
     }, [messages]) // Same host-snapshot reconciliation as the page.
     const entries = buildUserMessageEntryRecords(messages).map(record => record.entry)
     const visible = [...entries, ...pending.filter(message => !isPendingUserMessageConfirmed(message, confirmedIds))
-      .map((message, index) => production.pendingMessageToEntry(message, index, messages.length, entries.length))]
-    const queueFeature = production.queueProjection({
+      .map((message, index) => pendingMessageToEntry(message, index, messages.length, entries.length))]
+    const queueFeature = createHostQueueFeature({
       hostQueuedMessages: queue, pendingUserMessages: pending, setPendingUserMessages: setPending,
       isStreaming: true, canSteerActiveTurn: true, resolvedChatId: 'chat',
-      snapshot: { session: { activeTurnId: null, activeTurnIndex: null } }, postChatCommand,
+      restoreQueuedMessage: vi.fn(), postChatCommand,
     })
     return <>
       <ChatScrollableTranscript userMessageEntries={visible} agentRunEntries={[]}
@@ -94,4 +69,27 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
     container.remove()
     vi.unstubAllGlobals()
   }
+})
+
+it('edits only the newest queued message and restores the original snapshot once', () => {
+  const postChatCommand = vi.fn()
+  const restoreQueuedMessage = vi.fn()
+  const older: ChatPageQueuedMessageSnapshot = {
+    id: 'first', text: 'Earlier', inputText: 'Earlier', html: '', imageAttachments: [], quoteAttachments: [],
+  }
+  const latest = { ...older, id: 'last', text: 'Later', inputText: 'Later', html: '<p>Later</p>' }
+  const feature = createHostQueueFeature({
+    hostQueuedMessages: [older, latest], pendingUserMessages: [], setPendingUserMessages: vi.fn(),
+    resolvedChatId: 'chat', postChatCommand, restoreQueuedMessage, isStreaming: true, canSteerActiveTurn: false,
+  })
+  feature.onEdit?.(older.id)
+  feature.onSteer?.(latest.id)
+  expect(postChatCommand).not.toHaveBeenCalled()
+  expect(restoreQueuedMessage).not.toHaveBeenCalled()
+
+  feature.onEdit?.(latest.id)
+  expect(postChatCommand).toHaveBeenCalledExactlyOnceWith({
+    type: 'queue-remove', chatId: 'chat', queuedMessageId: latest.id,
+  })
+  expect(restoreQueuedMessage).toHaveBeenCalledExactlyOnceWith(latest)
 })

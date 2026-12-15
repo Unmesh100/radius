@@ -76,6 +76,7 @@ export function ProjectGitBranchMenu({
   }, [onSearchQueryChange])
 
   const onSearchKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       event.preventDefault()
       onClose?.()

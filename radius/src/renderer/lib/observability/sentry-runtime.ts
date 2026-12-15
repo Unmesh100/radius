@@ -24,6 +24,13 @@ import {
 
 type FrameworkInit = NonNullable<Parameters<typeof Sentry.init>[1]>
 
+// Only the chat build always hands off replay after the composer is ready.
+// A build-time condition keeps the recorder out of its initial import graph.
+declare const __RADIUS_SPLIT_REPLAY__: boolean
+const inlineReplay = typeof __RADIUS_SPLIT_REPLAY__ !== 'undefined' && __RADIUS_SPLIT_REPLAY__
+  ? undefined
+  : Sentry.replayIntegration
+
 let initialized = false
 let enabled = false
 let diagnosticsEnabled = false
@@ -94,7 +101,7 @@ export function initSentryRenderer(options: { feedback?: boolean; deferReplay?: 
           // pauses its main-side watchdog on the first blur only, so throttled background renderers emit an
           // ANR every few seconds (RADIUS-AA, ~53k events in 7 days). Main-process blocks are covered by
           // main-block-reporter.ts.
-          ...(options.deferReplay ? [] : [Sentry.replayIntegration(privateReplayOptions)]),
+          ...(!inlineReplay || options.deferReplay ? [] : [inlineReplay(privateReplayOptions)]),
           Sentry.feedbackIntegration({ autoInject: options.feedback === true, showName: false, showEmail: false, useSentryUser: { name: '', email: '' }, enableScreenshot: false, buttonLabel: 'Report a problem', formTitle: 'Report a problem' }),
         ],
         replaysSessionSampleRate: 0.005,
@@ -130,7 +137,7 @@ export function initSentryRenderer(options: { feedback?: boolean; deferReplay?: 
     setChatDeliveryReporter(createChatDeliveryReporter(rendererSdk))
     recordChatDeliveryDiagnostic('diagnostics.ready')
     initialized = true
-    replayStarted = !options.deferReplay
+    replayStarted = Boolean(inlineReplay) && !options.deferReplay
   } catch (error) {
     console.warn('[radius:sentry-runtime] Failed to initialize:', error)
     initialized = true
@@ -143,8 +150,14 @@ export function initSentryRenderer(options: { feedback?: boolean; deferReplay?: 
 export function startSentryReplay(): void {
   if (!initialized || !enabled || replayStarted) return
   replayStarted = true
+  if (!inlineReplay) {
+    void import('./deferred-replay')
+      .then(({ installReplay }) => installReplay())
+      .catch((error) => console.warn('[radius:sentry-runtime] Failed to start replay:', error))
+    return
+  }
   try {
-    Sentry.addIntegration(Sentry.replayIntegration(privateReplayOptions))
+    Sentry.addIntegration(inlineReplay(privateReplayOptions))
   } catch (error) {
     console.warn('[radius:sentry-runtime] Failed to start replay:', error)
   }

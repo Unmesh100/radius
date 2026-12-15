@@ -86,6 +86,10 @@ export class RendererBrowserShortcutTransport {
   private readonly handleBrowserShortcut = (
     event: BrowserShortcutTriggerEvent,
   ): void => {
+    if (event.handledByMain) {
+      this.recentMainShortcutAt[event.id] = this.host.now()
+      return
+    }
     if (event.targetTabId !== undefined && this.host.isTargetCurrent?.(event.targetTabId) === false) return
     const resolution = this.registry.resolve(event.id)
     if (shouldLogShortcutDebug(event.id)) {

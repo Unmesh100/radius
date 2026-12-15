@@ -27,6 +27,7 @@ export function rendererActionContext(
     profileCount: profiles.profiles.length,
     spaceCount,
     tabCount: state?.tabs.length ?? 0,
+    splitNavigation: { panes: state?.tabSlots.find(slot => slot.active)?.leaves ?? [], activeTabId: state?.activeTabId ?? null },
     tabSlotCount: state?.tabSlots.length ?? 0,
     activeTabIndex: state?.tabs.findIndex(tab => tab.tabId === state.activeTabId) ?? -1,
     canGoBack: tab?.canGoBack === true,

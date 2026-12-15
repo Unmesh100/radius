@@ -982,15 +982,19 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertEqual(host.position, interruptedPosition, "A new swipe takes over the live settling position")
     XCTAssertEqual(widths(1), interruptedWidths)
     XCTAssertEqual(backdrops[1].spacePresentationView.samples, interruptedPaint)
+    host.trackSwipe(from: pages[1], spaces: spaces, translation: 0, releaseVelocity: 0)
     host.cancelSwipe(from: pages[1], animated: true)
-    now += 0.1; clock.advance()
+    now += 0.05; clock.advance()
+    XCTAssertEqual(host.position, interruptedPosition * 0.5344, accuracy: 0.001,
+      "Lifting from rest leaves about half the return travel after 50 ms")
+    now += 0.3; clock.advance()
     XCTAssertEqual(host.position, 0)
     XCTAssertTrue(host.surface.acceptsPageInput)
     XCTAssertFalse(pages[1].isHidden)
     XCTAssertTrue(pages[0].isHidden && pages[2].isHidden)
     XCTAssertEqual(widths(1), [6, 8, 6])
 
-    host.trackSwipe(from: pages[1], spaces: spaces, translation: -80)
+    host.trackSwipe(from: pages[1], spaces: spaces, translation: -80, releaseVelocity: -900)
     let releasePosition = host.position
     let releaseWidths = widths(1)
     let releasePaint = backdrops[1].spacePresentationView.samples
@@ -999,9 +1003,12 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertEqual(host.position, releasePosition, "Selection continues at the finger's release position")
     XCTAssertEqual(widths(2), releaseWidths, "Incoming footer must not jump to fully selected on release")
     now += 0.02; clock.advance()
+    // At 20 ms the measured release speed carries the strip beyond the
+    // zero-velocity spring, while leaving visible travel for the next frames.
+    XCTAssertEqual(host.position, 0.4356, accuracy: 0.002)
     XCTAssertGreaterThan(widths(2)[2], releaseWidths[2])
     XCTAssertLessThan(widths(2)[2], 8)
-    now += 0.1; clock.advance()
+    now += 0.3; clock.advance()
     XCTAssertEqual(host.position, 1)
     XCTAssertFalse(pages[2].isHidden)
     XCTAssertTrue(pages[0].isHidden && pages[1].isHidden)

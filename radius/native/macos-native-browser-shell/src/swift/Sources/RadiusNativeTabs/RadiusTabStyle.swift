@@ -282,11 +282,11 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let pinnedSectionTopInset: Double
   public let listTopInset: Double
   public let listBottomInset: Double
-  public let normalLeftInset: Double
-  public let normalRightInset: Double
-  public let groupedLeftInset: Double
-  public let groupedRightInset: Double
-  public let groupHeaderRightInset: Double
+  public var normalLeftInset: Double
+  public var normalRightInset: Double
+  public var groupedLeftInset: Double
+  public var groupedRightInset: Double
+  public var groupHeaderRightInset: Double
   public let rowHeight: Double
   public let rowSpacing: Double
   public let rowCornerRadius: Double
@@ -350,9 +350,13 @@ public struct RadiusNativeMotionConfiguration: Equatable, Sendable {
   /// Default for short interaction animations; keep in sync with AGENTS.md.
   public static let interactionDurationMilliseconds = PaneTiming.interactionDurationMilliseconds
 
+  // A released trackpad swipe carries finger velocity into a full-page landing.
+  // A 0.20 s critical response covers about half its distance in 50 ms from rest.
+  static let spaceSwipeSpringResponse: Double = 0.20
+
   // The requested create-Space page entrance traverses nearly a full sidebar
   // after elastic overdrag. Give that navigation a readable deceleration tail;
-  // short feedback and ordinary Space swipes still use 80 ms.
+  // short feedback still uses 80 ms.
   static let spaceCreationDurationMilliseconds: Double = 240
 
   // Arc hover-reference capture: ~1.5% overshoot, settled within 200–225 ms.
@@ -486,12 +490,18 @@ public struct RadiusNativeTabStyle: Equatable, Sendable {
     return .init(metrics: metrics, motion: .radiusDefaults, appearance: .radiusDefaults)
   }()
 
-  public func metrics(sidebarWidth: Double) -> RadiusNativeTabMetrics {
+  public func metrics(sidebarWidth: Double, sidebarOnRight: Bool = false, floating _: Bool = false) -> RadiusNativeTabMetrics {
     var resolved = metrics
     resolved.sidebarWidth = min(
       metrics.sidebarMaximumWidth,
       max(metrics.sidebarMinimumWidth, sidebarWidth)
     )
+    if sidebarOnRight {
+      // The drawer frame includes the page gutter. Keep a single content
+      // coordinate system while its material changes between peek and docked.
+      resolved.normalLeftInset = Double(RadiusNativeBrowserGeometryEngine.outerInset)
+      resolved.groupedLeftInset += resolved.normalLeftInset - metrics.normalLeftInset
+    }
     return resolved
   }
 

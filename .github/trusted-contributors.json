@@ -1,0 +1,9 @@
+{
+  "$comment": "Trusted contributors (see CONTRIBUTING.md#contributor-ladder). Their PRs get the `trusted` label and they can hold 4 issue claims instead of 2. Case-insensitive. Maintainers add or remove people by PR.",
+  "authors": [
+    "alok-108",
+    "dev-dami",
+    "shashank-100",
+    "yishu-ziyu"
+  ]
+}

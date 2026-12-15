@@ -212,7 +212,60 @@
 
 #pragma mark - Pane Content
 
+- (void)positionUpdateToast {
+  if (!self.updateToast) return;
+  if (!self.updateRow || ![self.selectedPaneId isEqual:@"general"]) {
+    [self.updateToast removeFromSuperview];
+    self.updateToast = nil;
+    return;
+  }
+  NSRect row = [self.updateRow convertRect:self.updateRow.bounds toView:self.paneContainer];
+  NSSize size = self.updateToast.frame.size;
+  [self.updateToast setFrameOrigin:NSMakePoint(round(NSMidX(row) - size.width / 2), NSMinY(row) - size.height / 2)];
+  [self.paneContainer addSubview:self.updateToast positioned:NSWindowAbove relativeTo:nil];
+}
+
+- (void)showUpToDateToast {
+  if (!self.window.visible || !self.updateRow || ![self.selectedPaneId isEqual:@"general"]) return;
+  [self.updateToast removeFromSuperview];
+  NSString* message = @"Radius is up to date";
+  NSTextField* label = [NSTextField labelWithString:message];
+  label.font = [NSFont systemFontOfSize:14 weight:NSFontWeightMedium];
+  label.textColor = NSColor.whiteColor;
+  [label sizeToFit];
+  CGFloat height = 28;
+  NSView* toast = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 12 + 14 + 6 + label.frame.size.width + 12, height)];
+  toast.wantsLayer = YES;
+  toast.layer.backgroundColor = [NSColor colorWithWhite:0.25 alpha:0.98].CGColor;
+  toast.layer.cornerRadius = 8;
+  toast.layer.borderWidth = 0.5;
+  toast.layer.borderColor = [NSColor colorWithWhite:1 alpha:0.25].CGColor;
+  NSImageView* icon = [[NSImageView alloc] initWithFrame:NSMakeRect(12, 7, 14, 14)];
+  icon.image = [NSImage imageWithSystemSymbolName:@"checkmark.circle" accessibilityDescription:nil];
+  icon.contentTintColor = [NSColor colorWithWhite:0.86 alpha:1];
+  [toast addSubview:icon];
+  [label setFrameOrigin:NSMakePoint(32, round((height - label.frame.size.height) / 2))];
+  [toast addSubview:label];
+  self.updateToast = toast;
+  [self positionUpdateToast];
+  NSAccessibilityPostNotificationWithUserInfo(self.window, NSAccessibilityAnnouncementRequestedNotification, @{NSAccessibilityAnnouncementKey : message,
+    NSAccessibilityPriorityKey : @(NSAccessibilityPriorityMedium)});
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    if (self.updateToast != toast) return;
+    [NSAnimationContext
+      runAnimationGroup:^(NSAnimationContext* context) {
+        context.duration = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0 : RadiusInteractionDuration;
+        toast.animator.alphaValue = 0;
+      }
+      completionHandler:^{
+        [toast removeFromSuperview];
+        if (self.updateToast == toast) self.updateToast = nil;
+      }];
+  });
+}
+
 - (void)rebuildPaneContent {
+  self.updateRow = nil;
   NSMutableDictionary* segmentMotion = [NSMutableDictionary dictionary];
   RadiusSettingsCaptureSegmentMotion(self.paneContainer,segmentMotion);
   for (NSView* view in self.pageChrome.subviews.copy) [view removeFromSuperview];
@@ -250,7 +303,27 @@
   self.scrollView.hasVerticalScroller = !isChatPane;
   self.scrollView.verticalScrollElasticity = isChatPane ? NSScrollElasticityNone : NSScrollElasticityAutomatic;
 
-  if ([kind isEqualToString:@"account"]) {
+  if (pane[@"siteSearch"]) {
+    CGFloat width = self.settingsViewportSize.width - 2 * RadiusSettingsPageInset;
+    NSRect frame = NSMakeRect(RadiusSettingsPageInset, 10, width, 100);
+    if (!self.searchSitesView || ![self.searchSitesView.catalog[@"profileId"] isEqual:pane[@"siteSearch"][@"profileId"]]) {
+      self.searchSitesView = [[RadiusSearchSitesView alloc] initWithFrame:frame];
+      __weak PreferencesWindowController* host = self;
+      self.searchSitesView.send = ^(NSDictionary* change) {
+        if ([change[@"type"] isEqual:@"edit-search-site"]) [host editSearchSite:change];
+        else EmitActionPayload(change);
+      };
+      self.searchSitesView.resized = ^(CGFloat height) {
+        PreferencesWindowController* owner = host;
+        [owner.paneContainer setFrameSize:NSMakeSize(owner.settingsViewportSize.width, MAX(owner.settingsViewportSize.height, height + 28))];
+        owner.scrollView.hasVerticalScroller = height + 28 > owner.settingsViewportSize.height;
+      };
+    }
+    self.searchSitesView.frame = frame;
+    [self.paneContainer addSubview:self.searchSitesView];
+    [self.searchSitesView updateCatalog:pane[@"siteSearch"]];
+    [self.searchSitesView arrangeSites];
+  } else if ([kind isEqualToString:@"account"]) {
     [self renderAccountPane:pane];
   } else if ([kind isEqualToString:@"tabs"]) {
     [self renderTabsPane:pane];
@@ -281,6 +354,7 @@
   self.scrollView.hasVerticalScroller = !isChatPane && self.paneContainer.frame.size.height > self.settingsViewportSize.height + 1.0;
 
   RadiusSettingsRestoreSegmentMotion(self.paneContainer,segmentMotion);
+  [self positionUpdateToast];
 
   // The profile pane rebuild may have replaced the dot view that the colour
   // popover is anchored to; re-anchor it to the new dot so picking colours in

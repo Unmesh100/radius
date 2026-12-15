@@ -11,7 +11,6 @@ import * as profileChannels from '../../src/shared/profiles/channels'
 import * as chatText from '../../src/shared/appearance/chat-text'
 import * as chatBubble from '../../src/shared/appearance/chat-bubble'
 import * as sanitize from '../../src/shared/native-shell/sanitize'
-import * as latestPresentation from '../../src/shared/native-shell/latest-presentation'
 import * as chatCreationSeed from '../../src/shared/chat/chat-creation-seed'
 import * as geometry from '../../src/shared/native-shell/viewport-geometry-controller'
 import * as viewportGeometry from '../../src/main/features/native-shell/native-browser-shell-viewport-geometry'
@@ -32,7 +31,9 @@ const executable = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrowserShellSpace[], withUpdates = false, stableHost = false, spaceSwipeHaptics?: () => boolean) {
+function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrowserShellSpace[], withUpdates = false, stableHost = false, spaceSwipeHaptics?: () => boolean,
+  prepare?: (contents: { id: number }) => Promise<void> | null) {
+  let pendingDocument: Promise<void> | null = null
   let destroyed = false
   const diagnostics: string[] = []
   let shortcutScopeRefreshes = 0
@@ -113,10 +114,8 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
   // Run the production IPC handlers and all three production controllers.
   // Only Electron, the native presenter, and timer scheduling are replaced.
   const dependencies: Record<string, unknown> = {
-    './chat-creation-presentation': { prepareChatCreationDocument: () => null },
+    './chat-creation-presentation': { prepareChatCreationDocument: prepare ?? (() => pendingDocument) },
     '@shared/chat/chat-creation-seed': chatCreationSeed,
-    '@shared/native-shell/latest-presentation': latestPresentation,
-    '@main/lib/observability/sentry-runtime': { withSentryMain: () => {} },
     './space-look-projection': spaceLookProjection,
     '../pdf/pdf-split-view': { syncPdfSplitView: () => {} },
     '@main/lib/observability/startup-readiness': { recordStartupReadiness: (phase: string) => diagnostics.push(phase) },
@@ -131,7 +130,7 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
     '@shared/appearance/chat-bubble': chatBubble,
     electron: {
       BrowserWindow: { fromWebContents: () => window },
-      webContents: { fromId: () => undefined },
+      webContents: { fromId: (id: number) => ({ id }) },
       ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) },
     },
     './native-browser-shell-bridge': { getNativeBrowserShellBridge: () => bridge },
@@ -187,12 +186,16 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
     setTimeout: (callback: () => void) => { timers.add(callback); return callback },
     clearTimeout: (callback: () => void) => { timers.delete(callback) },
   })
-  const refreshSpaces = exports.registerNativeBrowserShellHandlers({ spacesForSender, spaceSwipeHaptics, updates: withUpdates ? {
+  let sidebarOnRight = false
+  const refreshSpaces = exports.registerNativeBrowserShellHandlers({ spacesForSender, spaceSwipeHaptics,
+    sidebarOnRight: () => sidebarOnRight, updates: withUpdates ? {
     getState: () => updateState,
     subscribe: listener => { updateListener = listener; return () => { updateListener = undefined } },
     run: async action => { updateActions.push(action); return { ok: true, state: updateState } },
   } : undefined })
   return {
+    setSidebarOnRight: (value: boolean) => { sidebarOnRight = value; refreshSpaces() },
+    holdDocument: (pending: Promise<void>) => { pendingDocument = pending },
     resumeCount: () => resumeCount,
     presentSpace: (accepted: boolean) => {
       spacePresentationAccepted = accepted
@@ -376,6 +379,31 @@ test('a missing native bridge cannot report stable Spaces ready', async () => {
   assert.equal(runtime.timers.size, 0)
 })
 
+test('split geometry publishes synchronously while chat boot is blocked', async () => {
+  const runtime = setup()
+  runtime.show()
+  let ready!: () => void
+  runtime.holdDocument(new Promise(resolve => { ready = resolve }))
+  const one = { kind: 'leaf' as const, id: 'one', tabId: 1 }
+  const two = { kind: 'leaf' as const, id: 'two', tabId: 2 }
+  const single = sanitize.sanitizeNativeBrowserShellState({ shellId: 'lifecycle-test', revision: 1, activeTabId: 1,
+    tabs: [{ tabId: 1, title: 'Source', url: 'radius://chat/' }],
+    splitLayout: { activeSlotId: 'slot', focusedCellId: 'one', slots: [{ id: 'slot', root: one }] } })
+  runtime.updateState(single)
+  assert.equal(runtime.published.at(-1)?.revision, 1)
+  const split = sanitize.sanitizeNativeBrowserShellState({ ...single, revision: 2, nativeLayoutRevision: 2, activeTabId: 2,
+    tabs: [...single.tabs, { tabId: 2, title: 'Chat', url: 'radius://chat/?id=new' }],
+    splitLayout: { activeSlotId: 'slot', focusedCellId: 'two', slots: [{ id: 'slot', root: {
+      kind: 'split', id: 'pair', axis: 'horizontal', sizes: [0.5, 0.5], children: [one, two],
+    } }] } })
+  runtime.updateState(split)
+  assert.equal(runtime.published.at(-1)?.splitLayout.focusedCellId, 'two')
+  ready()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(runtime.published.map(state => state.revision), [0, 1, 2])
+  runtime.destroy()
+})
+
 test('startup waits for restored hidden content viewports, not just sidebar attachment', async () => {
   const runtime = setup(true, undefined, false, true)
   runtime.setNativeTabs([1])
@@ -479,6 +507,19 @@ test('failed native shell presentation cleans up the owner and destroyed listene
   assert.deepEqual(runtime.hidden, [], 'do not hide a shell that was never shown')
 })
 
+test('sidebar side changes apply to the open window and survive renderer updates', () => {
+  const runtime = setup(true, () => [])
+  runtime.show()
+  assert.equal(runtime.published.at(-1)?.sidebarOnRight, false)
+  runtime.setSidebarOnRight(true)
+  assert.equal(runtime.published.at(-1)?.sidebarOnRight, true)
+  runtime.update([])
+  assert.equal(runtime.published.at(-1)?.sidebarOnRight, true)
+  runtime.setSidebarOnRight(false)
+  assert.equal(runtime.published.at(-1)?.sidebarOnRight, false)
+  runtime.destroy()
+})
+
 test('space swipe haptics refresh retained shells and override stale renderer preferences', () => {
   let enabled = true
   const runtime = setup(true, () => [], false, false, () => enabled)
@@ -492,5 +533,109 @@ test('space swipe haptics refresh retained shells and override stale renderer pr
   enabled = true
   runtime.refreshSpaces()
   assert.equal(runtime.published.at(-1)?.spaceSwipeHaptics, true)
+  runtime.destroy()
+})
+
+const coldChatState = (revision: number, activeTabId: number, tabs: Array<{ tabId: number; url: string }>): Partial<contracts.NativeBrowserShellState> => ({
+  revision,
+  nativeRevision: revision,
+  nativeLayoutRevision: revision,
+  activeTabId,
+  spaceCreation: { profileId: 'p1', requestId: 0, profiles: [{ id: 'p1', name: 'Personal' }] },
+  singlePaneLayout: { enabled: true, layoutRevision: revision, targetWebContentsId: activeTabId, urlBarVisible: false, contentFullscreen: false },
+  tabs: tabs.map(tab => ({ tabId: tab.tabId, title: `Tab ${tab.tabId}`, url: tab.url, active: tab.tabId === activeTabId, loading: false, pinned: false, muted: false, audible: false, favicons: [] })),
+  splitLayout: {
+    activeSlotId: `slot-${activeTabId}`,
+    focusedCellId: `cell-${activeTabId}`,
+    slots: tabs.map(tab => ({ id: `slot-${tab.tabId}`, root: { kind: 'leaf', id: `cell-${tab.tabId}`, tabId: tab.tabId } })),
+  },
+})
+const coldChatGeometry = (sequence: number, revision: number, targetWebContentsId: number, extra: Partial<contracts.NativeBrowserShellGeometry> = {}): contracts.NativeBrowserShellGeometry => ({
+  protocolVersion: contracts.NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
+  shellId: 'lifecycle-test',
+  sequence,
+  layoutRevision: revision,
+  nativeLayoutRevision: revision,
+  enabled: true,
+  targetWebContentsId,
+  managedViewportTargetWebContentsIds: [targetWebContentsId],
+  visibleViewportTargetWebContentsIds: [targetWebContentsId],
+  viewportVisibilityAuthoritative: true,
+  viewportRect: { x: 240, y: 0, width: 960, height: 800 },
+  sidebarRect: { x: 0, y: 0, width: 240, height: 800 },
+  splitViewports: [],
+  ...extra,
+})
+
+test('cold-chat viewport hold keeps the outgoing page across repeated updates and releases when ready', async () => {
+  let resolveCold!: () => void
+  let pendingCold: Promise<void> | null = new Promise<void>(resolve => { resolveCold = resolve })
+  const pending = new Map<number, () => Promise<void> | null>([[20, () => pendingCold]])
+  const runtime = setup(true, undefined, false, false, undefined, contents => pending.get(contents.id)?.() ?? null)
+  const coldUrl = chatCreationSeed.withChatCreationSeed('radius://chat/', { generation: 'gen-1' })
+
+  assert.equal(runtime.show(), true)
+  assert.equal(runtime.updateState(coldChatState(1, 10, [{ tabId: 10, url: 'radius://chat/' }])), true)
+  runtime.geometry(coldChatGeometry(1, 1, 10))
+  assert.deepEqual(runtime.viewports.at(-1)?.map(v => v.webContentsHandleId), [10])
+
+  // Switch to cold chat 20: sidebar updates immediately, viewport holds on tab 10.
+  const viewportsBeforeCold = runtime.viewports.length
+  assert.equal(runtime.updateState(coldChatState(2, 20, [{ tabId: 10, url: 'radius://chat/' }, { tabId: 20, url: coldUrl }])), true)
+  assert.equal(runtime.published.at(-1)?.activeTabId, 20, 'sidebar publishes the new tab immediately')
+  runtime.geometry(coldChatGeometry(2, 2, 20))
+  assert.equal(runtime.viewports.length, viewportsBeforeCold, 'viewport stays held while cold chat is booting')
+
+  // Repeated update sharing the same pending promise keeps holding without swapping.
+  assert.equal(runtime.updateState(coldChatState(3, 20, [{ tabId: 10, url: 'radius://chat/' }, { tabId: 20, url: coldUrl }])), true)
+  runtime.geometry(coldChatGeometry(3, 3, 20))
+  assert.equal(runtime.viewports.length, viewportsBeforeCold)
+
+  // Settling the cold chat releases the hold and swaps to tab 20 using the latest geometry.
+  pendingCold = null
+  resolveCold()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(runtime.viewports.length, viewportsBeforeCold + 1)
+  assert.deepEqual(runtime.viewports.at(-1)?.map(v => v.webContentsHandleId), [20])
+  runtime.destroy()
+})
+
+test('cold-chat viewport hold bypasses when a retained tab closes or spaceCreationActive becomes true', () => {
+  const pending30 = new Promise<void>(() => {})
+  const pending40 = new Promise<void>(() => {})
+  const pending = new Map<number, Promise<void>>([[30, pending30], [40, pending40]])
+  const runtime = setup(true, undefined, false, false, undefined, contents => pending.get(contents.id) ?? null)
+  const coldUrl30 = chatCreationSeed.withChatCreationSeed('radius://chat/', { generation: 'gen-30' })
+  const coldUrl40 = chatCreationSeed.withChatCreationSeed('radius://chat/', { generation: 'gen-40' })
+
+  assert.equal(runtime.show(), true)
+  assert.equal(runtime.updateState(coldChatState(1, 10, [{ tabId: 10, url: 'radius://chat/' }])), true)
+  runtime.geometry(coldChatGeometry(1, 1, 10))
+  assert.deepEqual(runtime.viewports.at(-1)?.map(v => v.webContentsHandleId), [10])
+
+  // Open cold chat 30 while tab 10 is retained -> held.
+  const afterTab10 = runtime.viewports.length
+  assert.equal(runtime.updateState(coldChatState(2, 30, [{ tabId: 10, url: 'radius://chat/' }, { tabId: 30, url: coldUrl30 }])), true)
+  runtime.geometry(coldChatGeometry(2, 2, 30))
+  assert.equal(runtime.viewports.length, afterTab10)
+
+  // Closing the retained tab 10 bypasses the hold immediately and releases closed tab 10.
+  assert.equal(runtime.updateState(coldChatState(3, 30, [{ tabId: 30, url: coldUrl30 }])), true)
+  assert.equal(runtime.viewports.length, afterTab10 + 1)
+  assert.deepEqual(runtime.viewports.at(-1), [], 'closed retained tab must be released immediately')
+
+  // Return to a live ready tab 20, open cold chat 40 (held), then Space creation becomes active -> bypasses hold and hides viewports.
+  assert.equal(runtime.updateState(coldChatState(4, 20, [{ tabId: 20, url: 'radius://chat/' }])), true)
+  runtime.geometry(coldChatGeometry(4, 4, 20))
+  assert.deepEqual(runtime.viewports.at(-1)?.map(v => v.webContentsHandleId), [20])
+
+  const afterTab20 = runtime.viewports.length
+  assert.equal(runtime.updateState(coldChatState(5, 40, [{ tabId: 20, url: 'radius://chat/' }, { tabId: 40, url: coldUrl40 }])), true)
+  runtime.geometry(coldChatGeometry(5, 5, 40))
+  assert.equal(runtime.viewports.length, afterTab20)
+
+  runtime.geometry(coldChatGeometry(6, 5, 40, { spaceCreationActive: true, visibleViewportTargetWebContentsIds: [] }))
+  assert.equal(runtime.viewports.length, afterTab20 + 1)
+  assert.equal(runtime.viewports.at(-1)?.every(v => !v.visible), true, 'Space creation must hide viewports even during a cold-chat hold')
   runtime.destroy()
 })

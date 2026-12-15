@@ -9,6 +9,7 @@ import {
 import {
   metadataWithRadiusCoreSurfaceInstance,
 } from '../radius-core-surfaces/surface-metadata'
+import { withInitialChatComposerFocus } from '../chat/chat-url'
 import type { ProjectGitDiffMode } from '../project-git/contracts'
 import type { ProjectGitDiffTurnFileMessage } from './contracts/diffs'
 
@@ -17,6 +18,7 @@ export const RADIUS_URL_PREFIX = `${RADIUS_INTERNAL_PAGE_SCHEME}://`
 export const CHROME_URL_PREFIX = 'chrome://'
 
 export const NEWTAB_URL = 'radius://chat/'
+export const FOCUSED_NEWTAB_URL = withInitialChatComposerFocus(NEWTAB_URL)
 export const LEGACY_NEWTAB_URL = 'radius://newtab/'
 export const TERMINAL_URL = 'radius://terminal/'
 export const DIFFS_URL = 'radius://diffs/'
@@ -24,13 +26,10 @@ export const FILES_URL = 'radius://files/'
 export const FILE_VIEWER_LAB_URL = 'radius://file-viewer-lab/'
 export const PROJECT_SETTINGS_URL = 'radius://project-settings/'
 export const DIALOG_PLAYGROUND_URL = 'radius://dialog-playground/'
-export const CHROME_NEWTAB_URL = 'chrome://newtab'
-export const CHROME_NEW_TAB_PAGE_URL = 'chrome://new-tab-page'
 export const CHROME_DOWNLOADS_URL = 'chrome://downloads'
 export const DOWNLOADS_URL = CHROME_DOWNLOADS_URL
 export const CHROME_HISTORY_URL = 'chrome://history'
 export const CHROME_BOOKMARKS_URL = 'chrome://bookmarks'
-export const CHROME_PRINT_URL = 'chrome://print'
 export const MAX_SPLIT_URL_LENGTH = 16_384
 
 const RADIUS_CORE_ALIAS_HOSTS = new Set([
@@ -365,15 +364,6 @@ export function isDownloadsUrl(rawUrl: string | undefined | null): boolean {
   }
 }
 
-export function isLegacyRadiusDownloadsUrl(rawUrl: string | undefined | null): boolean {
-  if (!rawUrl) return false
-  try {
-    return isLegacyDownloadsInternalPageUrl(new URL(rawUrl))
-  } catch {
-    return false
-  }
-}
-
 export function isPrintPreviewUrl(rawUrl: string | undefined | null): boolean {
   if (!rawUrl) return false
 
@@ -599,6 +589,7 @@ export function isProjectGitDiffPageUrl(rawUrl: string | undefined | null): bool
 
 export function parseProjectGitDiffPageUrl(
   rawUrl: string | undefined | null,
+  { includeTurnFiles = true }: { includeTurnFiles?: boolean } = {},
 ): ProjectGitDiffPageUrlPayload | null {
   if (!rawUrl) return null
   const url = parseUrlWithScheme(rawUrl, RADIUS_PAGE_SCHEMES)
@@ -606,7 +597,7 @@ export function parseProjectGitDiffPageUrl(
   try {
     const projectPath = url.searchParams.get('projectPath')?.trim()
     if (!projectPath) return null
-    const turnFiles = parseProjectGitDiffTurnFilesFromUrl(url.searchParams.get('turnFiles'))
+    const turnFiles = includeTurnFiles ? parseProjectGitDiffTurnFilesFromUrl(url.searchParams.get('turnFiles')) : undefined
     const conversationId = url.searchParams.get('conversationId')?.trim() || null
     const rawTurnIndex = url.searchParams.get('turnIndex')
     const parsedTurnIndex = rawTurnIndex === null ? null : Number(rawTurnIndex)

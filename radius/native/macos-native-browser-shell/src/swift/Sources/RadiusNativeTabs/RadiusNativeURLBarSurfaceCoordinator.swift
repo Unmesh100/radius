@@ -53,12 +53,19 @@ final class RadiusNativeURLBarSurfaceCoordinator {
     }
   }
 
-  func translateSidebarForSpaceCreation(_ x: CGFloat, interactive: Bool) {
+  func translateSidebarForSpaceCreation(_ x: CGFloat, within sidebar: NSView, interactive: Bool) {
     for target in sidebarFrames.keys {
       guard let surface = surfaces[target] else { continue }
-      surface.layer?.transform = CATransform3DMakeTranslation(x, 0, 0)
+      RadiusNativeSpaceAddressPart.translate(surface, by: x, within: sidebar)
       surface.acceptsSpaceInput = interactive
     }
+  }
+
+  var sidebarAddressParts: [RadiusNativeSpaceAddressPart] {
+    sidebarFrames.keys.compactMap { key in
+      guard let surface = surfaces[key], !surface.isHidden else { return nil }
+      return surface.spaceAddressPart
+    }.sorted { $0.view.frame.minX < $1.view.frame.minX }
   }
 
   func setSplitMenuTarget(_ target: RadiusNativeURLBarTarget?) {

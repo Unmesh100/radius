@@ -14,7 +14,7 @@ const { buildNativeToolbarItems } = loadSourceDeclarations('src/main/features/se
 test('native Settings toolbar lists its panes in order and hides the Account tab', () => {
   const items = buildNativeToolbarItems('Michael') as Array<{ id: string; label: string; paneId: string; icon: string }>
   assert.deepEqual(items.map(item => item.paneId), [
-    'general', 'appearance', 'sync', 'shortcuts', 'chat', 'spaces', 'profiles', 'autofill', 'privacy',
+    'general', 'appearance', 'command-palette', 'sync', 'shortcuts', 'chat', 'spaces', 'profiles', 'autofill', 'privacy',
     'extensions', 'advanced', 'about',
   ])
   assert.equal(items.some(item => item.paneId === 'account' || item.label === 'Michael'), false,
@@ -29,6 +29,7 @@ test('native toolbar labels and icons agree with the shared registry the rendere
     items.map(({ paneId, label }) => [paneId, label]),
     SETTINGS_NATIVE_TOOLBAR_ITEMS.map(({ paneId, label }) => [paneId, label]),
   )
+  assert.equal(items.find(item => item.paneId === 'command-palette')?.icon, 'magnifyingglass')
   assert.equal(items.find(item => item.paneId === 'sync')?.icon, 'arrow.triangle.2.circlepath')
   assert.equal(items.find(item => item.paneId === 'about')?.icon, 'info.circle')
 })

@@ -17,6 +17,33 @@ function handle(id: number): WebContentsHandle {
   return { id, isDestroyed: false, ensureEventClientBinding: () => true } as WebContentsHandle
 }
 
+for (const count of [30, 70, 200, 1000]) {
+  test(`known-handle reconciliation reads IDs linearly at ${count} tabs`, () => {
+    let reads = 0
+    const handles = Array.from({ length: count }, (_, index) => ({
+      ...handle(index + 1), get id() { reads += 1; return index + 1 },
+    }))
+    const ids = Array.from({ length: count }, (_, index) => index + 1)
+    const native = snapshot(10, ids, count)
+    const model = manager(handles)
+    const registered = new Set(handles)
+    model.manager.has = candidate => registered.has(candidate)
+    const api = namespace([])
+    api.fromIds = () => assert.fail('Known background handles must not be hydrated')
+    reads = 0
+    const result = reconcileNativeTabHandles(model.manager, {
+      currentActiveTabId: count, currentGroups: [], currentLayout: native.layout as TabSlotsState,
+      nativeSnapshot: native, namespace: api, isClosing: () => false, tearOutInFlightTabIds: new Set(),
+    })
+    console.log(`ALGORITHM known-handles tabs=${count} idReads=${reads}`)
+    assert.ok(reads <= 20 * count, `ID reads ${reads} exceed the linear bound ${20 * count}`)
+    assert.equal(result.orderChanged, false)
+    assert.equal(result.layoutChanged, false)
+    assert.equal(result.reconciledLayout, native.layout)
+    assert.deepEqual(model.manager.list(), handles)
+  })
+}
+
 function snapshot(
   revision: number,
   ids: readonly number[],
@@ -163,6 +190,29 @@ test('reconciliation registers the entire restored visible split without hydrati
   })
   assert.deepEqual(model.ids(), [2, 3])
   assert.deepEqual(fromIdsCalls, [[3]])
+})
+
+test('linear deduplication retains live identity and the first replacement for a destroyed sibling', () => {
+  const known = handle(2)
+  const destroyed = { ...handle(3), isDestroyed: true }
+  const replacement = handle(3)
+  let bindings = 0
+  replacement.ensureEventClientBinding = () => { bindings += 1; return true }
+  const model = manager([known, destroyed])
+  const native = splitSnapshot()
+  const api = namespace([])
+  api.fromIds = ids => {
+    assert.deepEqual(ids, [3])
+    return [handle(2), replacement, handle(3), handle(NaN)]
+  }
+  reconcileNativeTabHandles(model.manager, {
+    currentActiveTabId: 2, currentGroups: [], currentLayout: native.layout as TabSlotsState,
+    nativeSnapshot: native, namespace: api, isClosing: () => false, tearOutInFlightTabIds: new Set(),
+  })
+  assert.deepEqual(model.manager.list(), [known, replacement])
+  assert.equal(model.manager.list()[0], known)
+  assert.equal(model.manager.list()[1], replacement)
+  assert.equal(bindings, 1)
 })
 
 test('compact restored activation registers target and sibling before its snapshot echo can be skipped', () => {

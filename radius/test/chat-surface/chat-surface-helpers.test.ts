@@ -234,6 +234,19 @@ test('buildUserMessageEntryRecords reconciles server echoes of injected steer me
   )
 })
 
+test('assistant updates preserve the user list until the turn mapping or messages change', () => {
+  const run: AgentRunEntry = { key: 'r', runId: 'run', turnId: 'turn', turnIndex: 0, items: [] }
+  const user: ChatMessage = { id: 'u', role: 'user', parts: [{ type: 'text', text: 'one' }] }
+  const before = buildUserMessageEntryRecords([user], [], [run])
+  const streaming = buildUserMessageEntryRecords([user], before, [{ ...run, items: [] }])
+  assert.equal(streaming, before)
+  const replaced = buildUserMessageEntryRecords([user], before, [{ ...run, turnId: 'retry' }])
+  assert.notEqual(replaced, before)
+  assert.equal(replaced[0]!.entry.turnId, 'retry')
+  assert.deepEqual(buildUserMessageEntryRecords([], replaced), [])
+  assert.equal(before.length, 1)
+})
+
 test('buildUserMessageEntryRecords anchors entries to authoritative run turnIds', () => {
   const runs: AgentRunEntry[] = [
     { key: 'r0', runId: 'pi-run-0', turnId: 'turn-0', turnIndex: 0, items: [] },
@@ -718,6 +731,21 @@ test('buildPendingPermissionSurface hoists a question card while preserving its 
   assert.equal(surface.pendingPermissionItem, question)
   assert.deepEqual(surface.transcriptAgentRuns[0].items, [{ ...question, permissionRequest: undefined, label: 'Asking question' }])
   assert.ok(question.permissionRequest, 'the card retains the original native request')
+
+  const nested: AgentRunEntry = { ...run, items: [{
+    kind: 'thinking', key: 'thought', runId: 'run', text: '', isComplete: false,
+    children: [{
+      kind: 'explore', key: 'group', runId: 'run', optimisticActive: true, items: [question],
+    }],
+  }] }
+  const projected = buildPendingPermissionSurface([nested])
+  assert.equal(projected.pendingPermissionItem, question)
+  const thought = projected.transcriptAgentRuns[0].items[0]
+  assert.ok(thought.kind === 'thinking')
+  const group = thought.children?.[0]
+  assert.ok(group?.kind === 'explore')
+  assert.deepEqual(group.items, surface.transcriptAgentRuns[0].items)
+  assert.ok(question.permissionRequest)
 })
 
 test('buildPendingPermissionSurface preserves completed question history rows', () => {

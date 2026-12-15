@@ -40,13 +40,17 @@ enum RadiusNativeTabChromeAppearance {
         : (active ? appearance.activeText(dark:dark) : appearance.inactiveText(dark:dark))
       foreground = base.withAlpha(base.alpha * (hovered ? 1 : isGroup ? 0.75 : 0.70))
       background = !hovered ? .clear : isGroup
-        ? (dark ? .white.withAlpha(0.10) : .black.withAlpha(0.08))
+        ? groupHoverBackground(dark: dark)
         : closeHoverBackground(dark: dark)
     }
     return .init(foreground:enabled ? foreground : foreground.withAlpha(0.35),
       background:background,cornerRadius:kind == .groupToggle ? 8 : kind == .group ? 7 : 4,
       duration:reducedMotion ? 0 : (kind == .group || kind == .groupToggle) ? 0.12
         : RadiusNativeMotionConfiguration.interactionDurationMilliseconds / 1_000)
+  }
+
+  static func groupHoverBackground(dark: Bool) -> RadiusNativeRGBA {
+    dark ? .white.withAlpha(0.10) : .black.withAlpha(0.08)
   }
 
   /// Overlay the actual tab surface instead of mixing in a guessed pale fill,

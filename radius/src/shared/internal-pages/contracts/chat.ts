@@ -6,7 +6,6 @@ import type {
   ChatMessage,
   MentionContextDescriptor,
 } from '@inspector/contracts'
-import type { AgentRunEntry } from '@inspector/chat-core'
 import type {
   BrowserShellChatContextPayload,
   BrowserShellChatEndPayload,
@@ -131,6 +130,10 @@ export interface ChatPageSessionSnapshot {
   lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
   messages?: ChatMessage[]
+  /** Identifies the complete message list after this delivery. */
+  messageRevision?: string
+  /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
+  messagePatch?: { baseRevision: string; start: number; messages: ChatMessage[] }
   /**
    * The active turn id, if any. The surface owns its own reducer and subscribes
    * to this turn's raw event stream directly; the host only needs to surface
@@ -144,12 +147,6 @@ export interface ChatPageSessionSnapshot {
    * immediately when a resubmit restarts from an earlier user message.
    */
   activeTurnIndex?: number | null
-  /**
-   * @deprecated The surface now reduces agent runs locally from the raw turn
-   * event stream (chrome.corona.agent.onTurnEvents). The host no longer pushes live
-   * runs here; retained only for back-compat with older surface bundles.
-   */
-  agentRuns?: AgentRunEntry[]
 }
 
 export interface ChatPageSeedSnapshot {
@@ -265,17 +262,11 @@ export interface ChatPageCommandResult {
   queued?: boolean
 }
 
-/**
- * Versioned capabilities announced by a chat page when it is ready. Keeping
- * this on the page -> host handshake lets a current host serve an older cached
- * internal-page bundle without putting legacy data in every modern snapshot.
- */
 export interface ChatPageReadyCapabilities {
-  /**
-   * Version 1 means the page hydrates and reduces canonical turn events itself
-   * and must not receive the deprecated `session.agentRuns` snapshot fallback.
-   */
+  /** Advertise local event reduction to older hosts before requesting message patches. */
   surfaceOwnedTurnHydration?: number
+  /** Can reconstruct updates against the previous full transcript. */
+  messageReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
@@ -288,6 +279,8 @@ export type ChatPageCommand =
       chatId: string | null
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
+      /** The page missed the referenced transcript and needs a complete replay. */
+      requireMessages?: boolean
     }
   | {
       type: 'send'

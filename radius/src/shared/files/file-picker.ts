@@ -1,8 +1,15 @@
 export type PreparedFilePickerQuery = { query: string; tokens: string[] }
 
+// The filesystem and keyboard can encode the same accent differently.
+// Normalize only the comparison key, not the path used to open the file.
+function filePickerMatchKey(value: string): string {
+  const path = value.includes('\\') ? value.replace(/\\/g, '/') : value
+  return path.normalize('NFC').toLowerCase()
+}
+
 /** Normalize a query once so a search can score many paths against it. */
 export function prepareFilePickerQuery(rawQuery: string): PreparedFilePickerQuery {
-  const query = rawQuery.trim().replace(/\\/g, '/').toLowerCase()
+  const query = filePickerMatchKey(rawQuery.trim())
   return { query, tokens: query.split(/[\s/]+/).filter(Boolean) }
 }
 
@@ -12,7 +19,7 @@ export function scoreFilePickerPath(path: string, rawQuery: string): number | nu
 }
 
 export function scorePreparedFilePickerPath(path: string, { query, tokens }: PreparedFilePickerQuery): number | null {
-  const candidate = (path.includes('\\') ? path.replace(/\\/g, '/') : path).toLowerCase()
+  const candidate = filePickerMatchKey(path)
   const basename = candidate.slice(candidate.lastIndexOf('/') + 1)
   const depth = candidate.split('/').length - 1
   if (!query) return 100 - depth * 4 - candidate.length / 100

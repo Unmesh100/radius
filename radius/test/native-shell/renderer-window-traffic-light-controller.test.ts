@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { RendererNativeBrowserShellModeStore } from '../../src/renderer/features/native-shell/native-browser-shell-mode.ts'
-import { RendererSidebarPresentationStore } from '../../src/renderer/features/native-shell/renderer-sidebar-presentation-store.ts'
 import { RendererWindowContextStore } from '../../src/renderer/features/native-shell/renderer-window-context-store.ts'
 import { RendererWindowTrafficLightController } from '../../src/renderer/features/native-shell/renderer-window-traffic-light-controller.ts'
 import { RendererTabLayoutPreferenceStore } from '../../src/renderer/features/tabs/state/renderer-tab-layout-preference-store.ts'
@@ -10,7 +9,6 @@ import { RendererTabLayoutPreferenceStore } from '../../src/renderer/features/ta
 test('traffic-light controller serves React fallback and yields to AppKit', async () => {
   const context = new RendererWindowContextStore()
   const mode = new RendererNativeBrowserShellModeStore()
-  const sidebar = new RendererSidebarPresentationStore()
   const tabLayout = new RendererTabLayoutPreferenceStore()
   tabLayout.resolve('sidebar')
   mode.configure({
@@ -29,31 +27,23 @@ test('traffic-light controller serves React fallback and yields to AppKit', asyn
     },
     context,
     mode,
-    sidebar,
     tabLayout,
   )
-  assert.deepEqual(visibility, [true])
-
-  sidebar.setCollapsed(true)
-  assert.deepEqual(visibility, [true, false])
+  assert.deepEqual(visibility, [false])
+  tabLayout.resolve('sidebar', true)
+  assert.deepEqual(visibility, [false])
 
   mode.configure({
     isStandaloneWindow: false,
     nativeShellPreference: 'native',
     platform: 'darwin',
   })
-  sidebar.setCollapsed(false)
-  assert.deepEqual(visibility, [true, false])
-
+  context.resolve({ mode: 'page-popup', url: 'https://example.com/popup' })
+  assert.deepEqual(visibility, [false])
   mode.reportUnavailable('native shell unavailable')
-  assert.deepEqual(visibility, [true, false, true])
-
-  context.resolve({
-    appId: 'app-1',
-    mode: 'pwa',
-    url: 'https://example.com/app',
-  })
-  assert.deepEqual(visibility, [true, false, true, false])
+  assert.deepEqual(visibility, [false, true])
+  context.resolve({ appId: 'app-1', mode: 'pwa', url: 'https://example.com/app' })
+  assert.deepEqual(visibility, [false, true, false])
 
   controller.dispose()
 })

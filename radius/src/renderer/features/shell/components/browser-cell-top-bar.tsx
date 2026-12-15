@@ -1,3 +1,4 @@
+import { useTabLayoutPreference } from '@renderer/features/tabs/hooks/use-tab-layout-preference'
 import * as React from 'react'
 
 import BrowserTopBar from '@renderer/features/shell/components/browser-top-bar'
@@ -168,6 +169,7 @@ function BrowserCellTopBarBody({
 }) {
   const cell = useBrowserCell()
   const frame = useBrowserShellFrame()
+  const { sidebarOnRight } = useTabLayoutPreference()
 
   const chatAddressBarDisplay = chatChromeState.addressBarDisplay
   const tab = cell.tab
@@ -355,7 +357,8 @@ function BrowserCellTopBarBody({
         onToggleTerminal={canToggleTerminal ? handleToggleTerminal : undefined}
         showTerminalToggleButton={showTerminalChromeButton}
         terminalToggleDisabled={!canToggleTerminal}
-        showSidebarToggle={frame.sidebar.showToggle && cell.isFirstVisible}
+        sidebarOnRight={sidebarOnRight}
+        showSidebarToggle={frame.sidebar.showToggle && (sidebarOnRight ? cell.isLastVisible : cell.isFirstVisible)}
         sidebarCollapsed={frame.sidebar.collapsed}
         onToggleSidebar={frame.sidebar.onToggle}
         showSplitClose={frame.isSplit}

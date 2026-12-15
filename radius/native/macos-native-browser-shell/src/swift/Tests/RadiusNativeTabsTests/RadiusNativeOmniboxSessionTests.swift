@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import RadiusNativeTabs
@@ -9,6 +10,137 @@ final class RadiusNativeOmniboxSessionTests: XCTestCase {
     width: 700,
     height: 456
   )
+
+  @MainActor
+  func testSiteSearchInAddressAndNewTabEditors() throws {
+    func descendants(_ view: NSView) -> [NSView] {
+      view.subviews.flatMap { [$0] + descendants($0) }
+    }
+    for palette in [false, true] {
+      let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 600),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+      editor.commandPalette = palette
+      window.contentView?.addSubview(editor)
+      // AppKit attaches the backing layer tree when the window is ordered.
+      window.setFrameOrigin(NSPoint(x: -2000, y: -2000))
+      window.orderBack(nil)
+      window.displayIfNeeded()
+      let wiki = RadiusAddressFieldSite(id: "wiki", name: "Wikipedia", keywords: ["wikipedia", "wikipedia.org"],
+        color: "#445566", recent: [])
+      var response: RadiusNativeOmniboxResponse?
+      XCTAssertTrue(editor.show(request: .init(promptId: "search",
+        siteSearch: .init(space: false, sites: [wiki]), anchorRect: anchor,
+        initialValue: palette ? "" : "https://example.test", actionsTabEnabled: true),
+        onInput: { _ in }, onResolve: { response = $0 }))
+      let fieldEditor = try XCTUnwrap(window.firstResponder as? NSTextView)
+      fieldEditor.insertText("wi", replacementRange: NSRange(location: 0, length: (fieldEditor.string as NSString).length))
+      let address = RadiusNativeOmniboxSuggestion(id: "wiki-address", title: "Wikipedia",
+        url: "https://wikipedia.org", fillIntoEdit: "wikipedia.org", inlineAutocompletion: "kipedia.org",
+        allowedToBeDefaultMatch: true)
+      XCTAssertTrue(editor.update(.init(suggestions: [address], defaultIndex: 0, defaultMatchChanged: true)))
+      XCTAssertEqual(fieldEditor.string, "wikipedia.org")
+      // Moving the caret relinquishes the selected autocomplete suffix.
+      fieldEditor.setSelectedRange(NSRange(location: 2, length: 0))
+      editor.layoutSubtreeIfNeeded()
+      let offer = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.site-offer" } as? NSTextField)
+      XCTAssertFalse(offer.isHiddenOrHasHiddenAncestor)
+      XCTAssertEqual(offer.stringValue, "Search Wikipedia")
+      XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertTab(_:))))
+      editor.layoutSubtreeIfNeeded()
+      let badge = try XCTUnwrap(descendants(editor).compactMap { $0 as? RadiusNativeOmniboxActionsBadge }.first)
+      XCTAssertFalse(badge.isHiddenOrHasHiddenAncestor)
+      XCTAssertNil(badge.layer?.animation(forKey: "siteActivation"))
+      let hop = editor.layer?.animation(forKey: "siteActivation") as? CAKeyframeAnimation
+      if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        XCTAssertNil(hop)
+      } else {
+        XCTAssertTrue(try XCTUnwrap(hop).isAdditive)
+        XCTAssertEqual(hop?.values?.last as? Int, 0)
+      }
+      XCTAssertTrue(offer.isHidden)
+      XCTAssertEqual((window.firstResponder as? NSTextView)?.string, "")
+      XCTAssertEqual(badge.accessibilityLabel(), "Wikipedia mode")
+      XCTAssertGreaterThan(badge.frame.width, badge.frame.height)
+      XCTAssertNil(response)
+      XCTAssertEqual(editor.debugTextValue, "")
+      XCTAssertTrue(editor.debugTextFieldIsFirstResponder)
+      fieldEditor.insertText("Ada Lovelace", replacementRange: fieldEditor.selectedRange())
+      XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+      XCTAssertEqual(response?.siteId, "wiki")
+      XCTAssertEqual(response?.value, "Ada Lovelace")
+    }
+  }
+
+  @MainActor
+  func testBackspaceFromEmptySiteSearchRestoresCaretAfterTrigger() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 600),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    window.contentView?.addSubview(editor)
+    let site = RadiusAddressFieldSite(id: "x", name: "X", keywords: ["twitter"], color: "#000000", recent: [])
+    XCTAssertTrue(editor.show(request: .init(promptId: "restore", siteSearch: .init(space: false, sites: [site]),
+      anchorRect: anchor, initialValue: ""), onInput: { _ in }, onResolve: { _ in }))
+    let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+    field.insertText("twit", replacementRange: field.selectedRange())
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertTab(_:))))
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.deleteBackward(_:))))
+    XCTAssertEqual(field.string, "twit")
+    XCTAssertEqual(field.selectedRange(), NSRange(location: 4, length: 0))
+    XCTAssertTrue(editor.update(.init(suggestions: [suggestion(id: "x", title: "Twitter")])))
+    field.insertText("ter", replacementRange: field.selectedRange())
+    XCTAssertEqual(field.string, "twitter")
+  }
+
+  func testUnrelatedHistoryCompletionPreservesTypedSitePrefix() throws {
+    let docs = RadiusAddressFieldSite(id: "docs", name: "Team Docs", keywords: ["team docs", "docs.example"],
+      minimumPrefixLength: 3, color: "#445566", recent: [])
+    var session = RadiusNativeOmniboxSession(request: .init(promptId: "search",
+      siteSearch: .init(space: false, sites: [docs]), anchorRect: anchor, initialValue: ""))
+    _ = session.edit(displayValue: "team")
+    let history = RadiusNativeOmniboxSuggestion(id: "history", title: "Teammates",
+      url: "https://teammates.example", fillIntoEdit: "teammates.example", inlineAutocompletion: "mates.example",
+      allowedToBeDefaultMatch: true)
+    XCTAssertTrue(session.apply(.init(suggestions: [history], defaultIndex: 0, defaultMatchChanged: true)))
+    XCTAssertEqual(session.inlineCompletionSuffix, "mates.example")
+    XCTAssertEqual(session.matchingSite?.id, docs.id)
+  }
+
+  func testSiteSearchActivationHistoryAndStaleReplies() throws {
+    let wiki = RadiusAddressFieldSite(id: "wiki", name: "Wikipedia", keywords: ["wiki", "wikipedia"],
+      color: "#445566", recent: ["Ada Lovelace"])
+    for space in [false, true] {
+      var session = RadiusNativeOmniboxSession(request: .init(promptId: "test",
+        siteSearch: .init(space: space, sites: [wiki]), anchorRect: anchor, initialValue: ""))
+      _ = session.edit(displayValue: "Wiki")
+      XCTAssertEqual(session.matchingSite?.id, "wiki")
+      if space {
+        _ = session.edit(displayValue: "Wiki ")
+      } else {
+        _ = session.edit(displayValue: "Wiki ")
+        XCTAssertNil(session.activeSite)
+        _ = session.edit(displayValue: "Wiki")
+        let site = try XCTUnwrap(session.matchingSite)
+        _ = session.enterSite(site)
+      }
+      XCTAssertEqual(session.scope?.label, "Search Wikipedia")
+      XCTAssertFalse(session.apply(.init(suggestions: [])))
+      XCTAssertEqual(session.submitResponse()?.value, "")
+      XCTAssertEqual(session.suggestions.first?.title, "Ada Lovelace")
+      _ = session.moveSelection(by: 1)
+      XCTAssertEqual(session.submitResponse()?.value, "Ada Lovelace")
+      _ = session.edit(displayValue: "C++")
+      XCTAssertEqual(session.submitResponse()?.siteId, "wiki")
+      XCTAssertEqual(session.submitResponse()?.value, "C++")
+      _ = session.edit(displayValue: "")
+      _ = session.clearScope(preservingDisplayValue: false)
+      XCTAssertEqual(session.displayValue, "Wiki")
+    }
+  }
 
   func testSuggestionsStayHiddenUntilTheUserEdits() {
     var session = makeSession(initialValue: "https://radius.test")

@@ -952,7 +952,7 @@ export function ChatInput({
           value={modelValue} groups={modelFeature.groups!} defaultModel={modelFeature.defaultModel} favorites={modelFeature.favorites}
           effort={intelligenceFeature ? { ...intelligenceFeature, value: intelligenceValue,
             onChange: (level) => handleIntelligenceChange(level, false) } : undefined}
-          disabled={disabled} enableShortcut={modelFeature.enableShortcut ?? isEditorFocused}
+          disabled={disabled || modelFeature.disabled} enableShortcut={modelFeature.enableShortcut ?? isEditorFocused}
           openDirection={modelFeature.openDirection} onActivate={modelFeature.onActivate}
           onChange={(model, selection) => handleModelChange(model, selection, false)}
           onDefaultModelChange={modelFeature.onDefaultModelChange}
@@ -986,7 +986,7 @@ export function ChatInput({
                   }
                 : undefined
             }
-            disabled={disabled}
+            disabled={disabled || modelFeature.disabled}
             onOpenSettings={modelFeature.onOpenSettings}
             settingsLabel={modelFeature.settingsLabel}
             openDirection={modelFeature.openDirection}
@@ -1174,10 +1174,11 @@ export function ChatInput({
             {/* TipTap mounts after the first commit. Reserve its empty 22.5px
                 text line + 20px vertical padding immediately, so measuring the
                 floating composer cannot move an already painted transcript. */}
-            <div data-chat-composer-editor-row="true" className={cn('relative min-h-[42.5px]', showFocusHint && '[&_.chat-input-scroll]:pr-24')}>
+            <div data-chat-composer-editor-row="true" data-chat-composer-focus-hint-visible={showFocusHint || undefined} className="relative min-h-[42.5px]">
               {showFocusHint ? (
                 <div
                   aria-hidden="true"
+                  data-chat-composer-focus-hint=""
                   className="pointer-events-none absolute right-1 top-2.5 z-10 select-none whitespace-nowrap text-[11px] leading-4 text-[var(--chat-input-placeholder)]"
                 >
                   {focusHint}

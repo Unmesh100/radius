@@ -15,7 +15,7 @@ export function windowSplitUrlCreator(window: NativeSessionWindow,
     const prepared = prepareWindowSplitUrl(model, tabId, url, tabExtras, profile, seed)
     const placement = { splitTabId: tabId, direction, ...(size === undefined ? {} : { size }),
       ...(activeTab === undefined ? {} : { activeTab }) }
-    const defaults = policy.newTabOptions(prepared.url, placement)
+    const defaults = policy.newTabOptions(prepared.url, placement, model)
     const options = { ...defaults, url: prepared.transferUrl ? 'about:blank' : prepared.url,
       metadata: browserShellMetadataWithTabExtras(defaults.metadata,
         browserShellTabExtrasFromMetadata(prepared.metadata), false) }
@@ -27,7 +27,7 @@ export function windowSplitUrlCreator(window: NativeSessionWindow,
       placement, expectedRevision: model.revision }) as { tabId: number }
     if (prepared.transferUrl) {
       if (!current()) throw Error('The terminal split was created but its transfer authorization expired')
-      const created = window.getBrowserTabModelSnapshot().states.find(tab => tab.id === receipt.tabId)
+      const created = window.getBrowserTab(receipt.tabId)
       if (!created || created.url && created.url !== 'about:blank') throw Error('The terminal split destination changed before attachment')
       await driver.execute({ type: 'navigate', tabId: receipt.tabId, url: prepared.transferUrl(receipt.tabId) })
     }

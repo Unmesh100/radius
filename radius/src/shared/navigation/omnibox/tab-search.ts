@@ -36,6 +36,7 @@ export function createTabSearchSubactions(promptId: string, host: {
   perform: (response: TabSearchPopoverShowResponse) => Promise<void>
   profileKey: () => string
   loadRecentlyClosed: () => Promise<TabSearchRecentlyClosedEntry[]>
+  loadPageFavicon?: (url: string) => Promise<string | null>
   prepareFavicons?: () => Promise<void>
   footerActions?: { history: boolean; bookmarks: boolean }
 }): RendererOmniboxSubactions {
@@ -45,7 +46,28 @@ export function createTabSearchSubactions(promptId: string, host: {
   let recent: Promise<TabSearchRecentlyClosedEntry[]> | undefined
   let favicons: Promise<void> | undefined
   let closed: TabSearchRecentlyClosedEntry[] = []
+  const pageIcons = new Map<string, string | null>()
   let refresh: (() => void) | undefined
+  let iconRefreshQueued = false
+  const favicon = (entry: TabSearchPopoverEntry | TabSearchRecentlyClosedEntry) => {
+    if (entry.faviconDataUri) return entry.faviconDataUri
+    const url = entry.url
+    if (!url || !host.loadPageFavicon || !/^https?:\/\//i.test(url)) return undefined
+    if (pageIcons.has(url)) return pageIcons.get(url) ?? undefined
+
+    pageIcons.set(url, null)
+    void host.loadPageFavicon(url).then(image => {
+      if (!image) return
+      pageIcons.set(url, image)
+      if (iconRefreshQueued) return
+      iconRefreshQueued = true
+      queueMicrotask(() => {
+        iconRefreshQueued = false
+        refresh?.()
+      })
+    }, () => { /* Keep the fallback for this page. */ })
+    return undefined
+  }
   const owned = new Map<string, TabSearchPopoverShowResponse>()
   const valid = () => {
     if (disposed) throw new Error('Search Tabs is disposed.')
@@ -98,7 +120,7 @@ export function createTabSearchSubactions(promptId: string, host: {
           const tabs = host.readEntries().filter(matches)
           const expanded = !!query || request.path[1] === 'open'
           for (const tab of tabs.slice(0, expanded ? undefined : OPEN_LIMIT)) add(`select:${tab.tabId}`, tab.title,
-            { action: 'select', tabId: tab.tabId }, { tabId: tab.tabId, faviconDataUri: tab.faviconDataUri ?? undefined })
+            { action: 'select', tabId: tab.tabId }, { tabId: tab.tabId, faviconDataUri: favicon(tab) })
           if (!expanded && tabs.length > OPEN_LIMIT) overflow('open', 'Show All', 'Open Tabs')
         })
         if (request.path[1] !== 'open') group('Recently Closed', () => {
@@ -108,7 +130,7 @@ export function createTabSearchSubactions(promptId: string, host: {
             const title = entry.type === 'tab' || !entry.tabCount ? entry.title : `${entry.title} (${entry.tabCount} tabs)`
             add(`restore-${entry.type}:${entry.id}`, title,
               { action: 'restore-recently-closed', tabId: null, recentlyClosedEntryId: entry.id, recentlyClosedEntryType: entry.type },
-              { faviconDataUri: entry.faviconDataUri ?? undefined })
+              { faviconDataUri: entry.type === 'tab' ? favicon(entry) : entry.faviconDataUri ?? undefined })
           }
           if (!expanded && entries.length > RECENT_LIMIT) overflow('recent', 'Show More', 'Recently Closed')
         })

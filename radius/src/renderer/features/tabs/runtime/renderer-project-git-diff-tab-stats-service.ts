@@ -14,7 +14,7 @@ import {
   PROJECT_GIT_DIFF_STATS_CHANGED_CHANNEL,
   type ProjectGitDiffStatsChangedMessage,
 } from '@shared/internal-pages/contracts/diffs'
-import { parseProjectGitDiffPageUrl } from '@shared/internal-pages/urls'
+import { parseProjectGitDiffPageUrl, type ProjectGitDiffPageUrlPayload } from '@shared/internal-pages/urls'
 
 type ProjectGitDiffStatsSource = Pick<NativeBrowserShellTabsSource, 'getSnapshot' | 'subscribe'>
 
@@ -79,9 +79,7 @@ export function toProjectGitDiffStatsChangedMessage(
   }
 }
 
-function projectGitDiffTabUrlKey(rawUrl: string | null | undefined): string | null {
-  const payload = parseProjectGitDiffPageUrl(rawUrl)
-  if (!payload) return null
+function projectGitDiffTabUrlKey(payload: ProjectGitDiffPageUrlPayload): string {
   return [
     payload.projectPath,
     payload.turnId?.trim() || '',
@@ -90,12 +88,11 @@ function projectGitDiffTabUrlKey(rawUrl: string | null | undefined): string | nu
   ].join('\0')
 }
 
-export function projectGitDiffStatsMessageMatchesTabUrl(
-  rawUrl: string | null | undefined,
+export function projectGitDiffStatsMessageMatchesTarget(
+  payload: ProjectGitDiffPageUrlPayload,
   message: ProjectGitDiffStatsChangedMessage,
 ): boolean {
-  const payload = parseProjectGitDiffPageUrl(rawUrl)
-  if (!payload || payload.projectPath !== message.projectPath) return false
+  if (payload.projectPath !== message.projectPath) return false
 
   const expectedTurnId = normalizedNullableString(payload.turnId)
   if (expectedTurnId !== normalizedNullableString(message.turnId)) return false
@@ -157,8 +154,8 @@ export class RendererProjectGitDiffTabStatsService {
 
     const diffTabs = new Map<number, { tab: BrowserTab; urlKey: string }>()
     for (const tab of snapshot.tabs) {
-      const urlKey = projectGitDiffTabUrlKey(tab.url)
-      if (urlKey) diffTabs.set(tab.tabId, { tab, urlKey })
+      const target = parseProjectGitDiffPageUrl(tab.url, { includeTurnFiles: false })
+      if (target) diffTabs.set(tab.tabId, { tab, urlKey: projectGitDiffTabUrlKey(target) })
     }
 
     for (const [tabId, attachment] of this.attachments) {
@@ -211,9 +208,9 @@ export class RendererProjectGitDiffTabStatsService {
       if (!message) return
       const tab = source.getSnapshot().tabs.find((candidate) => candidate.tabId === tabId) ?? null
       const rawUrl = webContentsUrl(webContents, tab?.url)
-      if (!projectGitDiffStatsMessageMatchesTabUrl(rawUrl, message)) return
-      const currentUrlKey = projectGitDiffTabUrlKey(rawUrl)
-      if (currentUrlKey) attachment.urlKey = currentUrlKey
+      const target = parseProjectGitDiffPageUrl(rawUrl, { includeTurnFiles: false })
+      if (!target || !projectGitDiffStatsMessageMatchesTarget(target, message)) return
+      attachment.urlKey = projectGitDiffTabUrlKey(target)
       this.host.set(tab?.tabId ?? tabId, message)
     }
 

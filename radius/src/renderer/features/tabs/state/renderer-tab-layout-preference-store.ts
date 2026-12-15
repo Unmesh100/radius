@@ -2,6 +2,7 @@ import type { TabLayoutPreference } from '@shared/settings/contracts'
 
 export interface RendererTabLayoutPreferenceSnapshot {
   layout: TabLayoutPreference
+  sidebarOnRight: boolean
   ready: boolean
   revision: number
 }
@@ -25,6 +26,7 @@ export class RendererTabLayoutPreferenceStore {
   private unsubscribeHost: (() => void) | null = null
   private snapshot: RendererTabLayoutPreferenceSnapshot = {
     layout: DEFAULT_TAB_LAYOUT,
+    sidebarOnRight: false,
     ready: false,
     revision: 0,
   }
@@ -41,11 +43,14 @@ export class RendererTabLayoutPreferenceStore {
     if (this.initialized) return
     this.initialized = true
     this.unsubscribeHost = host.onSettingsPreferencesUpdated((preferences) => {
-      this.resolve(preferences?.tabLayout)
+      this.resolve(preferences?.tabLayout, preferences?.sidebarOnRight === true)
     })
+    const revision = this.snapshot.revision
     void host.getSettingsPreferences()
-      .then((preferences) => this.resolve(preferences?.tabLayout))
-      .catch(() => this.resolve(DEFAULT_TAB_LAYOUT))
+      .then((preferences) => {
+        if (this.snapshot.revision === revision) this.resolve(preferences?.tabLayout, preferences?.sidebarOnRight === true)
+      })
+      .catch(() => { if (this.snapshot.revision === revision) this.resolve(DEFAULT_TAB_LAYOUT) })
   }
 
   dispose(): void {
@@ -54,11 +59,12 @@ export class RendererTabLayoutPreferenceStore {
     this.initialized = false
   }
 
-  resolve(value: unknown): boolean {
+  resolve(value: unknown, sidebarOnRight = false): boolean {
     const layout = parseRendererTabLayoutPreference(value)
-    if (this.snapshot.ready && this.snapshot.layout === layout) return false
+    if (this.snapshot.ready && this.snapshot.layout === layout && this.snapshot.sidebarOnRight === sidebarOnRight) return false
     this.snapshot = {
       layout,
+      sidebarOnRight,
       ready: true,
       revision: this.snapshot.revision + 1,
     }

@@ -137,7 +137,7 @@ test('production visibility updates bypass virtualization and structural measure
   const source = readFileSync('src/renderer/features/tabs/components/tabs-sidebar.tsx', 'utf8')
   const virtualization = source.slice(source.indexOf('const normalRowsVirtualizationDisabled ='), source.indexOf('const normalRowsForRender ='))
   assert.doesNotMatch(virtualization, /\bcollapsed\b/)
-  assert.match(source, /<MemoizedTabsSidebar onEnterFocusMode=\{onEnterFocusMode\} \/>/)
+  assert.match(source, /<MemoizedTabsSidebar sidebarOnRight=\{sidebarOnRight\} onEnterFocusMode=\{onEnterFocusMode\} \/>/)
   assert.doesNotMatch(source, /collapsed=\{collapsed\}/)
   const css = readFileSync('src/renderer/shared/styles/browser-shell.css', 'utf8')
   assert.match(css, /--tabs-sidebar-toggle-duration: 120ms/)

@@ -90,8 +90,6 @@
   --sidebar-group-row-enter-duration: 180ms;
   --sidebar-group-row-exit-duration: 130ms;
   --tabs-sidebar-toggle-duration: 120ms;
-  --tabs-sidebar-traffic-light-inset: 72px;
-  --tabs-sidebar-profile-control-margin-left: 6px;
   --tabs-sidebar-row-left-inset: 8px;
   --tabs-sidebar-row-right-inset: 2px;
   --tabs-sidebar-group-header-right-inset: 2px;
@@ -1173,7 +1171,6 @@ html, body, #app {
 
 .window-frame[data-macos-titlebar-spacing='expanded'] {
   --window-mac-titlebar-controls-margin: 91px;
-  --tabs-sidebar-profile-control-margin-left: 12px;
 }
 
 :root.dark .window-frame {
@@ -1318,6 +1315,30 @@ html, body, #app {
   --window-sidebar-glass-background:
     var(--window-glass-bottom-wash),
     var(--window-c-titlebar-background);
+}
+
+.window-frame[data-tab-layout='sidebar'][data-sidebar-on-right='true'] {
+  flex-direction: row-reverse;
+  --tabs-sidebar-row-left-inset: 0px;
+  --tabs-sidebar-row-right-inset: 8px;
+  --tabs-sidebar-header-right-inset: var(--tabs-sidebar-row-right-inset);
+  --tabs-sidebar-group-header-right-inset: var(--tabs-sidebar-row-right-inset);
+  --tabs-sidebar-group-tab-right-inset: calc(var(--tabs-sidebar-row-right-inset) + 6px);
+}
+
+.window-frame[data-sidebar-on-right='true'][data-sidebar-collapsed='true'] {
+  --tabs-sidebar-row-left-inset: 8px;
+  --tabs-sidebar-row-right-inset: 6px;
+}
+
+.window-frame[data-sidebar-on-right='true'] .tabs-sidebar__resize-handle {
+  left: auto;
+  right: var(--tabs-sidebar-width, 220px);
+}
+
+.window-frame[data-sidebar-on-right='true'] .tabs-sidebar__resize-handle::before {
+  right: 1.5px;
+  width: 3px;
 }
 
 .window-content--sidebar {
@@ -1678,11 +1699,10 @@ html, body, #app {
 .browser-frame[data-split-active='true'] {
   --browser-pane-corner-radius: var(--browser-pane-radius-normal);
   box-sizing: border-box;
-  padding: 6px;
   border-radius: 6px;
   background: transparent;
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .browser-split-node {
@@ -1712,8 +1732,25 @@ html, body, #app {
 /* Match native pane geometry: branches partition space without adding an
  * inset at every nesting level. Leaf margins also keep flex weights based on
  * the whole allocated slot, equally for a leaf and a nested split branch. */
+.browser-split-node[data-axis='horizontal'] > .browser-split-child:not(:first-child) {
+  --split-pane-margin-left: 3px;
+}
+
+.browser-split-node[data-axis='horizontal'] > .browser-split-child:not(:last-child) {
+  --split-pane-margin-right: 3px;
+}
+
+.browser-split-node[data-axis='vertical'] > .browser-split-child:not(:first-child) {
+  --split-pane-margin-top: 3px;
+}
+
+.browser-split-node[data-axis='vertical'] > .browser-split-child:not(:last-child) {
+  --split-pane-margin-bottom: 3px;
+}
+
 .browser-split-child > .browser-split-cell {
-  margin: 3px;
+  margin: var(--split-pane-margin-top, 0px) var(--split-pane-margin-right, 0px)
+    var(--split-pane-margin-bottom, 0px) var(--split-pane-margin-left, 0px);
 }
 
 .browser-split-cell {
@@ -1726,30 +1763,27 @@ html, body, #app {
   border: 0;
   border-radius: var(--browser-pane-corner-radius, var(--browser-pane-radius-normal));
   background: var(--pane-bg-solid);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07), 0 5px 16px rgba(0, 0, 0, 0.08);
+}
+
+:root.dark .browser-split-cell {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 5px 16px rgba(0, 0, 0, 0.24);
+}
+
+.window-frame[data-native-sidebar-mode='native'] .browser-split-cell {
+  box-shadow: none;
 }
 
 .browser-split-cell[data-split='true'] {
   border: 1px solid color-mix(in srgb, var(--theme-border-subtle) 55%, transparent);
   border-radius: var(--browser-pane-radius-normal);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.035),
-    0 3px 10px rgba(0, 0, 0, 0.04);
 }
 
-:root.dark .browser-split-cell[data-split='true'] {
-  box-shadow:
-    1px 0 3px rgba(0, 0, 0, 0.1),
-    0 1px 3px rgba(0, 0, 0, 0.12),
-    0 2px 6px rgba(0, 0, 0, 0.08);
-}
-
-.browser-split-cell[data-focused='true'][data-split='true'],
-:root.dark .browser-split-cell[data-focused='true'][data-split='true'] {
+.browser-split-cell[data-focused='true'][data-split='true'] {
   border-color: transparent;
   /* Keep the focus ring flush with the pane's rounded edge. */
   outline: 3px solid color-mix(in srgb, var(--profile-loader-color, var(--profile-color, var(--theme-accent))) 54%, transparent);
   outline-offset: 0;
-  box-shadow: none;
 }
 
 /* The attached AppKit shell now paints the focused split-pane rings from the
@@ -1758,7 +1792,6 @@ html, body, #app {
 .window-frame[data-native-sidebar-mode='native']
   .browser-split-cell[data-focused='true'][data-split='true'] {
   outline: none;
-  box-shadow: none;
 }
 
 .browser-split-content {
@@ -2221,18 +2254,9 @@ html, body, #app {
 
 .internal-chat-surface {
   --chat-project-strip-inset: 22px;
-  --internal-chat-start-input-top: calc(50vh + 34px);
-  --internal-chat-start-logo-gap: 32px;
-  --internal-chat-start-logo-height: clamp(50px, calc(7vw * 405 / 450), 70px);
   /* The greeting fades on submit while the composer stays docked. */
   --internal-chat-start-motion-duration: var(--interaction-duration, 80ms);
   --internal-chat-start-motion-easing: cubic-bezier(0.33, 0, 0.2, 1);
-  --internal-chat-start-input-translate-y: calc(
-    var(--internal-chat-start-input-top)
-    - 100vh
-    + var(--chat-bottom-dock-height, 0px)
-    + var(--chat-input-frame-half-height, 58px)
-  );
 }
 
 [data-browser-shell-chat-presentation='fullscreen'] [data-chat-input-frame] {
@@ -2285,15 +2309,6 @@ html, body, #app {
   [data-chat-input-frame]:has(.chat-input-project-strip)
   [data-chat-input-backing] {
   display: none;
-}
-
-:root[data-internal-chat-start-transition='true']
-  [data-browser-shell-chat-presentation='fullscreen']
-  [data-chat-input-frame] {
-  transition:
-    bottom var(--chat-composer-bottom-motion-duration) cubic-bezier(0.22, 1, 0.36, 1),
-    transform var(--internal-chat-start-motion-duration)
-      var(--internal-chat-start-motion-easing, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 /* Root-scoped because the project picker renders through a document.body portal. */
@@ -2600,34 +2615,6 @@ html, body, #app {
   to { opacity: 0; }
 }
 
-@keyframes internalChatStartLogoEnter {
-  0% {
-    opacity: 0;
-    transform: translate3d(-50%, 150px, 0) scale(0.97);
-  }
-
-  55% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 1;
-    transform: translate3d(-50%, 0, 0) scale(1);
-  }
-}
-
-@keyframes internalChatStartLogoExit {
-  0% {
-    opacity: 1;
-    transform: translate3d(-50%, 0, 0) scale(1);
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate3d(-50%, -18px, 0) scale(0.985);
-  }
-}
-
 .browser-shell-chat-input-drop-outline {
   border-color: rgb(96 165 250) !important;
   box-shadow: var(--chat-input-shadow) !important;
@@ -2705,9 +2692,7 @@ html, body, #app {
 
 @media (prefers-reduced-motion: reduce) {
   .internal-chat-start-screen--exiting,
-  .internal-chat-start-screen--exiting .internal-chat-start-greeting,
-  .internal-chat-start-screen:not(.internal-chat-start-screen--exiting) .internal-chat-start-logo,
-  .internal-chat-start-screen--exiting .internal-chat-start-logo {
+  .internal-chat-start-screen--exiting .internal-chat-start-greeting {
     animation: none;
   }
 
@@ -3657,27 +3642,14 @@ html, body, #app {
 }
 
 .tabs-sidebar__header {
-  /* Reserved drag region so macOS traffic lights stay uncovered. The
-     row of action icons is offset from the left by the traffic-light
-     inset so the lights and the icons line up on the same horizontal
-     band — matches the design reference. */
   -webkit-app-region: drag;
   flex-shrink: 0;
   height: var(--window-titlebar-height);
   display: flex;
   align-items: center;
-  padding-left: var(--tabs-sidebar-traffic-light-inset, 72px);
-  padding-right: 8px;
+  padding-left: var(--tabs-sidebar-row-left-inset);
+  padding-right: var(--tabs-sidebar-header-right-inset, 8px);
   transition: opacity var(--tabs-sidebar-toggle-duration, 120ms) ease;
-}
-
-/* Native macOS fullscreen hides the traffic lights, so reclaim their header
- * inset. The profile selector's 8px left edge then matches the pinned-tab
- * grid below it. This is deliberately scoped to the sidebar fullscreen state;
- * windowed layouts continue to reserve room for the traffic lights. */
-.window-frame[data-window-fullscreen='true'][data-tab-layout='sidebar'] {
-  --tabs-sidebar-traffic-light-inset: 8px;
-  --tabs-sidebar-profile-control-margin-left: 0px;
 }
 
 .tabs-sidebar__header-actions {
@@ -3687,28 +3659,11 @@ html, body, #app {
   /* Stretch across the header so the trailing chevron can pin itself to
      the sidebar's right edge with `margin-left: auto`. */
   width: 100%;
-  /* Nudge the action row down so the profile pill / icon optically
-   * centres against the macOS traffic lights to its left rather than
-   * sitting visually above them (the lights have their own vertical
-   * inset and read a couple of pixels lower than the geometric centre
-   * of the titlebar). */
   transform: translateY(3px);
 }
 
-/* Profile-switcher pill / icon sits directly to the right of the macOS
- * traffic lights. The traffic-light inset on the header covers the
- * lights themselves; this rule adds a small extra left margin so the
- * pill clears the lights with breathing room rather than crowding
- * them. macOS 26+ uses a larger margin via the outer frame's titlebar
- * spacing attribute because its Liquid Glass chrome reads wider next
- * to custom controls. The tiny extra vertical nudge lines the pill up
- * with the lights below — they read a hair lower than the row's
- * geometric centre even after `.tabs-sidebar__header-actions` has
- * already been shifted down. Keep this transform equal to
- * `.tabs-sidebar__header-trailing` so the profile selector and tab
- * search button share the same top and bottom edges. */
+/* Align the profile selector with the trailing header buttons. */
 .tabs-sidebar__header-actions > :first-child {
-  margin-left: var(--tabs-sidebar-profile-control-margin-left, 6px);
   transform: translateY(2px);
 }
 
@@ -3757,7 +3712,7 @@ html, body, #app {
   height: 30px;
   align-items: center;
   gap: 8px;
-  padding: 0 9px 0 14px;
+  padding: 0 calc(var(--tabs-sidebar-row-right-inset) + 7px) 0 calc(var(--tabs-sidebar-row-left-inset) + 6px);
   color: color-mix(in srgb, var(--theme-fg-secondary) 76%, transparent);
   font-size: 13px;
   line-height: 1;
@@ -3876,7 +3831,7 @@ html, body, #app {
   align-items: center;
   margin-right: calc(-1 * var(--tabs-sidebar-row-right-inset));
   margin-left: calc(-1 * var(--tabs-sidebar-row-left-inset));
-  padding: 0 11px 0 14px;
+  padding: 0 calc(var(--tabs-sidebar-row-right-inset) + 9px) 0 calc(var(--tabs-sidebar-row-left-inset) + 6px);
   color: color-mix(in srgb, var(--theme-fg-secondary) 76%, transparent);
   font-size: 13px;
   line-height: 1;
@@ -5561,7 +5516,7 @@ html, body, #app {
 }
 
 .tabs-sidebar__group-row--tab {
-  padding-left: 32px;
+  padding-left: calc(var(--tabs-sidebar-row-left-inset) + 24px);
   padding-right: var(--tabs-sidebar-group-tab-right-inset);
 }
 
@@ -5569,7 +5524,7 @@ html, body, #app {
   display: flex;
   height: var(--sidebar-grouped-row-height);
   align-items: center;
-  padding-left: 40px;
+  padding-left: calc(var(--tabs-sidebar-row-left-inset) + 32px);
   padding-right: var(--tabs-sidebar-group-tab-right-inset);
   color: color-mix(in srgb, var(--theme-fg-secondary) 72%, transparent);
   pointer-events: none;
@@ -11591,6 +11546,12 @@ diffs-container {
   border-radius: 9999px;
   font-size: 13px;
   font-weight: 400;
+}
+
+/* Reserve room for both icons when the branch and its neighbor share a narrow strip. */
+.newtab-controls > .newtab-menu-anchor,
+.newtab-controls > .browser-shell-chat-branch {
+  min-width: 64px;
 }
 
 .newtab-branch-control {

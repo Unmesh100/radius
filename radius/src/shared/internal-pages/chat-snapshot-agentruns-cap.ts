@@ -1,10 +1,6 @@
 import type { AgentEventItem, AgentRunEntry, ThinkingSegment, ToolItem } from '@inspector/chat-core'
 
-/**
- * Per-string cap applied to the heavy tool/terminal/DOM payloads carried in a
- * chat:snapshot's `agentRuns`. Generous enough to keep a useful preview, small
- * enough that a single (un-deduped) snapshot cannot grow unbounded.
- */
+// Bound tool and terminal previews before serializing a viewport projection.
 export const SNAPSHOT_AGENTRUN_MAX_STRING_CHARS = 50_000
 
 export interface SnapshotAgentRunsBudget {
@@ -19,11 +15,6 @@ export interface SnapshotAgentRunsUsage {
   stringChars: number
 }
 
-/**
- * Aggregate ceiling for the legacy fallback. The current page never receives
- * this data; these limits exist only so an older bundle can recover without a
- * 50K-per-field cap multiplying into another multi-hundred-megabyte graph.
- */
 export const SNAPSHOT_AGENTRUNS_BUDGET: SnapshotAgentRunsBudget = {
   maxRuns: 12,
   maxItems: 240,
@@ -31,25 +22,9 @@ export const SNAPSHOT_AGENTRUNS_BUDGET: SnapshotAgentRunsBudget = {
 }
 
 /**
- * Bound the size of the `agentRuns` journal the host serializes into every
- * `chat:snapshot`.
- *
- * `agentRuns` is a BACK-COMPAT FALLBACK only — the live surface hydrates its own
- * journal from the events table and ignores `snapshot.agentRuns` whenever its own
- * reduced runs are present (chat/main.tsx). But the host still serializes the full
- * untruncated journal into the snapshot source string on every send, and during a
- * page-load/reload cascade those large reachable strings pile up undrained in the
- * host renderer and exhaust the V8 pointer-compression cage (a real 4GB-heap OOM).
- *
- * The per-field cap targets heavy NON-PROSE fields — tool result/args/streaming
- * output and expanded-view histories. Top-level assistant/thinking prose is not
- * subject to that per-field cap. The aggregate budget reserves the model's
- * structure, then assistant text (newest first), before tool/reasoning content.
- * Oversized assistant text is explicitly marked so restoration can recover it.
- *
- * Non-mutating: returns new objects and leaves the caller's store entries (which
- * feed the live render) untouched. Capping is deterministic, so two snapshots with
- * identical rendered content still produce identical capped output (dedup-safe).
+ * Cap a copy of the reduced viewport runs. Reserve structure and the newest
+ * assistant prose before spending the remaining budget on tools and reasoning.
+ * The renderer can recover explicitly marked, truncated answers from history.
  */
 export function capAgentRunsForSnapshot(
   runs: readonly AgentRunEntry[],

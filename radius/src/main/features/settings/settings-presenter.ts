@@ -57,10 +57,12 @@ export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
     this.latestSnapshot = undefined
   }
 
-  refreshUpdateState(state: BrowserShellUpdateState): void {
+  refreshUpdateState(state: BrowserShellUpdateState, showUpToDateToast = false): void {
     if (!this.latestSnapshot) return
     this.latestSnapshot = withNativeSettingsUpdateState(this.latestSnapshot, state)
-    this.deps.bridge.updateWindow(this.latestSnapshot)
+    this.deps.bridge.updateWindow(showUpToDateToast
+      ? { ...this.latestSnapshot, showUpToDateToast }
+      : this.latestSnapshot)
   }
 
   /** Like `refresh`, for a caller that must know the window has the new state. */

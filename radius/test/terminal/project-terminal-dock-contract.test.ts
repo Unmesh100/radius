@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -152,10 +153,6 @@ const newtabPagePath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/newtab/NewTab.tsx',
 )
-const internalChatPagePath = join(
-  import.meta.dirname,
-  '../../src/renderer/internal-pages/chat/main.tsx',
-)
 const chatContractPath = join(
   import.meta.dirname,
   '../../src/shared/internal-pages/contracts/chat.ts',
@@ -222,7 +219,7 @@ test('embedded terminal focus consumes explicit intent without readiness retries
     readFile(viewsPath, 'utf8'),
     readFile(terminalFocusIntentPath, 'utf8'),
     readFile(newtabPagePath, 'utf8'),
-    readFile(internalChatPagePath, 'utf8'),
+    readChatPageSource('use-chat-focus.ts', 'use-chat-page-bridge.ts', 'main.tsx', 'use-chat-composer.tsx'),
     readFile(chatSurfacePath, 'utf8'),
     readFile(chatProjectTerminalDockPath, 'utf8'),
   ])
@@ -242,16 +239,13 @@ test('embedded terminal focus consumes explicit intent without readiness retries
     /onFocus=\{cancelTerminalFocus\}[\s\S]*focusRequestId=\{terminalFocusRequestId\}/,
     'the newtab composer should cancel a lazy terminal request before the dock can reclaim focus',
   )
+  assert.match(internalChatSource, /focusRequestId=\{terminalFocusRequestId\}/)
   assert.match(
     internalChatSource,
-    /onFocus: cancelTerminalFocus[\s\S]*focusRequestId=\{terminalFocusRequestId\}/,
+    /onFocus: cancelTerminalFocus/,
     'the internal chat composer should cancel a lazy terminal request before the dock can reclaim focus',
   )
-  assert.match(
-    chatSurfaceSource,
-    /onComposerFocus=\{cancelTerminalFocus\}[\s\S]*onFocus: handleComposerFocus/,
-    'the browser-shell chat composer should cancel outstanding terminal intent when it gains focus',
-  )
+  assert.match(chatSurfaceSource, /editor=\{controller\.editor\}/)
   assert.doesNotMatch(
     `${newtabSource}\n${internalChatSource}\n${chatDockHookSource}`,
     /const focus = \(\) =>[\s\S]{0,180}setTimeout\(focus, (?:0|80)\)/,
@@ -567,7 +561,7 @@ test('project terminal split transfers the whole dock into the split tab', async
   )
   assert.match(
     splitServiceSource,
-    /const url = splitTabUrl\(rawValue\)[\s\S]*binding\.workspaceModel\.splitWithNewTab\(anchor\.id, url[\s\S]*binding\.workspaceModel\.createActiveTab\(url/,
+    /const url = seedChatCreation\(withWorkspaceTabPresentation\(splitTabUrl\(rawValue\),[\s\S]*binding\.workspaceModel\.splitWithNewTab\(anchor\.id, url[\s\S]*binding\.workspaceModel\.createActiveTab\(url/,
     'all split-url entry points should pass through the fresh-terminal URL normalizer',
   )
   assert.match(
@@ -740,7 +734,7 @@ test('running terminal command controls live in the browser tab chrome', async (
   const dockSource = await readFile(dockPath, 'utf8')
   const terminalPageSource = await readFile(terminalExtensionPagePath, 'utf8')
   const newtabPageSource = await readFile(newtabPagePath, 'utf8')
-  const internalChatPageSource = await readFile(internalChatPagePath, 'utf8')
+  const internalChatPageSource = readChatPageSource('use-chat-page-bridge.ts')
   const newtabCommandServiceSource = await readFile(newtabCommandServicePath, 'utf8')
   const terminalShortcutServiceSource = await readFile(terminalShortcutServicePath, 'utf8')
   const commandHandlersSource = await readFile(newtabCommandHandlersPath, 'utf8')
@@ -955,7 +949,7 @@ test('project terminal top edge uses the side-chat resize affordance behavior', 
 })
 
 test('chat surface reserves the dragged terminal height', async () => {
-  const source = await readFile(chatSurfacePath, 'utf8')
+  const source = readChatPageSource('main.tsx', 'use-chat-focus.ts', 'use-chat-page-bridge.ts')
   const chatProjectTerminalDockSource = await readFile(chatProjectTerminalDockPath, 'utf8')
 
   assert.match(
@@ -965,7 +959,7 @@ test('chat surface reserves the dragged terminal height', async () => {
   )
   assert.match(
     source,
-    /bottomDockHeight(?:=\{|:\s*)isTerminalOpen \? terminalHeightPx : 0/,
+    /bottomDockHeight: shouldReserveTerminalDockSpace \? terminalHeightPx : 0/,
     'chat surface layout should reserve the actual dragged terminal height',
   )
   assert.match(

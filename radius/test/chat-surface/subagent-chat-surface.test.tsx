@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { AgentEventItem, AgentRunEntry, SendSubagentMessage, SubagentDetail } from '@inspector/chat-core'
 import type { ChatComposerController } from '../../src/renderer/features/chat/components/chat-surface'
-import { getSubagentFaviconDataUri } from '../../src/shared/tabs/page-favicon'
 
 type Entry = { key: string; text: string; turnIndex: number; messageIndex: number }
 interface TranscriptProps {
@@ -27,7 +26,7 @@ vi.mock('@renderer/features/chat/components/chat-surface-layout', () => ({ ChatS
 vi.mock('@renderer/features/chat/components/agent-item-renderer', () => ({ AgentItemRenderer: ({ item }: { item: AgentEventItem }) => <div data-normal-agent>{item.kind === 'assistant' ? item.text : item.kind}</div> }))
 const permissions = vi.hoisted(() => ({ pending: null as AgentEventItem | null }))
 vi.mock('@renderer/features/chat/components/chat-surface.helpers', () => ({ buildPendingPermissionSurface: (runs: AgentRunEntry[]) => ({ transcriptAgentRuns: runs, pendingPermissionItem: permissions.pending }) }))
-vi.mock('@inspector/chat-ui/tools', () => ({ PermissionApprovalCard: () => <div data-permission-approval-card />, QuestionPromptCard: () => null,
+vi.mock('@inspector/chat-ui/tools', () => ({ formatSubagentModel: (model?: string, effort?: string) => model ?? effort, PermissionApprovalCard: () => <div data-permission-approval-card />, QuestionPromptCard: () => null,
   ToolHostProvider: ({ children }: { children: React.ReactNode }) => children, useToolHostContext: () => ({}) }))
 vi.mock('@inspector/chat-ui', () => ({
   UserMessage: ({ text }: { text: string }) => <div data-normal-user>{text}</div>,
@@ -60,13 +59,27 @@ async function type(text: string) {
 }
 const click = () => act(async () => { container.querySelector<HTMLButtonElement>('button')!.click() })
 
-it('reuses normal surface, transcript, renderer and composer; only title/icon distinguish the child', async () => {
+it('renders the normal chat layout without repeating the pane title', async () => {
   await render()
   for (const part of ['surface', 'transcript', 'agent', 'composer']) expect(container.querySelector(`[data-normal-${part}]`)).not.toBeNull()
-  expect(container.querySelector('header')?.textContent).toBe('Subagent — Layout review')
-  expect(container.querySelector('header img')?.getAttribute('src')).toBe(getSubagentFaviconDataUri(detail.name))
-  expect(container.querySelector('header')?.className).toContain('bg-[var(--chat-canvas,var(--theme-bg-primary,#fff))]')
-  expect(container.querySelector('.codex-subagent-detail-header')).toBeNull()
+  expect(container.textContent).not.toContain(detail.name)
+})
+
+it('presents the assigned runtime in the shared toolbar and keeps child sends available', async () => {
+  await render(undefined, { ...detail, model: 'claude-sonnet-4-5', reasoningEffort: 'high' })
+  expect(composer.current?.models).toMatchObject({ value: 'claude-sonnet-4-5', disabled: true })
+  expect(composer.current?.intelligence).toMatchObject({ value: 'high' })
+  expect(composer.current?.permissions).toMatchObject({ value: 'inherited', disabled: true })
+  expect(composer.current?.projectContext).toMatchObject({ picker: { disabled: true } })
+  expect(composer.current?.focusHint).toBeTruthy()
+  expect(composer.current?.sendDisabled).toBe(false)
+})
+
+it('shows the assignment as the opening user message and keeps follow-ups in order', async () => {
+  await render(undefined, { ...detail, initialPrompt: 'Review the tab layout.',
+    userMessages: [{ id: 'next', turnIndex: 1, text: 'Check the close button.' }] })
+  expect([...container.querySelectorAll('[data-normal-user]')].map(row => row.textContent))
+    .toEqual(['Review the tab layout.', 'Check the close button.'])
 })
 
 it('routes the native identity, clears only accepted input and never mutates the parent draft', async () => {

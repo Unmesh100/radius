@@ -10,6 +10,7 @@ function fixture() {
   let loading = false
   const window = {
     isDestroyed: () => destroyed,
+    getBrowserTabObservationToken: () => null,
     getBrowserTabModelSnapshot: () => { throw Error('No full-window reads on a target command') },
     getBrowserTab(id: number) { calls.push(['lookup', id]); return id === 42 ? { id, webContentsHandleId: id, loading } : null },
     getBrowserTabGroups() { calls.push(['groups']); return [{ id: 7, collapsed }] },
@@ -41,6 +42,18 @@ function fixture() {
   })
   return { calls, window, driver, destroy: () => { destroyed = true }, setLoading: (value: boolean) => { loading = value } }
 }
+
+test('observation tokens stay opaque and malformed tokens cannot suppress native reads', () => {
+  const f = fixture()
+  const window = f.window as NativeSessionWindow
+  assert.equal(f.driver.observationToken?.(), undefined)
+  window.getBrowserTabObservationToken = () => 'opaque-native-epoch'
+  assert.equal(f.driver.observationToken?.(), 'opaque-native-epoch')
+  window.getBrowserTabObservationToken = () => ''
+  assert.throws(() => f.driver.observationToken?.(), /Invalid native tab observation token/)
+  f.destroy()
+  assert.throws(() => f.driver.observationToken?.(), /closed/)
+})
 
 test('address navigation resolves the active target on main and uses native replacement without replay', async () => {
   const f = fixture(), native: NativeSessionWindow = f.window, focus: unknown[] = []

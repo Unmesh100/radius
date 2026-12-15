@@ -20,7 +20,19 @@ final class RadiusNativeSpaceSearchTextTests: XCTestCase {
     override var locationInWindow: CGPoint { point }
   }
 
-  func testRealShellSearchLabelsSlideInsideFixedBarOnIsolatedDisplay() throws {
+  func testAddressChangesInPlaceWhenSwipeCommits() throws {
+    try exerciseSwipe(differentControls: false)
+  }
+
+  func testWholeAddressBarTravelsWhenTheControlsDiffer() throws {
+    try exerciseSwipe(differentControls: true)
+  }
+
+  func testGlassTravelsBetweenSearchAndWebsiteInDarkMode() throws {
+    try exerciseSwipe(differentControls: true, dark: true)
+  }
+
+  private func exerciseSwipe(differentControls: Bool, dark: Bool = false) throws {
     guard let id = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) else {
       throw XCTSkip("Run under macos-virtual-display-lab for rendered search text")
     }
@@ -30,20 +42,23 @@ final class RadiusNativeSpaceSearchTextTests: XCTestCase {
     let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
     let window = NSPanel(contentRect: .init(x: screen.frame.minX + 40, y: screen.frame.minY + 40,
       width: 900, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     window.isReleasedWhenClosed = false
     let canvas = try XCTUnwrap(window.contentView)
     let suite = "SpaceSearchText.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     var shells: [RadiusNativeBrowserShellController] = []
     defer { shells.reversed().forEach { $0.detach() }; window.close(); defaults.removePersistentDomain(forName: suite) }
+    let secondAddress = differentControls ? "Search or enter URL" : "bravo.example"
     for index in 0..<2 {
+      let empty = differentControls && index == 1
       let url = index == 0 ? "https://alpha.example/projects" : "https://bravo.example/research"
       let state = RadiusNativeBrowserShellState(shellId: "search-\(index)",
         spaces: (0..<2).map { .init(id: "s\($0)", name: "Space \($0)", color: "#7788aa", active: $0 == index) },
-        activeTabId: index + 1, sidebarWidth: 260,
-        singlePaneLayout: .init(enabled: true, targetWebContentsId: index + 1),
-        addressBarPresentation: .init(tabId: index + 1, url: url),
-        tabs: [.init(tabId: index + 1, title: "Space \(index)", url: url, active: true)])
+        dark: dark, activeTabId: empty ? nil : index + 1, sidebarWidth: 260,
+        singlePaneLayout: .init(enabled: index == 0 || !differentControls, targetWebContentsId: index + 1),
+        addressBarPresentation: empty ? .init() : .init(tabId: index + 1, url: url),
+        tabs: empty ? [] : [.init(tabId: index + 1, title: "Space \(index)", url: url, active: true)])
       let controller = RadiusNativeBrowserShellController(sourceView: canvas, state: state,
         intentDelivery: .legacyJSON { _ in }, sidebarPreferenceStore: .init(defaults: defaults))
       XCTAssertTrue(controller.attach()); shells.append(controller)
@@ -52,16 +67,40 @@ final class RadiusNativeSpaceSearchTextTests: XCTestCase {
     }
     window.orderFront(nil); canvas.layoutSubtreeIfNeeded()
     XCTAssertTrue(screen.frame.contains(window.frame)); XCTAssertFalse(window.isKeyWindow)
+    func visibleAddresses(in view: NSView) -> [NSTextField] {
+      guard !view.isHidden else { return [] }
+      if view is RadiusNativeOmniboxActivationView {
+        return view.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
+      }
+      return view.subviews.flatMap { visibleAddresses(in: $0) }
+    }
+    func movingBar() -> NSView? {
+      canvas.subviews.first { $0.identifier?.rawValue == "radius.space.address-transition" }
+    }
+    let initialField = try XCTUnwrap(visibleAddresses(in: canvas).first)
+    let addressOrigin = initialField.convert(CGPoint.zero, to: canvas)
+    func assertAddress(_ domain: String, line: UInt = #line) {
+      let fields = visibleAddresses(in: canvas)
+      XCTAssertEqual(fields.count, 1, line: line)
+      guard let field = fields.first else { return }
+      XCTAssertTrue(field.stringValue.contains(domain), field.stringValue, line: line)
+      XCTAssertEqual(field.convert(CGPoint.zero, to: canvas), addressOrigin, line: line)
+    }
     func capture(_ name: String) throws {
       guard let path = ProcessInfo.processInfo.environment["RADIUS_SPACE_SEARCH_CAPTURE"] else { return }
       let directory = URL(fileURLWithPath: path, isDirectory: true)
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       canvas.layoutSubtreeIfNeeded(); canvas.displayIfNeeded()
-      let rect = CGRect(x: 0, y: canvas.bounds.height - 180, width: 280, height: 180)
-      let bitmap = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: rect))
-      canvas.cacheDisplay(in: rect, to: bitmap)
-      try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        .write(to: directory.appendingPathComponent(name + ".png"))
+      // Native backdrop materials are composited by WindowServer.
+      CATransaction.flush()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+      let shot = Process()
+      shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      shot.arguments = ["-x", "-o", "-l", String(window.windowNumber),
+        directory.appendingPathComponent((dark ? "dark-" : "") + name + ".png").path]
+      try shot.run()
+      shot.waitUntilExit()
+      XCTAssertEqual(shot.terminationStatus, 0)
     }
     let host = RadiusNativeSpacePageHost.forWindow(window)
     var activeIndex = 0
@@ -70,131 +109,79 @@ final class RadiusNativeSpaceSearchTextTests: XCTestCase {
       event.point = .init(x: 120, y: 300)
       XCTAssertNil(shells[activeIndex].handleSpaceSwipeEvent(event))
     }
+    assertAddress("alpha.example")
     try capture("resting")
     swipe(-52, phase: .began)
-    XCTAssertFalse(canvas.subviews.contains { $0 is RadiusNativeSpaceSearchText })
+    if differentControls {
+      let bar = try XCTUnwrap(movingBar())
+      let track = try XCTUnwrap(bar.subviews.first)
+      XCTAssertEqual(try XCTUnwrap(track.layer).sublayerTransform.m41, -26, accuracy: 0.01)
+      XCTAssertTrue(bar.isAccessibilityHidden())
+      XCTAssertEqual(track.subviews.count, 2)
+      for page in track.subviews {
+        let glass = try XCTUnwrap(page.subviews.compactMap { $0 as? RadiusNativeGlassEffectView }.first)
+        XCTAssertIdentical(glass.window, window)
+        let pictures = page.subviews.compactMap { $0 as? NSImageView }
+        let face = try XCTUnwrap(pictures.first { $0.frame == glass.frame })
+        let image = try XCTUnwrap(face.image)
+        let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let bitmap = NSBitmapImageRep(cgImage: cgImage)
+        var painted = 0
+        var sampled = 0
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+          for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+            sampled += 1
+            if (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.1 { painted += 1 }
+          }
+        }
+        // Both labels must paint, while the field around them stays transparent.
+        XCTAssertGreaterThan(painted, 0)
+        XCTAssertLessThan(painted, sampled / 2)
+      }
+    } else { XCTAssertNil(movingBar()) }
+    assertAddress("alpha.example")
     try capture("swipe-left")
     swipe(-104)
     try capture("incoming")
     swipe(104)
+    assertAddress("alpha.example")
     try capture("reversed")
     swipe(0, phase: .cancelled); host.settle()
-    XCTAssertFalse(canvas.subviews.contains { $0 is RadiusNativeSpaceSearchText })
+    XCTAssertNil(movingBar())
+    assertAddress("alpha.example")
     try capture("restored")
-    swipe(-234, phase: .began)
+    swipe(-468, phase: .began)
+    assertAddress("alpha.example")
     swipe(0, phase: .ended)
+    if differentControls {
+      XCTAssertNotNil(movingBar()?.layer?.sublayers?.first?.animation(forKey: "radius.space.swipe-landing"))
+    }
     XCTAssertTrue(shells[1].presentSpace(from: shells[0], direction: 1))
     activeIndex = 1
-    let text = canvas.subviews.compactMap { $0 as? RadiusNativeSpaceSearchText }
-    XCTAssertEqual(text.count, 2)
-    XCTAssertTrue(text.allSatisfy { !$0.frame.isEmpty && !$0.isHidden })
+    assertAddress(secondAddress)
     try capture("released")
-    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-    XCTAssertFalse(canvas.subviews.contains { $0 is RadiusNativeSpaceSearchText })
+    let deadline = Date().addingTimeInterval(1)
+    while host.isAnimating && Date() < deadline {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    assertAddress(secondAddress)
+    XCTAssertNil(movingBar())
     try capture("committed")
+    if differentControls {
+      swipe(156, phase: .began)
+      XCTAssertNotNil(movingBar())
+      try capture("incoming-website")
+      swipe(0, phase: .cancelled); host.settle()
+      XCTAssertNil(movingBar())
+      assertAddress(secondAddress)
+    }
     shells[1].debugSetReducedMotion(true)
     swipe(100, phase: .began)
-    XCTAssertFalse(canvas.subviews.contains { $0 is RadiusNativeSpaceSearchText })
+    XCTAssertNil(movingBar())
+    assertAddress(secondAddress)
     swipe(0, phase: .cancelled)
+    XCTAssertTrue(shells[0].presentSpace(from: shells[1], direction: -1))
+    assertAddress("alpha.example")
     XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
-  }
-
-  func testSearchTextWaitsForCommittedReleaseAndOnlyAnimatesDifferentText() throws {
-    _ = NSApplication.shared
-    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 260, height: 700),
-      styleMask: [.borderless], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    let home = try XCTUnwrap(window.contentView)
-    var now = 0.0
-    let clock = RadiusRowAnimationClock(now: { now }, automaticallyDriven: false)
-    let host = RadiusNativeSpacePageHost(clock: clock)
-    let pages = (0..<3).map { _ in RadiusNativeSpacePageView(frame: home.bounds) }
-    let bars = (0..<3).map { index in
-      let bar = RadiusNativeOmniboxActivationView(frame: .init(x: 10, y: 40, width: 240, height: 32))
-      bar.update(presentation: .init(tabId: index + 1, url: "https://space\(index).example"),
-        activeTab: .init(tabId: index + 1, title: "Space \(index)", url: "https://space\(index).example"), dark: false)
-      home.addSubview(bar); bar.layoutSubtreeIfNeeded()
-      return bar
-    }
-    let fields = bars.map(\.spaceTransitionTextField)
-    for index in pages.indices {
-      home.addSubview(pages[index])
-      host.register(pages[index], in: home, presented: index == 1, searchText: { fields[index] })
-      host.update(pages[index], eligible: true, spaceId: "s\(index)")
-    }
-    defer { pages.forEach { host.unregister($0) }; window.close() }
-    let barFrames = bars.map(\.frame), fieldFrames = fields.map(\.frame)
-    let spaces = (0..<3).map { RadiusNativeSpace(id: "s\($0)", name: "Space \($0)", color: "#7788aa", active: $0 == 1) }
-    func overlays() -> [RadiusNativeSpaceSearchText] { home.subviews.compactMap { $0 as? RadiusNativeSpaceSearchText } }
-    func offsets() -> [CGFloat] {
-      overlays().compactMap { $0.subviews.first?.layer?.sublayerTransform.m41 }.sorted()
-    }
-    host.trackSwipe(from: pages[1], spaces: spaces, translation: -65)
-    XCTAssertTrue(overlays().isEmpty, "The title stays still until release")
-    XCTAssertTrue(fields.allSatisfy { !$0.isHidden })
-    XCTAssertEqual(bars.map(\.frame), barFrames)
-    XCTAssertEqual(fields.map(\.frame), fieldFrames)
-    host.trackSwipe(from: pages[1], spaces: spaces, translation: 52)
-    XCTAssertTrue(overlays().isEmpty, "Reversing the gesture does not animate the title")
-    host.cancelSwipe(from: pages[1], animated: true)
-    now += 0.04; clock.advance()
-    XCTAssertTrue(overlays().isEmpty, "Cancelling does not animate the title")
-    host.trackSwipe(from: pages[1], spaces: spaces, translation: 0)
-    XCTAssertTrue(overlays().isEmpty)
-    host.cancelSwipe(from: pages[1], animated: false)
-    XCTAssertTrue(overlays().isEmpty)
-    XCTAssertTrue(fields.allSatisfy { !$0.isHidden })
-
-    // A nearly complete swipe still starts a full text transition on release.
-    host.trackSwipe(from: pages[1], spaces: spaces, translation: -234)
-    XCTAssertTrue(host.select(pages[2], direction: 1, animated: true))
-    XCTAssertEqual(host.position, 0.9, accuracy: 0.001)
-    XCTAssertEqual(offsets(), [0, 260])
-    XCTAssertEqual(overlays().map(\.alphaValue).sorted(), [0, 1])
-    XCTAssertTrue(overlays().allSatisfy { $0.hitTest(.zero) == nil && $0.isAccessibilityHidden() })
-    now += 0.04; clock.advance()
-    XCTAssertEqual(offsets()[0], -227.5, accuracy: 0.001)
-    XCTAssertEqual(offsets()[1], 32.5, accuracy: 0.001)
-    XCTAssertEqual(overlays().map(\.alphaValue).sorted(), [0.125, 0.875])
-    now += 0.05; clock.advance()
-    XCTAssertTrue(overlays().isEmpty)
-    XCTAssertTrue(fields.allSatisfy { !$0.isHidden })
-
-    fields[1].stringValue = fields[2].stringValue
-    XCTAssertTrue(host.select(pages[1], direction: -1, animated: true))
-    XCTAssertTrue(overlays().isEmpty, "Equal visible text never slides or fades")
-    now += 0.1; clock.advance()
-    fields[2].stringValue = "Different title"
-    XCTAssertTrue(host.select(pages[2], direction: 1, animated: false))
-    XCTAssertTrue(overlays().isEmpty, "Reduced Motion changes text immediately")
-    XCTAssertTrue(host.select(pages[1], direction: -1, animated: true))
-    XCTAssertEqual(offsets(), [-260, 0], "Selection in the other direction also starts at release")
-    host.settle()
-    XCTAssertTrue(overlays().isEmpty)
-    XCTAssertFalse(window.isVisible)
-  }
-
-  func testTextPresentationTracksContentAndRestoresOriginalVisibility() throws {
-    _ = NSApplication.shared
-    let home = NSView(frame: .init(x: 0, y: 0, width: 300, height: 200))
-    let field = NSTextField(labelWithString: "First address")
-    field.frame = .init(x: 20, y: 30, width: 180, height: 17)
-    home.addSubview(field)
-    let presentation = RadiusNativeSpaceSearchText()
-    presentation.present(field, in: home, translation: -20)
-    let label = try XCTUnwrap(presentation.subviews.first?.subviews.first as? NSTextField)
-    XCTAssertEqual(label.stringValue, "First address")
-    XCTAssertEqual(presentation.frame, field.frame)
-    XCTAssertTrue(field.isHidden)
-    field.stringValue = "Updated address"
-    presentation.present(field, in: home, translation: -40)
-    XCTAssertEqual(label.stringValue, "Updated address")
-    presentation.restore()
-    XCTAssertFalse(field.isHidden)
-    XCTAssertNil(presentation.superview)
-    field.isHidden = true
-    presentation.present(field, in: home, translation: 0)
-    presentation.restore()
-    XCTAssertTrue(field.isHidden, "An originally hidden label must stay hidden")
   }
 }

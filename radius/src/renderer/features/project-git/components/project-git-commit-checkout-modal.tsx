@@ -36,6 +36,7 @@ export function ProjectGitCommitCheckoutModal({
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       if (event.key === 'Escape' && !isCommitting) onClose()
     }
     document.addEventListener('keydown', onKeyDown)
@@ -118,6 +119,7 @@ export function ProjectGitCommitCheckoutModal({
           value={message}
           onChange={(event) => setMessage(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !isCommitting) {
               event.preventDefault()
               onCommit(message.trim(), { includeUnstaged })

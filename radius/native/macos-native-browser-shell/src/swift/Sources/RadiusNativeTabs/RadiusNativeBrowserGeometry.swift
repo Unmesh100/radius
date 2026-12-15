@@ -503,6 +503,7 @@ public enum RadiusNativeBrowserGeometryEngine {
     sidebarMinimumWidth: CGFloat,
     sidebarMaximumWidth: CGFloat,
     sidebarCollapsed: Bool,
+    sidebarOnRight: Bool = false,
     contentFullscreen: Bool,
     contentFullscreenWebContentsId: Int? = nil,
     nativeSplitControlEnabled: Bool = false,
@@ -522,16 +523,16 @@ public enum RadiusNativeBrowserGeometryEngine {
     )
     let occupiedSidebarWidth = contentFullscreen || sidebarCollapsed || pagePopup ? 0 : clampedSidebarWidth
     let sidebarFrame = occupiedSidebarWidth > 0
-      ? CGRect(x: 0, y: 0, width: occupiedSidebarWidth, height: bounds.height)
+      ? CGRect(x: sidebarOnRight ? bounds.width - occupiedSidebarWidth : 0, y: 0, width: occupiedSidebarWidth, height: bounds.height)
       : nil
-    let browserContentBounds = CGRect(x: occupiedSidebarWidth, y: 0,
+    let browserContentBounds = CGRect(x: sidebarOnRight ? 0 : occupiedSidebarWidth, y: 0,
       width: max(0, bounds.width - occupiedSidebarWidth), height: bounds.height)
     let browserCardFrame = contentFullscreen || pagePopup
       ? bounds
       : CGRect(
         x: browserContentBounds.minX + outerInset,
         y: outerInset,
-        width: max(0, browserContentBounds.width - (outerInset * 2)),
+        width: max(0, browserContentBounds.width - outerInset * 2),
         height: max(0, bounds.height - (outerInset * 2))
       )
     if let contentFullscreenWebContentsId {
@@ -607,12 +608,13 @@ public enum RadiusNativeBrowserGeometryEngine {
     }
 
     if sidebarNavigation && !pagePopup {
-      let chrome = RadiusNativeSidebarBrowserGeometry.toolbar(sidebarWidth: clampedSidebarWidth)
+      let origin = CGPoint(x: sidebarOnRight ? bounds.width - clampedSidebarWidth - outerInset : 0, y: 0)
+      let chrome = RadiusNativeSidebarBrowserGeometry.toolbar(sidebarWidth: clampedSidebarWidth, sidebarOnRight: sidebarOnRight, floating: sidebarCollapsed, origin: origin)
       return RadiusNativeBrowserGeometryLayout(
         enabled: true, targetWebContentsId: targetWebContentsId,
         windowContentBounds: bounds, mainRendererFrame: browserContentBounds,
         sidebarFrame: sidebarFrame, browserCardFrame: browserCardFrame,
-        toolbarFrame: nil, addressBarFrame: RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: clampedSidebarWidth),
+        toolbarFrame: nil, addressBarFrame: chrome.omniboxSurfaceFrame,
         omniboxSurfaceFrame: chrome.omniboxSurfaceFrame, omniboxActivationFrame: chrome.omniboxActivationFrame,
         splitControlFrame: nil, pwaControlFrame: nil, bookmarkControlFrame: nil,
         siteControlFrame: chrome.siteControlFrame, extensionToolbarFrame: nil,
@@ -994,8 +996,8 @@ public struct RadiusNativeSplitGeometryLayout: Equatable, Sendable {
 ///
 /// These constants intentionally encode the current visual axioms rather than
 /// reading DOM coordinates: the browser card already supplies the outer margin,
-/// so splits add no second inset at the sidebar-facing edge. Other pane edges
-/// retain a three-point inset; adjacent children have an eight-point resize lane.
+/// so outer panes align with its four edges. Only edges facing a divider
+/// receive the additional per-pane inset.
 /// The Electron-owned split tree and sizes remain authoritative; AppKit owns
 /// the resulting presentation geometry.
 public enum RadiusNativeSplitPaneGeometryEngine {
@@ -1141,15 +1143,13 @@ public enum RadiusNativeSplitPaneGeometryEngine {
     }
   }
 
-  /// Share the sidebar-facing edge with single-pane chrome. Hit padding belongs
-  /// to the resize control, never to page layout. Internal divider gaps stay put.
   static func paneFrame(_ frame: CGRect, outerBounds: CGRect) -> CGRect {
-    var result = inset(frame, by: childInset)
-    if frame.minX == outerBounds.minX {
-      result.size.width += result.minX - frame.minX
-      result.origin.x = frame.minX
-    }
-    return result
+    let inner = inset(frame, by: childInset)
+    let left = frame.minX == outerBounds.minX ? frame.minX : inner.minX
+    let right = abs(frame.maxX - outerBounds.maxX) < 0.000001 ? outerBounds.maxX : inner.maxX
+    let top = frame.minY == outerBounds.minY ? frame.minY : inner.minY
+    let bottom = frame.maxY == outerBounds.maxY ? frame.maxY : inner.maxY
+    return CGRect(x: left, y: top, width: right - left, height: bottom - top)
   }
 
   private static func resolvedSizes(_ sizes: [Double]?, count: Int) -> [Double] {

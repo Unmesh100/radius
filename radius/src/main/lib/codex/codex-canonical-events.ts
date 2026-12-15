@@ -1265,8 +1265,8 @@ export class CodexCanonicalEventNormalizer {
    * Events for one `turn/diff/updated`, which carries the whole turn's diff
    * every time any file changes.
    *
-   * Only the files whose diff differs from the previous update are sent. Each
-   * event still lists every path in the snapshot (`snapshotPaths`), and every
+   * Only the files whose diff differs from the previous update are sent. The first
+   * event lists every path in the snapshot (`snapshotPaths`), and every
    * consumer keeps the files it already has for listed paths and drops the
    * rest, so the snapshot they hold is the same as if all files were resent.
    *
@@ -1316,7 +1316,6 @@ export class CodexCanonicalEventNormalizer {
       label: 'Applying patch',
       args: { path: snapshotFiles.length === 1 ? snapshotFiles[0]?.path ?? 'file' : `${snapshotFiles.length} files` },
       tool: patchToolMetadata(),
-      snapshotPaths,
       snapshotScope,
     }
     if (files.length === 0) {
@@ -1325,17 +1324,18 @@ export class CodexCanonicalEventNormalizer {
         status: 'running',
         parentId: toolId,
         source: CODEX_BRIDGE_EVENT_SOURCE,
-        payload: { ...payloadBase, snapshotCleared: true },
+        payload: { ...payloadBase, snapshotPaths, snapshotCleared: true },
         raw,
       }]
     }
-    return files.map((file) => ({
+    return files.map((file, index) => ({
       kind: 'file.patch.updated',
       status: 'running',
       parentId: toolId,
       source: CODEX_BRIDGE_EVENT_SOURCE,
       payload: {
         ...payloadBase,
+        ...(index === 0 ? { snapshotPaths } : {}),
         file,
       },
       raw,

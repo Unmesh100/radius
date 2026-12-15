@@ -69,6 +69,10 @@ function useInternalPageAppearanceBridge() {
   }, [])
 }
 
+function setDiffPageTitle(title: string) {
+  document.title = title
+}
+
 function DiffsPage() {
   useInternalPageAppearanceBridge()
   const initialPayload = React.useMemo(() => parseProjectGitDiffPageUrl(window.location.href), [])
@@ -216,6 +220,7 @@ function DiffsPage() {
         conversationId={payload.conversationId}
         turnId={payload.turnId}
         turnFiles={turnFiles}
+        onTitleChange={setDiffPageTitle}
         onSelectionChange={handleSelectionChange}
       />
     </section>

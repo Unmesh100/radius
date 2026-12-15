@@ -1,3 +1,4 @@
+import { splitPaneFocusTarget } from '@shared/tabs/split-pane-layout'
 import { randomUUID } from 'node:crypto'
 import type { BrowserTabLayoutNode, BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import type { SplitWithTabMenuShowRequest, SplitWithTabMenuShowResponse } from '@shared/split-with-tab/contracts'
@@ -31,6 +32,7 @@ function splitPolicyIdentity(model: BrowserWindowModel): string {
 
 /** Window-owned picker and Radius policy. Layout calculations remain native. */
 export class WindowSplitService {
+  private focusQueue: Promise<void> = Promise.resolve()
   private disposed = false
   private prompt: { id: string; off: () => void } | null = null
   constructor(private readonly port: WindowSplitPort) {}
@@ -73,6 +75,20 @@ export class WindowSplitService {
   }
 
   async execute(command: string, argument: unknown): Promise<unknown> {
+    if (command === 'focus-adjacent') {
+      if (argument !== 'previous' && argument !== 'next' && argument !== 'up' && argument !== 'down') throw Error('Invalid pane focus direction')
+      const authorized = this.port.authorize()
+      const move = this.focusQueue.then(async () => {
+        if (this.disposed || !authorized()) throw Error('Split commands are not authorized')
+        const { layout, activeTabId, revision } = this.port.read()
+        const slot = layout.slots.find(slot => slot.id === layout.activeSlotId)
+        const target = slot && splitPaneFocusTarget(slot.root, activeTabId, argument)
+        if (target) await this.port.execute({ type: 'select', target: { kind: 'tab', tabId: target.tabId, cellId: target.id }, expectedRevision: revision })
+      })
+      // A rejected selection is reported to its caller without blocking later keys.
+      this.focusQueue = move.catch(() => {})
+      return move
+    }
     const { value, model, tabId, tab, cells, authorized } = this.target(command, argument)
     if (command === 'show') {
       const rect = value.anchorRect as Record<string, unknown> | undefined

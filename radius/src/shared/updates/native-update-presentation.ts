@@ -8,7 +8,6 @@ export type NativeUpdatePresentation = {
   buttonLabel: string
   enabled: boolean
   detail: string
-  statusAccessory: 'none' | 'loading' | 'success'
 }
 
 export type NativeSidebarUpdatePresentation = {
@@ -42,7 +41,6 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
     buttonLabel: 'Check for Updates…',
     enabled: state.updateChecksEnabled,
     detail: '',
-    statusAccessory: 'none',
   }
   if (!state.updateChecksEnabled) {
     return { ...base, detail: 'Updates are unavailable in this build.' }
@@ -54,7 +52,7 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
     const label = state.status === 'checking'
       ? 'Checking for Updates…'
       : state.status === 'downloading' ? `Downloading Update${progress}…` : 'Installing Update…'
-    return { ...base, buttonLabel: label, enabled: false, detail: state.message ?? label, statusAccessory: 'loading' }
+    return { ...base, buttonLabel: label, enabled: false, detail: state.message ?? label }
   }
   // Never offer an artifact from a previously selected channel.
   if (state.channel !== state.requestedChannel) return base
@@ -83,7 +81,7 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
     return { ...base, detail: state.error || state.message || 'Unable to check for updates. Try again.' }
   }
   if (state.status === 'no-update') {
-    return { ...base, detail: `Radius ${state.currentVersion} is up to date.`, statusAccessory: 'success' }
+    return { ...base, detail: `Radius ${state.currentVersion} is up to date.` }
   }
   return { ...base, detail: state.message ?? '' }
 }
@@ -97,7 +95,7 @@ export function generalSettingsUpdateRow(state: BrowserShellUpdateState): Native
   return { id: 'general-update', label: `Radius ${state.currentVersion}`, leadingIcon: 'app-icon',
     description: `${detail}${recency}${state.updateChecksEnabled && !state.canDownload && !state.canInstall ? ' Checks every hour.' : ''}`.trim(),
     buttonLabel: view.action === 'check-for-updates' && view.enabled ? 'Check Now' : view.buttonLabel,
-    buttonEnabled: view.enabled, statusAccessory: view.statusAccessory, reserveStatusAccessory: true,
+    buttonEnabled: view.enabled,
     actionPayload: { type: view.action },
   }
 }

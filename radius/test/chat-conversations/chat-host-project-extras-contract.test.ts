@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
+import {
+  chatRestoreMetadataFromNativeMetadata,
+  tabMetadataWithChatRestore,
+} from '../../src/shared/tabs/chat-restore-metadata.ts'
+import { buildAttachedWorkspaceNewtabUrl } from '../../src/shared/tabs/workspace-tab-descriptor.ts'
 
 const repoRoot = resolve(import.meta.dirname, '../..')
 
@@ -82,11 +87,10 @@ test('worktree creation opens through the workspace-tab orchestration path', () 
   const projectCommandSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-project-command-service.ts')
   const projectWorkspaceSource = readRadiusSource('src/renderer/features/tabs/runtime/project-workspace-service.ts')
   const newtabAttachProjectSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-newtab-attachment-service.ts')
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
-  const workspaceDescriptorSource = readRadiusSource('src/renderer/features/tabs/lib/workspace-tab-descriptor.ts')
+  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/use-chat-project.tsx')
   const openWorkspaceTabSource = sourceBetween(
     projectCommandSource,
-    'private readonly openWorkspaceTab',
+    'readonly openWorkspaceTab:',
     'private readonly handleWorktreeDeleted',
   )
   const chatPageProjectAttachSource = sourceBetween(
@@ -95,16 +99,20 @@ test('worktree creation opens through the workspace-tab orchestration path', () 
     'const toggleBranchMenu = React.useCallback',
   )
 
+  assert.match(openWorkspaceTabSource, /openMainWindowWorkspace\(workspaceRecordToTabDescriptor\(workspace\)/)
+  assert.match(openWorkspaceTabSource, /active: options\?\.activate \?\? !this\.getState\(\)\.preserveActiveStreamingChat/)
   assert.match(openWorkspaceTabSource, /createBackgroundTab\(buildAttachedWorkspaceNewtabUrl\(workspace\)/)
   assert.match(openWorkspaceTabSource, /this\.attachment\.attach\(\{/)
   assert.match(openWorkspaceTabSource, /await context\.setActiveTab\(tabId\)/)
   assert.match(projectCommandSource, /preserveActiveStreamingChat/)
   assert.match(projectCommandSource, /@renderer\/features\/tabs\/lib\/workspace-tab-descriptor/)
   assert.doesNotMatch(projectCommandSource, /function workspaceLabelForTabDescriptor/)
-  assert.match(workspaceDescriptorSource, /projectAttached/)
-  assert.match(workspaceDescriptorSource, /projectToWorkspaceTabDescriptor/)
+  const url = new URL(buildAttachedWorkspaceNewtabUrl({ rootPath: '/checkouts/private', label: 'New project' }))
+  assert.equal(url.searchParams.get('projectAttached'), '1')
+  assert.equal(url.searchParams.get('projectLabel'), 'New project')
+  assert.ok(!decodeURIComponent(url.href).includes('/checkouts/private'))
 
-  assert.match(projectWorkspaceSource, /currentContext\.openWorkspaceTab\(response\.workspace/)
+  assert.match(projectWorkspaceSource, /openedWorkspacePromise \?\?= this\.getContext\(\)\.openWorkspaceTab\(workspace/)
   assert.doesNotMatch(projectWorkspaceSource, /runtime\.createTab/)
   assert.doesNotMatch(projectWorkspaceSource, /recentProjectsStore/)
   assert.doesNotMatch(newtabAttachProjectSource, /recentProjectsStore/)
@@ -119,9 +127,15 @@ test('chat tab restore metadata carries workspace identity', () => {
   const tabGroupsSource = readRadiusSource('src/renderer/features/tabs/groups/tab-groups.ts')
   const tabSessionSource = readRadiusSource('src/shared/tabs/tab-session.ts')
 
-  assert.match(tabGroupsSource, /workspaceKind\?: BrowserShellWorkspaceKind/)
-  assert.match(tabGroupsSource, /workspaceId\?: string/)
-  assert.match(tabGroupsSource, /sourceProjectPath\?: string/)
+  const chat = {
+    conversationId: 'chat', workspaceKind: 'worktree' as const,
+    workspaceId: 'w', sourceProjectPath: '/source', projectPath: '/checkout',
+  }
+  const original = { radius: { unrelated: true } }
+  const saved = tabMetadataWithChatRestore(original, chat)
+  assert.deepEqual(chatRestoreMetadataFromNativeMetadata(saved), chat)
+  assert.deepEqual(tabMetadataWithChatRestore(saved, null), original)
+  assert.deepEqual(original, { radius: { unrelated: true } })
   assert.match(tabSessionSource, /metadata\?: unknown/)
   assert.doesNotMatch(tabSessionSource, /chat\?: BrowserShellPersistedTabChatRestoreMetadata/)
   assert.doesNotMatch(tabSessionSource, /function normalizeTabChatRestoreMetadata/)
@@ -129,7 +143,7 @@ test('chat tab restore metadata carries workspace identity', () => {
   assert.match(restoreSource, /const workspaceKind = extras\?\.workspaceKind/)
   assert.match(restoreSource, /const workspaceId = extras\?\.workspaceId/)
   assert.match(restoreSource, /const sourceProjectPath = extras\?\.sourceProjectPath/)
-  assert.match(tabGroupsSource, /radius\?\.\s*chat/)
+  assert.equal(chatRestoreMetadataFromNativeMetadata({ radius: { chat: { ...chat, conversationId: ' ' } } }), undefined)
 })
 
 test('chat context identity carries workspace metadata for URL-only restores', () => {

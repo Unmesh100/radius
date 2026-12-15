@@ -5,6 +5,7 @@
 
 static NSString* RadiusSettingsMiniatureId(NSString* paneId, NSString* symbol) {
   // Row artwork can describe a different object than its containing pane.
+  if ([symbol isEqual:@"magnifyingglass"]) return @"search";
   if ([symbol isEqual:@"desktopcomputer"]) return @"window";
   if ([symbol isEqual:@"bookmark"] || [symbol isEqual:@"bookmark.fill"]) return @"bookmark";
   if ([symbol isEqual:@"sparkles"]) return @"agent";

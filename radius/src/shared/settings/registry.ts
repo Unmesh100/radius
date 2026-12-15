@@ -9,6 +9,7 @@ import { isSettingsSectionAvailable } from './availability'
 
 export const SETTINGS_GROUP_DEFINITIONS: SettingsGroupDefinition[] = [
   { id: 'general', label: 'General', icon: 'sliders' },
+  { id: 'command-palette', label: 'Field', icon: 'search' },
   { id: 'appearance', label: 'Appearance', icon: 'tabs' },
   { id: 'extensions', label: 'Extensions', icon: 'cpu' },
   { id: 'account', label: 'Account', icon: 'account' },
@@ -26,6 +27,8 @@ export const SETTINGS_GROUP_DEFINITIONS: SettingsGroupDefinition[] = [
 ]
 
 export const SETTINGS_SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
+  { id: 'command-palette', label: 'Field', groupId: 'command-palette', aliases: ['field', 'search-sites'], icon: 'search', showInSidebar: true, showInNativeGroup: true },
+  { id: 'search-sites', label: 'Search', groupId: 'command-palette', icon: 'search', showInSidebar: false, showInNativeGroup: false },
   { id: 'saved-data', label: 'Saved in Radius', groupId: 'passwords', icon: 'key', showInSidebar: false, showInNativeGroup: false },
   { id: 'passwords', label: 'Passwords', groupId: 'passwords', icon: 'key', aliases: ['password', 'password-manager'], showInSidebar: false, showInNativeGroup: false },
   { id: 'autofill', label: 'Autofill', groupId: 'autofill', icon: 'creditcard', aliases: ['cards', 'addresses', 'payments'], showInSidebar: true, showInNativeGroup: true },
@@ -128,7 +131,7 @@ export const SETTINGS_SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
 ]
 
 export const SETTINGS_NAV_SECTION_GROUPS: SettingsSectionId[][] = [
-  ['general', 'appearance', 'sync', 'shortcuts'],
+  ['general', 'appearance', 'command-palette', 'sync', 'shortcuts'],
   ['chat', 'spaces', 'profiles'],
   ['autofill', 'privacy', 'extensions', 'advanced'],
   ['about'],
@@ -137,6 +140,7 @@ export const SETTINGS_NAV_SECTION_GROUPS: SettingsSectionId[][] = [
 export const SETTINGS_NATIVE_TOOLBAR_ITEMS: NativeSettingsToolbarItemSnapshot[] = [
   { id: 'general', label: 'General', paneId: 'general', icon: 'gearshape' },
   { id: 'appearance', label: 'Appearance', paneId: 'appearance', icon: 'circle.lefthalf.filled' },
+  { id: 'command-palette', label: 'Field', paneId: 'command-palette', icon: 'magnifyingglass' },
   { id: 'sync', label: 'Sync', paneId: 'sync', icon: 'arrow.triangle.2.circlepath' },
   { id: 'shortcuts', label: 'Shortcuts', paneId: 'shortcuts', icon: 'keyboard' },
   { id: 'chat', label: 'AI', paneId: 'chat', icon: 'character.cursor.ibeam' },
@@ -199,5 +203,5 @@ export function getSectionsForGroup(groupId: SettingsGroupId): SettingsSectionId
 export function getNativeToolbarItemIdForSection(section?: string): string {
   const normalizedSection = normalizeSettingsSection(section)
   const item = SETTINGS_NATIVE_TOOLBAR_ITEMS.find((toolbarItem) => toolbarItem.paneId === normalizedSection)
-  return item?.id ?? 'general'
+  return item?.id ?? (normalizedSection === 'search-sites' ? 'command-palette' : 'general')
 }

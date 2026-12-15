@@ -41,7 +41,7 @@ export function inspectorClient(api: ChatInspectorApi, conversationId: string, w
   const refresh = (force = false): Promise<void> => {
     if (current.pending) return current.pending
     publish({ ...current.state, loading: true })
-    current.pending = api({ action: 'get', conversationId, workspacePath, review, refresh: force }).then(snapshot => {
+    current.pending = api({ action: 'get', identityOnly: true, conversationId, workspacePath, review, refresh: force }).then(snapshot => {
       publish({ snapshot, error: null, loading: false })
     }).catch(error => {
       const snapshot = current.state.snapshot
@@ -87,7 +87,7 @@ export function inspectorClient(api: ChatInspectorApi, conversationId: string, w
     async mutate(action: Omit<Extract<ChatInspectorRequest, { action: 'attach' }>, 'conversationId'> | Omit<Extract<ChatInspectorRequest, { action: 'detach' }>, 'conversationId'> | Omit<Extract<ChatInspectorRequest, { action: 'primary' }>, 'conversationId'>) {
       // Drain reads first so a stale response cannot resurrect a removed attachment.
       await current.pending
-      const snapshot = await api({ ...action, conversationId, workspacePath, review })
+      const snapshot = await api({ ...action, identityOnly: true, conversationId, workspacePath, review })
       publish({ snapshot, loading: false, error: null })
       refreshChatInspector(api, conversationId, current)
     },

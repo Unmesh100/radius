@@ -68,6 +68,7 @@ export function parseNativeOmnibarResponse(json: string): OmnibarOverlayShowResp
         : 'dismiss'
     return {
       action,
+      ...(typeof parsed.siteId === 'string' ? { siteId: parsed.siteId } : {}),
       value: typeof parsed.value === 'string' ? parsed.value : null,
       selectedSuggestion: parseSelectedSuggestion(parsed.selectedSuggestion),
       ...(parsed.commandHeld === true ? { commandHeld: true } : {}),

@@ -16,7 +16,6 @@ import type {
 } from '../worktrees/contracts'
 
 export const NEWTAB_START_CHAT_COMMAND_ORIGIN = 'radius://chat'
-export const LEGACY_NEWTAB_START_CHAT_COMMAND_ORIGIN = 'radius://newtab'
 
 function isRadiusCoreNewtabSurface(url: URL): boolean {
   const surfaceName = parseRadiusCoreSurfaceFromUrl(url)?.surfaceName
@@ -297,36 +296,6 @@ function parseStartChatHashParams(
   })
 }
 
-export function parseNewtabOpenUrlHashCommandUrl(rawUrl: string | undefined): string | null {
-  return withNewtabHashUrl(rawUrl, NEWTAB_OPEN_URL_HASH_PREFIX, (params) => {
-    const targetUrl = params.get('url')?.trim()
-    return targetUrl || null
-  })
-}
-
-export function parseNewtabOpenUrlInSplitHashCommandUrl(rawUrl: string | undefined): string | null {
-  return withNewtabHashUrl(rawUrl, NEWTAB_OPEN_URL_IN_SPLIT_HASH_PREFIX, (params) => {
-    const targetUrl = params.get('url')?.trim()
-    return targetUrl || null
-  })
-}
-
-function newtabHashSignal(rawUrl: string | undefined, prefix: string): boolean {
-  try {
-    if (!rawUrl) return false
-    const url = new URL(rawUrl)
-    if (!isNewtabCommandUrl(url)) return false
-    const hash = url.hash.startsWith('#') ? url.hash.slice(1) : url.hash
-    return hash.startsWith(prefix)
-  } catch {
-    return false
-  }
-}
-
-export function isNewtabAttachProjectCommandUrl(rawUrl: string | undefined): boolean {
-  return newtabHashSignal(rawUrl, NEWTAB_ATTACH_PROJECT_HASH_PREFIX)
-}
-
 export function parseNewtabAttachProjectCommandUrl(
   rawUrl: string | undefined,
 ): { requestId?: string } | null {
@@ -344,40 +313,6 @@ export function parseNewtabAttachProjectCommandUrl(
   } catch {
     return null
   }
-}
-
-export function isNewtabAttachFilesCommandUrl(rawUrl: string | undefined): boolean {
-  return newtabHashSignal(rawUrl, NEWTAB_ATTACH_FILES_HASH_PREFIX)
-}
-
-export function isNewtabRemoveProjectCommandUrl(rawUrl: string | undefined): boolean {
-  return newtabHashSignal(rawUrl, NEWTAB_REMOVE_PROJECT_HASH_PREFIX)
-}
-
-export function parseNewtabSelectRecentProjectCommandUrl(
-  rawUrl: string | undefined,
-): {
-  path: string
-  label: string
-  kind?: BrowserShellWorkspaceKind
-  workspaceId?: string
-  sourceProjectPath?: string
-} | null {
-  return withNewtabHashUrl(rawUrl, NEWTAB_SELECT_RECENT_PROJECT_HASH_PREFIX, (params) => {
-    const path = params.get('path')?.trim()
-    const label = params.get('label')?.trim()
-    if (!path || !label) return null
-    const kind = params.get('kind')?.trim()
-    const workspaceId = params.get('workspaceId')?.trim()
-    const sourceProjectPath = params.get('sourceProjectPath')?.trim()
-    return {
-      path,
-      label,
-      ...(kind === 'worktree' || kind === 'project' ? { kind } : {}),
-      ...(workspaceId ? { workspaceId } : {}),
-      ...(sourceProjectPath ? { sourceProjectPath } : {}),
-    }
-  })
 }
 
 export function parseNewtabSetDefaultBrowserCommandUrl(

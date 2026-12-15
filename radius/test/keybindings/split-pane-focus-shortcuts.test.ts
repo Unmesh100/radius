@@ -11,6 +11,8 @@ import {
 } from '../../src/shared/shortcuts/contracts.ts'
 
 for (const [id, direction, accelerator, display] of [
+  ['tabs.focus-pane-above', 'up', 'Command+Alt+Up', '⌥⌘↑'],
+  ['tabs.focus-pane-below', 'down', 'Command+Alt+Down', '⌥⌘↓'],
   ['tabs.focus-previous-pane', 'previous', 'Control+Alt+Left', '⌃⌥←'],
   ['tabs.focus-next-pane', 'next', 'Control+Alt+Right', '⌃⌥→'],
 ] as const) {

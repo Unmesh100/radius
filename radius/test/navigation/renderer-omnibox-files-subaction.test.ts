@@ -119,6 +119,16 @@ test('fuzzy filename and path search support subsequences and line/column suffix
   assert.deepEqual(parseFilePickerQuery('C:\\src\\App.tsx:12'), { query: 'C:\\src\\App.tsx', line: 12, column: undefined })
 })
 
+test('canonically equivalent spellings rank as exact filename matches', () => {
+  const composed = 'caf\u00e9.ts'
+  const decomposed = 'cafe\u0301.ts'
+  const exact = scoreFilePickerPath(`src/${composed}`, composed)
+  assert.notEqual(exact, null)
+  assert.equal(scoreFilePickerPath(`src/${decomposed}`, composed), exact)
+  assert.equal(scoreFilePickerPath(`src/${composed}`, decomposed), exact)
+  assert.equal(scoreFilePickerPath('src/cafe.ts', composed), null)
+})
+
 test('file results open real grouped file tabs with correct encoded paths and project', async () => {
   const h = fixture()
   const rows = await h.read(undefined, 'a b:12:7')

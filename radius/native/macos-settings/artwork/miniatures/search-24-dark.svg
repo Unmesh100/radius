@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 88 88" fill="none" aria-hidden="true">
+<defs>
+<linearGradient id="lens-metal" x2=".7" y2="1"><stop stop-color="#F4F3E6"/><stop offset=".25" stop-color="#D6DBCC"/><stop offset=".47" stop-color="#9BAFA5"/><stop offset=".6" stop-color="#EAF0DC"/><stop offset="1" stop-color="#74887F"/></linearGradient>
+<linearGradient id="lens-brass" x2=".8" y2="1"><stop stop-color="#FFECC0"/><stop offset=".3" stop-color="#DDB875"/><stop offset=".55" stop-color="#A88347"/><stop offset=".7" stop-color="#F0D69B"/><stop offset="1" stop-color="#8A714E"/></linearGradient>
+<radialGradient id="lens-ocean" cx=".28" cy=".22" r=".8"><stop stop-color="#B9E5D5"/><stop offset=".45" stop-color="#6FB9B7"/><stop offset="1" stop-color="#347C89"/></radialGradient>
+<linearGradient id="lens-wood" x2=".9" y2="1"><stop stop-color="#E3BD83"/><stop offset=".5" stop-color="#AA7950"/><stop offset="1" stop-color="#75593F"/></linearGradient>
+<filter id="lens-edge" x="-30%" y="-30%" width="170%" height="170%"><feFlood flood-color="#626F70"/><feComposite in2="SourceAlpha" operator="in"/></filter>
+<filter id="lens-cast" x="-30%" y="-30%" width="180%" height="190%"><feDropShadow dx="2.3" dy="4.2" stdDeviation="2.2" flood-color="#000000" flood-opacity=".4"/></filter>
+<radialGradient id="lens-ground"><stop stop-color="#000000" stop-opacity=".3"/><stop offset="1" stop-color="#000000" stop-opacity="0"/></radialGradient>
+<g id="lens-face">
+  <g transform="rotate(-43 40 40)">
+    <rect x="35.4" y="36" width="9.2" height="29" rx="4.6" fill="url(#lens-wood)" stroke="#665644" stroke-width="1"/>
+    <rect x="35.1" y="34" width="9.8" height="10" rx="2" fill="url(#lens-brass)" stroke="#786745" stroke-width=".8"/>
+  </g>
+  <circle cx="26" cy="26" r="21" fill="url(#lens-metal)" stroke="#626F70" stroke-width="1.1"/>
+  <circle cx="26" cy="26" r="16.8" fill="url(#lens-ocean)" stroke="#506C68" stroke-width="1.4"/>
+  <path d="M14 23a13 13 0 0 1 11-10" fill="none" stroke="#F7FFEA" stroke-opacity=".8" stroke-width="2.4" stroke-linecap="round"/>
+</g>
+</defs><g transform="translate(12 10)" ><use href="#lens-face" transform="translate(2.4 2.4)" filter="url(#lens-edge)"/><use href="#lens-face" transform="translate(1.6 1.6)" filter="url(#lens-edge)"/><use href="#lens-face" transform="translate(0.8 0.8)" filter="url(#lens-edge)"/><use href="#lens-face"/></g></svg>

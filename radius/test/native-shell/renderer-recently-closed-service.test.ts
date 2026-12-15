@@ -11,7 +11,6 @@ import type {
   WebContentsObservedState,
 } from '../../src/renderer/features/tabs/runtime/tab-manager.ts'
 import type {
-  BrowserShellRecentlyClosedEntryRestoreEvent,
   BrowserShellRecentlyClosedTabsSnapshot,
 } from '../../src/shared/tabs/recently-closed.ts'
 import { normalizeBrowserShellRecentlyClosedTabEntry, normalizeBrowserShellRecentlyClosedTabGroupEntry } from '../../src/shared/tabs/recently-closed.ts'
@@ -158,7 +157,6 @@ function binding(
     removeEntry: async () => {},
     restoreTabSessionSnapshot: async () => [],
     restoreWindow: async () => ({ restored: false }),
-    subscribeRestoreRequested: () => null,
     ...overrides,
   }
 }
@@ -246,11 +244,9 @@ test('restore routes window entries to main without removing them twice', async 
   assert.deepEqual(events, ['window:closed-window-1'])
 })
 
-test('restore requests are owner-scoped, subscribed once, and deduplicated while in flight', async () => {
+test('restore requests are owner-scoped and deduplicated while in flight', async () => {
   const service = new RendererRecentlyClosedService()
   const owner = {}
-  let listener: ((event: BrowserShellRecentlyClosedEntryRestoreEvent) => void) | null = null
-  let cleanupCount = 0
   let finishRestore: ((ids: readonly number[]) => void) | null = null
   let restoreCount = 0
 
@@ -267,26 +263,18 @@ test('restore requests are owner-scoped, subscribed once, and deduplicated while
         finishRestore = resolve
       })
     },
-    subscribeRestoreRequested: (nextListener) => {
-      listener = nextListener
-      return () => {
-        cleanupCount += 1
-      }
-    },
   })
   service.bind(owner, runtimeBinding)
   service.bind(owner, runtimeBinding)
 
-  assert.ok(listener)
-  listener({ id: 'closed-tab-2', type: 'tab' })
+  const pendingRestore = service.restoreEntry({ id: 'closed-tab-2', type: 'tab' })
   await Promise.resolve()
   assert.equal(restoreCount, 1)
   assert.equal(await service.restoreLatestEntry(), false)
   assert.ok(finishRestore)
   finishRestore([92])
-  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(await pendingRestore, true)
   assert.equal(service.release(owner), true)
-  assert.equal(cleanupCount, 1)
 })
 
 test('a replaced runtime owner cannot begin restoring from a stale list result', async () => {

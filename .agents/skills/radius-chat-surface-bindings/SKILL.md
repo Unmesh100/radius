@@ -17,9 +17,9 @@ Use this skill for Radius Browser chat UX and routing work. The core mental mode
 ## Important Files
 
 - `radius/src/renderer/features/chat/host/browser-shell-chat-host.tsx`: chat host state, conversation creation, tab bindings, and sidechat browser-view bindings.
-- `radius/src/renderer/features/chat/components/chat-surface.tsx`: host-rendered chat surface, composer, page cards, and surface-local draft keying.
-- `radius/src/renderer/features/shell/components/chat-split-surface.tsx`: renderer-host chat-page surface for `radius://chat` cells.
-- `radius/src/renderer/internal-pages/chat/main.tsx`: internal `radius://chat` page renderer with its own page-local composer reducer.
+- `radius/src/renderer/features/chat/components/chat-surface.tsx`: shared surface and composer components.
+- `radius/src/renderer/internal-pages/chat/use-chat-page-draft.ts`: surface-local text subscription and draft persistence.
+- `radius/src/renderer/internal-pages/chat/main.tsx`: internal `radius://chat` page renderer with surface-scoped composer and attachment state.
 - `radius/src/renderer/features/chat/input/browser-shell-page-attachment.tsx`: current-page cards and implicit page-context attachment rules.
 - `radius/test/chat-conversations/docked-chat-button-contract.test.ts`: source contracts for sidechat visibility, chat-page routing, and surface ownership.
 
@@ -49,7 +49,7 @@ Use this skill for Radius Browser chat UX and routing work. The core mental mode
 Run focused checks from the repo root after edits:
 
 ```sh
-cd radius && pnpm exec eslint src/renderer/features/chat/host/browser-shell-chat-host.tsx src/renderer/features/chat/components/chat-surface.tsx src/renderer/features/shell/components/chat-split-surface.tsx test/chat-conversations/docked-chat-button-contract.test.ts --max-warnings=0
+cd radius && pnpm exec eslint src/renderer/features/chat/host/browser-shell-chat-host.tsx src/renderer/features/chat/components/chat-surface.tsx src/renderer/internal-pages/chat/use-chat-page-draft.ts test/chat-conversations/docked-chat-button-contract.test.ts --max-warnings=0
 cd radius && pnpm exec tsc --noEmit --pretty false
 cd radius && pnpm exec tsx --test --test-name-pattern "sidechat opened from a chat page creates a separate browser-view conversation|chat URL cells promote route ids into the active conversation surface" test/chat-conversations/docked-chat-button-contract.test.ts
 cd radius && pnpm exec tsx --test test/chat-input/image-attachments.test.ts test/chat-surface/chat-surface-helpers.test.ts test/chat-input/draft-input-persistence.test.ts

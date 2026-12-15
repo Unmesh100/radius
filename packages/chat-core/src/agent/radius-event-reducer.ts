@@ -2,6 +2,7 @@ import type { AgentEvent } from './types'
 import type { AgentEventItem, AgentRunEntry } from './output-types'
 import type { ContextWindowState } from '../context/types'
 import type { InterleavedToolGrouping } from './legacy-harness-compat'
+import { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
 import { IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
 import {
   projectCanonicalRadiusEventToAgentEvents,
@@ -39,7 +40,7 @@ export interface RadiusReducedToolState {
   lastEventId: string
 }
 
-export type RadiusReducedPlanStepStatus = 'completed' | 'pending' | 'in_progress' | 'cancelled'
+export type RadiusReducedPlanStepStatus = PlanStepStatus
 
 export interface RadiusReducedPlanStep {
   id: string
@@ -115,6 +116,13 @@ export function createRadiusAgentEventReducerState(): RadiusAgentEventReducerSta
 export class RadiusAgentEventReducer {
   private readonly eventsById = new Map<string, CanonicalRadiusAgentEvent>()
   private orderedEvents: CanonicalRadiusAgentEvent[] = []
+  private indexedEvents = 0
+  private readonly runMetadata = new Map<string, {
+    turnIds: Set<string>
+    revision: number
+    eventCount: number
+    parentTurnIndex?: number
+  }>()
   private agentEvents: AgentEvent[] = []
   private readonly processor = new IncrementalAgentProcessor()
   private readonly assistantSegmentOrder: string[] = []
@@ -142,6 +150,43 @@ export class RadiusAgentEventReducer {
   private readonly interleavedToolGroupingByRunId = new Map<string, InterleavedToolGrouping>()
   private state = createRadiusAgentEventReducerState()
   private readonly retractionEvents: CanonicalRadiusAgentEvent[] = []
+
+  // Host and page both decorate runs with journal coordinates. Index the
+  // ordered log lazily so reducers used only for text never pay for this.
+  // Resolve turn indexes at read time because hints can arrive after events.
+  getRunMetadata(runId: string, turnIndexByTurnId: ReadonlyMap<string, number>) {
+    while (this.indexedEvents < this.orderedEvents.length) {
+      const event = this.orderedEvents[this.indexedEvents++]
+      let entry = this.runMetadata.get(event.runId)
+      if (!entry) {
+        entry = { turnIds: new Set(), revision: 0, eventCount: 0 }
+        this.runMetadata.set(event.runId, entry)
+      }
+      entry.turnIds.add(event.turnId)
+      entry.revision = Math.max(entry.revision, event.seq)
+      entry.eventCount++
+      if (event.kind === 'turn.started' && event.payload.origin === 'agent') {
+        const parent = event.payload.parentTurnIndex
+        if (typeof parent === 'number' && Number.isFinite(parent)) {
+          entry.parentTurnIndex = Math.max(0, Math.floor(parent))
+        }
+      }
+    }
+    const entry = this.runMetadata.get(runId)
+    if (!entry) return undefined
+    let turnIndex: number | undefined
+    for (const id of entry.turnIds) {
+      turnIndex = turnIndexByTurnId.get(id)
+      if (turnIndex !== undefined) break
+    }
+    return {
+      turnId: entry.turnIds.values().next().value,
+      turnIndex,
+      parentTurnIndex: entry.parentTurnIndex,
+      revision: entry.revision,
+      eventCount: entry.eventCount,
+    }
+  }
 
   getState(): RadiusAgentEventReducerState {
     return {
@@ -281,6 +326,8 @@ export class RadiusAgentEventReducer {
   }
 
   private resetReducedState(): void {
+    this.runMetadata.clear()
+    this.indexedEvents = 0
     this.assistantSegmentOrder.length = 0
     this.assistantSeenSegments.clear()
     this.assistantDeltaTextBySegment.clear()
@@ -594,22 +641,6 @@ function objectValue(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-const PLAN_PROGRESS_STATUS_ALIASES: Readonly<Record<string, RadiusReducedPlanStepStatus>> = {
-  TODO_STATUS_COMPLETED: 'completed',
-  completed: 'completed',
-  TODO_STATUS_IN_PROGRESS: 'in_progress',
-  inProgress: 'in_progress',
-  in_progress: 'in_progress',
-  TODO_STATUS_CANCELLED: 'cancelled',
-  cancelled: 'cancelled',
-}
-
-function planStepStatus(value: unknown): RadiusReducedPlanStepStatus {
-  return typeof value === 'string'
-    ? PLAN_PROGRESS_STATUS_ALIASES[value] ?? 'pending'
-    : 'pending'
-}
-
 function planStepContent(value: Record<string, unknown>): string {
   for (const candidate of [value.content, value.step, value.subject]) {
     if (typeof candidate === 'string' && candidate.trim()) return candidate.trim()
@@ -647,7 +678,7 @@ function planSnapshotFromEvent(event: CanonicalRadiusAgentEvent): {
     return [{
       id: stringValue(record.id, `${stringValue(event.payload.toolId, event.eventId)}-step-${index}`),
       content,
-      status: planStepStatus(record.status),
+      status: normalizePlanStepStatus(record.status),
     }]
   })
   if (steps.length === 0) return null
@@ -686,7 +717,7 @@ function planMutationFromEvent(event: CanonicalRadiusAgentEvent): {
     ? mutation.content.trim()
     : undefined
   const status = typeof mutation.status === 'string'
-    ? planStepStatus(mutation.status)
+    ? normalizePlanStepStatus(mutation.status)
     : undefined
   return { operation, id, content, status }
 }
@@ -749,7 +780,7 @@ function terminalStatusFromEvent(event: CanonicalRadiusAgentEvent): RadiusAgentE
 
 function reduceFileChangeEvent(event: CanonicalRadiusAgentEvent): RadiusReducedFileChange | null {
   const file = objectValue(event.payload.file)
-  const path = stringValue(file?.path, stringValue(event.payload.path, ''))
+  const path = stringValue(file?.sourcePath, stringValue(file?.path, stringValue(event.payload.path, '')))
   if (!path) return null
   const patch = typeof file?.patch === 'string'
     ? file.patch

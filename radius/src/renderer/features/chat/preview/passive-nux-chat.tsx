@@ -124,7 +124,7 @@ function Preview() {
     messagesContent={<ChatScrollableTranscript
       isStreaming={!composing && working}
       userMessageEntries={composing ? [] : messages} agentRunEntries={composing ? [] : agentRuns} visualStyle="inline-start"
-      stickyUserMessage={false} suppressEmptyState scrollToBottomOnMount={false}
+      suppressEmptyState scrollToBottomOnMount={false}
       containOffscreenTurnGroups={false} suppressAgentRunCopyButton={working}
       renderUserMessage={(entry, args) => <UserMessage text={entry.text} turnIndex={entry.turnIndex}
         messageIndex={args.index} providerOptions={[]} modelOptions={modelOptions}

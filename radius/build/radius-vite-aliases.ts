@@ -9,6 +9,8 @@ export type RadiusViteAlias = {
 export const RADIUS_VITE_DEDUPE = [
   'react',
   'react-dom',
+  'i18next',
+  'react-i18next',
   '@tiptap/core',
   '@tiptap/extension-mention',
   '@tiptap/extension-placeholder',

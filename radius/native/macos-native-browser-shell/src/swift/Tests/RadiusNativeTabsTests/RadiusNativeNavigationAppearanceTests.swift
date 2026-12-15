@@ -12,6 +12,27 @@ final class RadiusNativeNavigationAppearanceTests: XCTestCase {
     controls.subviews.compactMap { $0 as? NSButton }
   }
 
+  func testSidebarToggleMirrorsTheOriginalGlyphAtTheSameSize() throws {
+    let controls = RadiusNativeNavigationControlsView()
+    let toggle = try XCTUnwrap(buttons(in: controls).first { $0.accessibilityLabel() == "Toggle Sidebar" })
+    func raster(onRight: Bool) throws -> NSBitmapImageRep {
+      controls.update(activeTab: nil, sidebarCollapsed: false, sidebarOnRight: onRight, dark: false)
+      let image = try XCTUnwrap(toggle.image)
+      XCTAssertEqual(image.size, CGSize(width: 20, height: 20))
+      return try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+    }
+    let left = try raster(onRight: false)
+    let right = try raster(onRight: true)
+    XCTAssertEqual(left.pixelsWide, right.pixelsWide)
+    XCTAssertEqual(left.pixelsHigh, right.pixelsHigh)
+    for y in 0..<left.pixelsHigh {
+      for x in 0..<left.pixelsWide {
+        XCTAssertEqual(left.colorAt(x: x, y: y)!.alphaComponent,
+          right.colorAt(x: left.pixelsWide - 1 - x, y: y)!.alphaComponent, accuracy: 0.06)
+      }
+    }
+  }
+
   func testNavigationInkFollowsRadiusThemeInsteadOfAmbientAppKitAppearance() throws {
     _ = NSApplication.shared
     let controls = RadiusNativeNavigationControlsView()

@@ -1,9 +1,10 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import type { ChatMessage } from '@inspector/contracts'
 import type { ChatPageSnapshot } from '../../src/shared/internal-pages/contracts/chat.ts'
-import { createChatBootstrapSnapshot } from '../../src/renderer/internal-pages/chat/bootstrap-snapshot.ts'
+import { createChatBootstrapSnapshot, messagePrefix } from '../../src/renderer/internal-pages/chat/bootstrap-snapshot.ts'
 import { mergeRestoredChatHistory } from '../../src/renderer/features/chat/transport/merge-restored-chat-history.ts'
 
 test('bootstrap subscribes before ready and replays the snapshot across the React import and effect gap', () => {
@@ -64,7 +65,7 @@ test('boot and app share the early snapshot subscription and place branch contro
   const read = (path: string) => readFileSync(new URL(`../../src/renderer/${path}`, import.meta.url), 'utf8')
   const boot = read('internal-pages/chat/boot.ts')
   assert.ok(boot.indexOf('chatBootstrapSnapshot.connect(') < boot.lastIndexOf("import('./main')"))
-  const main = read('internal-pages/chat/main.tsx')
+  const main = readChatPageSource('use-chat-page-bridge.ts', 'use-chat-session.ts')
   assert.match(main, /useState<ChatPageSnapshot \| null>\(\(\) => chatBootstrapSnapshot.read\(chatId\)\)/)
   assert.match(main, /chatBootstrapSnapshot.subscribe/)
   // #1001 (969628552d) replaced the empty branch footer reservation with a
@@ -109,4 +110,54 @@ test('changing routes cancels bootstrap retries for the previous conversation', 
   inbox.connect(bridge, 'new-chat', null)
   scheduled[0]()
   assert.equal(readyCount, 1)
+})
+
+test('an update cannot reuse a transcript from another scope or a broken message range', () => {
+  const inbox = createChatBootstrapSnapshot()
+  let receive!: (message: unknown) => void
+  const commands: unknown[] = []
+  inbox.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage(_channel, command) { commands.push(command) },
+  }, 'chat', null)
+  const full = {
+    route: { chatId: 'chat', exists: true },
+    context: { identity: { sessionId: 'session', scopeId: 'scope' } },
+    session: { messageRevision: 'revision', messageCount: 1, messages: [{ id: 'private' }] },
+  }
+  receive(full)
+  const session = {
+    messageRevision: 'next', messageCount: 1,
+    messagePatch: { baseRevision: 'revision', start: 1, messages: [] },
+  }
+  receive({ ...full, context: { identity: { sessionId: 'session', scopeId: 'other' } }, session })
+  receive({ ...full, session: { ...session, messageCount: 2 } })
+  assert.equal(inbox.read('chat'), full)
+  assert.equal(commands.length, 3)
+  for (const command of commands.slice(1)) {
+    assert.equal((command as { requireMessages?: boolean }).requireMessages, true)
+  }
+})
+
+test('only a validated single last-message replacement preserves the history prefix', () => {
+  const inbox = createChatBootstrapSnapshot()
+  let receive!: (message: unknown) => void
+  inbox.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage() {},
+  }, 'chat', null)
+  const route = { chatId: 'chat', exists: true }
+  const messages = [{ id: 'user' }, { id: 'reply' }]
+  receive({ route, session: { messageRevision: 'a', messageCount: 2, messages } })
+  const prefix = () => messagePrefix(inbox.read('chat')!.session!.messages!)
+  const original = prefix()
+  const replace = (baseRevision: string, messageRevision: string, start: number) => {
+    receive({ route, session: { messageRevision, messageCount: 2, messagePatch: {
+      baseRevision, start, messages: messages.slice(start),
+    } } })
+    return prefix()
+  }
+  assert.equal(replace('a', 'b', 1), original)
+  assert.equal(replace('b', 'c', 1), original)
+  assert.notEqual(replace('c', 'd', 0), original)
 })

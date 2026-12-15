@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -271,12 +272,12 @@ test('pasted-link interactions stay isolated from tab mention rendering', () => 
   )
   assert.match(
     stylesSource,
-    /\.ProseMirror a\[data-chat-composer-link\][^\{]*\{\s*color: #339cff;\s*\}/,
+    /\.ProseMirror a\[data-chat-composer-link\][^{]*\{\s*color: #339cff;\s*\}/,
     'the new pasted-link color should apply only to opted-in link marks',
   )
   assert.match(
     stylesSource,
-    /\.ProseMirror a\[data-chat-composer-link-active\][^\{]*\{\s*text-decoration-style: dotted;/,
+    /\.ProseMirror a\[data-chat-composer-link-active\][^{]*\{\s*text-decoration-style: dotted;/,
     'the dotted underline should apply only while a pasted link is active',
   )
 })
@@ -291,11 +292,8 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
   const inputExtensionsSource = readFileSync(sourcePath(
     'renderer/features/chat/input/browser-shell-chat-input-extensions.ts',
   ), 'utf8')
-  const chatSurfaceSource = readFileSync(sourcePath(
-    'renderer/features/chat/components/chat-surface.tsx',
-  ), 'utf8')
   const internalChatSource = readFileSync(sourcePath(
-    'renderer/internal-pages/chat/main.tsx',
+    'renderer/internal-pages/chat/use-chat-attachments.tsx',
   ), 'utf8')
   const chatBridgeSource = readFileSync(sourcePath(
     'renderer/features/tabs/hooks/chat-command-bridge.ts',
@@ -336,11 +334,7 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
     /onMentionTabPreviewChange,\s*getMentionWorkspaceRoots,\s*\)/,
     'chat input extensions should forward the tab preview callback into the mention suggestion',
   )
-  assert.match(
-    chatSurfaceSource,
-    /onMentionTabPreviewChange: setPopoverPreviewTabId/,
-    'host-rendered chat surfaces should drive the existing tab selector preview state',
-  )
+  assert.match(internalChatSource, /onMentionTabPreviewChange: handleMentionTabPreviewChange/)
   assert.match(
     internalChatSource,
     /post\('chat:command', \{ type: 'preview-tab', tabId \}\)/,
@@ -351,11 +345,10 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
     /'preview-tab': \(command\) => \{[\s\S]*?getDeps\(\)\.setPopoverPreviewTabId\(command\.tabId\)/,
     'internal chat preview-tab commands should update the host tab preview state',
   )
-  assert.match(
-    chatBridgeSource,
-    /typeof message\.tabId === 'number' && Number\.isFinite\(message\.tabId\)/,
-    'preview-tab parsing should preserve null as a clear signal instead of coercing it to tab id 0',
-  )
+  for (const tabId of [0, 42, null]) {
+    assert.deepEqual(toChatPageCommand({ type: 'preview-tab', tabId }), { type: 'preview-tab', tabId })
+  }
+  assert.deepEqual(toChatPageCommand({ type: 'preview-tab', tabId: NaN }), { type: 'preview-tab', tabId: null })
   assert.match(
     chatBridgeSource,
     /function buildStartComposerContext\([\s\S]*?openBrowserTabs = browserTabs\.map\(browserTabContextFromHostTab\)/,

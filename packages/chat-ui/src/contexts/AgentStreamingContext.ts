@@ -1,8 +1,5 @@
 import * as React from 'react'
 
-import type { AgentRunEntry } from '@inspector/chat-core'
-
-import type { ChatTranscriptUserEntry } from './ChatTranscriptUserEntry'
 import type { AgentItemAnimationState } from '../hooks/useAgentItemAnimationState'
 
 export interface AgentStreamingContextValue {
@@ -16,8 +13,6 @@ export interface AgentStreamingContextValue {
    */
   isAwaitingCompaction?: boolean
   lastAgentRunKey: string | null
-  userMessageEntries: ChatTranscriptUserEntry[]
-  agentRunEntries: AgentRunEntry[]
   planningStatusOverride?: string
   itemAnimations?: AgentItemAnimationState
 }
@@ -27,8 +22,6 @@ const DEFAULT_VALUE: AgentStreamingContextValue = {
   isStreaming: false,
   isCompacting: false,
   lastAgentRunKey: null,
-  userMessageEntries: [],
-  agentRunEntries: [],
 }
 
 export const AgentStreamingContext = React.createContext<AgentStreamingContextValue>(DEFAULT_VALUE)

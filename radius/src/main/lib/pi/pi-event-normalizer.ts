@@ -6,6 +6,7 @@ import type {
   ToolMetadata,
 } from '@inspector/chat-core'
 import * as browserHarnessModule from '@inspector/chat-core/agent/browser-harness'
+import { unwrapModuleNamespace } from '../module-interop.ts'
 import * as shellCommandSummary from '@inspector/chat-core/agent/shell-command-summary'
 import type { BrowserShellChatMode } from '@shared/chat/contracts'
 import {
@@ -29,11 +30,6 @@ import {
 
 type BrowserHarnessModule = typeof import('@inspector/chat-core/agent/browser-harness')
 type ShellCommandSummaryModule = typeof import('@inspector/chat-core/agent/shell-command-summary')
-
-function unwrapModuleNamespace<T extends object>(module: T): T {
-  const defaultExport = Reflect.get(module, 'default')
-  return defaultExport && typeof defaultExport === 'object' ? defaultExport as T : module
-}
 
 const browserHarness = unwrapModuleNamespace(browserHarnessModule) as BrowserHarnessModule
 const {

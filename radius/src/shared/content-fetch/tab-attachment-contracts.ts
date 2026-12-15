@@ -14,21 +14,6 @@ import type { ConversionStrategy, LinkStyle } from './content-fetch-models'
 export const CONTENT_FETCH_EXTRACT_CHANNEL = 'browser-shell:content-fetch:extract'
 
 /**
- * IPC channel: renderer → main. Renderer announces which `tabId`s have
- * an active WebContents handle in its window so the prefetcher can plan
- * speculative work.
- */
-export const CONTENT_FETCH_TABS_AVAILABLE_CHANNEL =
-  'browser-shell:content-fetch:tabs-available'
-
-/**
- * IPC channel: main → renderer (broadcast). Renderer drains its in-flight
- * extract requests for the given tabId on tab close to free Promises.
- */
-export const CONTENT_FETCH_TAB_CLOSED_CHANNEL =
-  'browser-shell:content-fetch:tab-closed'
-
-/**
  * IPC channel: renderer → main (send). Renderer hints that a tab is now
  * a likely candidate for attachment (a loaded page on screen beside a chat
  * that is given page content). Main's prefetcher reads it and keeps the
@@ -162,14 +147,3 @@ export type ExtractResponse =
       context?: Record<string, unknown>
     }
 
-export interface TabsAvailablePayload {
-  /** Window id of the renderer announcing availability. */
-  windowId: number
-  /** All tabIds the renderer can extract (top-level frames only). */
-  tabIds: string[]
-}
-
-export interface TabClosedPayload {
-  windowId: number
-  tabId: string
-}

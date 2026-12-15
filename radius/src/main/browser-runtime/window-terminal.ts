@@ -37,7 +37,7 @@ const commands = new Map([
 type Binding = {
   owner: WindowTerminalBridge; wc: WebContents; tabId: number; handleId: number; url: string; document: string
   generation: string; readyOwner: WindowTerminalBridge | null; live: boolean; terminalIds: Set<string>
-  replayCursors: Map<string, number>
+  replayCursors: Map<string, { cursor: number; ownerId?: string; sequence: number }>
   requestSequence: number; requests: Map<string, { work: Promise<unknown>; settled: boolean }>
   subscriptions: Map<string, { release(): void }>
   retire(): void
@@ -154,7 +154,8 @@ export class WindowTerminalBridge {
           this.post(state, RADIUS_CORE_API_RESPONSE_CHANNEL, { requestId, success: false, error: 'Stale or overloaded terminal request' })
           return
         }
-        state.requestSequence = payload.sequence as number
+        const requestSequence = payload.sequence as number
+        state.requestSequence = requestSequence
         const work = (async () => {
           const path = typeof payload.path === 'string' ? payload.path : ''
           const command = commands.get(path)
@@ -169,6 +170,13 @@ export class WindowTerminalBridge {
           } else if (typeof input.terminalId !== 'string' || !state.terminalIds.has(input.terminalId)) {
             throw Error('Terminal is not owned by this document')
           }
+          const ownerId = typeof input.ownerId === 'string' ? input.ownerId : undefined
+          if (path === 'terminal.stop' && typeof input.terminalId === 'string') {
+            const pending = state.replayCursors.get(input.terminalId)
+            if (pending && pending.sequence <= requestSequence && (ownerId === undefined || pending.ownerId === ownerId)) {
+              state.replayCursors.delete(input.terminalId)
+            }
+          }
           const request = { ...input, ...(['terminal.start', 'terminal.stopSession', 'terminal.list'].includes(path)
             ? { scopeId: scope.scopeId, conversationId: scope.conversationId, projectPath: scope.projectPath } : {}) }
           const result = await this.runtime.invoke(wc, command, request, current)
@@ -177,7 +185,20 @@ export class WindowTerminalBridge {
             if (typeof id === 'string' && state.live) {
               state.terminalIds.add(id)
               const cursor = record(result).replayCursor
-              if (typeof cursor === 'number' && Number.isSafeInteger(cursor) && cursor >= 0) state.replayCursors.set(id, cursor)
+              const existing = state.replayCursors.get(id)
+              if (typeof cursor === 'number' && Number.isSafeInteger(cursor) && cursor >= 0 && (!existing || existing.sequence <= requestSequence)) {
+                state.replayCursors.set(id, { cursor, ownerId, sequence: requestSequence })
+              }
+            }
+          } else if ((path === 'terminal.stop' || path === 'terminal.stopSession') && record(result).success === true) {
+            const targetId = path === 'terminal.stop'
+              ? (typeof input.terminalId === 'string' ? input.terminalId : null)
+              : (typeof record(record(result).snapshot).id === 'string' ? record(record(result).snapshot).id as string : null)
+            if (targetId) {
+              const pending = state.replayCursors.get(targetId)
+              if (pending && pending.sequence <= requestSequence && (ownerId === undefined || pending.ownerId === ownerId)) {
+                state.replayCursors.delete(targetId)
+              }
             }
           }
           return path === 'terminal.list' && Array.isArray(result)
@@ -213,7 +234,7 @@ export class WindowTerminalBridge {
     if (state.subscriptions.size >= 256 && !state.subscriptions.has(id)) return
     const subscription = { release: () => {} }
     state.subscriptions.set(id, subscription)
-    const cursor = path === 'terminal.onData' ? state.replayCursors.get(terminalId) : undefined
+    const cursor = path === 'terminal.onData' ? state.replayCursors.get(terminalId)?.cursor : undefined
     if (path === 'terminal.onData') state.replayCursors.delete(terminalId)
     void this.runtime.observe(wc, path === 'terminal.onData' ? terminalDataChannel(terminalId) : terminalStateChannel(terminalId),
       value => this.post(state, RADIUS_CORE_API_EVENT_CHANNEL, { subscriptionId: id, payload: value }),

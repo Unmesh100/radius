@@ -15,6 +15,8 @@
 #include <memory>
 #include <string>
 
+void RegisterSelectionTranslationPopover(napi_env env, napi_value exports);
+
 namespace {
 
 NSString* GetStringArgument(napi_env env, napi_value value) {
@@ -2721,6 +2723,7 @@ napi_value SetWorktreeDialogBounds(napi_env env, napi_callback_info info) {
 }
 
 napi_value Init(napi_env env, napi_value exports) {
+  RegisterSelectionTranslationPopover(env, exports);
   napi_property_descriptor properties[] = {
     {"updateWorktreeDialog", nullptr, UpdateWorktreeDialog, nullptr,
       nullptr, nullptr, napi_default, nullptr},

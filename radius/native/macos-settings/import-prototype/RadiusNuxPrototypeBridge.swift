@@ -374,7 +374,7 @@ public final class RadiusNuxPrototypeView: NSView {
             addSubview(chrome, positioned: .above, relativeTo: blankPage)
             splitChrome = chrome
             splitCardLayers = panes.map { _ in RadiusNativeBrowserCardLayerGroup() }
-            splitCardLayers.forEach { chrome.layer?.addSublayer($0.layer) }
+            if let layer = chrome.layer { splitCardLayers.forEach { $0.attach(to: layer) } }
             splitFocus.fillRule = .evenOdd; chrome.layer?.addSublayer(splitFocus)
         }
         splitChrome?.frame = bounds
@@ -395,9 +395,8 @@ public final class RadiusNuxPrototypeView: NSView {
             let paint = RadiusNativeBrowserCardChromePlan.card(key: pane.cellId, frame: pane.frame,
                 radius: RadiusNativePageCorners.radius, theme: theme,
                 header: CGRect(x: inside.minX, y: inside.minY, width: max(0, inside.width), height: min(max(0, inside.height), headerHeight)),
-                hasSeparator: false, borderWidth: 1, shadows: pane.focused ? [] : theme.cellShadows,
-                shadowRadius: pane.focused ? 2 : 6, clipToFrame: true, focused: pane.focused)
-            splitCardLayers[index].update(paint, bounds: bounds, outerFrame: contentFrame, scale: window?.backingScaleFactor ?? 2)
+                hasSeparator: false, borderWidth: 1, focused: pane.focused)
+            splitCardLayers[index].update(paint, bounds: bounds, scale: window?.backingScaleFactor ?? 2)
             if pane.focused {
                 let color = NSColor.radiusHex(accentHex, fallback: .controlAccentColor)
                 let accent = RadiusNativeRGBA(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent, alpha: 0.54)

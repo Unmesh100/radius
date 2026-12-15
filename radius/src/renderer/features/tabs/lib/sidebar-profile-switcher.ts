@@ -2,10 +2,9 @@ export type SidebarProfileSwitcherVariant = 'pill' | 'icon'
 
 export const SIDEBAR_PROFILE_LABEL_MAX_CHARS = 13
 export const SIDEBAR_PROFILE_PILL_NAME_MAX_WIDTH_PX = 118
-export const SIDEBAR_HEADER_TRAFFIC_LIGHT_INSET_PX = 72
+export const SIDEBAR_HEADER_LEFT_PADDING_PX = 8
 export const SIDEBAR_HEADER_RIGHT_PADDING_PX = 8
 export const SIDEBAR_HEADER_ACTION_GAP_PX = 2
-export const SIDEBAR_HEADER_PROFILE_LEFT_MARGIN_PX = 6
 export const SIDEBAR_HEADER_MIN_TRAILING_WIDTH_PX = 42
 export const SIDEBAR_PROFILE_PILL_FIT_BUFFER_PX = 6
 
@@ -25,9 +24,8 @@ export function getSidebarProfileAvailableWidth({
   return Math.max(
     0,
     sidebarWidth -
-      SIDEBAR_HEADER_TRAFFIC_LIGHT_INSET_PX -
+      SIDEBAR_HEADER_LEFT_PADDING_PX -
       SIDEBAR_HEADER_RIGHT_PADDING_PX -
-      SIDEBAR_HEADER_PROFILE_LEFT_MARGIN_PX -
       SIDEBAR_HEADER_ACTION_GAP_PX -
       trailingWidth -
       SIDEBAR_PROFILE_PILL_FIT_BUFFER_PX,
@@ -35,9 +33,8 @@ export function getSidebarProfileAvailableWidth({
 }
 
 export function getSidebarProfilePillMinimumWidth(trailingWidth: number): number {
-  return SIDEBAR_HEADER_TRAFFIC_LIGHT_INSET_PX +
+  return SIDEBAR_HEADER_LEFT_PADDING_PX +
     SIDEBAR_HEADER_RIGHT_PADDING_PX +
-    SIDEBAR_HEADER_PROFILE_LEFT_MARGIN_PX +
     SIDEBAR_HEADER_ACTION_GAP_PX +
     trailingWidth +
     SIDEBAR_PROFILE_PILL_FIT_BUFFER_PX +

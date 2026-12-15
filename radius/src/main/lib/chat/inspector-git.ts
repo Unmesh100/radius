@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import path from 'node:path'
+import { realpath } from 'node:fs/promises'
 import { resolveGitHubCliRuntime } from '@main/features/worktrees/github-cli-auth'
 import { parsePullRequestUrl, type InspectorDiffStats, type InspectorPullRequest, type InspectorReviewSelection, type InspectorWorkspace, type PullRequestIdentity } from '@shared/chat/inspector'
 
@@ -47,18 +48,38 @@ export function repositoryIdentity(remote: string): string | null {
     return parts.length === 2 ? `${url.hostname}/${parts.join('/')}`.toLowerCase() : null
   } catch { return null }
 }
-export async function readInspectorWorkspace(cwd: string | null): Promise<InspectorWorkspace | null> {
+async function reviewWorktree(root: string, workDirectories: () => Promise<string[]>): Promise<string> {
+  const records = (await gitRead(root, ['worktree', 'list', '--porcelain', '-z'])).split('\0\0')
+  // Git lists the main checkout first. Detached comparison worktrees have no branch to review.
+  const worktrees = records.map((record, index) => {
+    const [header, ...fields] = record.split('\0')
+    return { root: header.slice('worktree '.length), reviewable: index > 0
+      && fields.some(field => field.startsWith('branch refs/heads/'))
+      && !fields.some(field => field.startsWith('prunable')) }
+  }).filter(tree => path.isAbsolute(tree.root)).sort((a, b) => b.root.length - a.root.length)
+  if (!worktrees.some(tree => tree.reviewable)) return root
+  for (const cwd of await workDirectories()) {
+    if (!path.isAbsolute(cwd)) continue
+    const directory = await realpath(cwd).catch(() => path.resolve(cwd))
+    const tree = worktrees.find(tree => directory === tree.root || directory.startsWith(tree.root + path.sep))
+    if (tree?.reviewable) return tree.root
+  }
+  return root
+}
+
+export async function readInspectorWorkspace(cwd: string | null, identityOnly = false, workDirectories?: () => Promise<string[]>): Promise<InspectorWorkspace | null> {
   if (!cwd) return null
   let root: string
   try { root = await gitRead(cwd, ['rev-parse', '--show-toplevel']) } catch { return null }
+  if (workDirectories) root = await reviewWorktree(root, workDirectories)
   const [branch, headSha, gitDir, commonDir, origin, diff, status] = await Promise.all([
     gitRead(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => ''),
     gitRead(root, ['rev-parse', '--verify', 'HEAD']).catch(() => ''),
     gitRead(root, ['rev-parse', '--absolute-git-dir']),
     gitRead(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
     gitRead(root, ['remote', 'get-url', 'origin']).catch(() => ''),
-    gitRead(root, ['diff', '--numstat', 'HEAD', '--']).catch(() => ''),
-    gitRead(root, ['status', '--porcelain=v1', '-z']),
+    identityOnly ? '' : gitRead(root, ['diff', '--numstat', 'HEAD', '--']).catch(() => ''),
+    identityOnly ? '' : gitRead(root, ['status', '--porcelain=v1', '-z']),
   ])
   let additions = 0; let deletions = 0
   for (const row of diff.split('\n')) { const [a, d] = row.split('\t'); additions += Number(a) || 0; deletions += Number(d) || 0 }
@@ -66,7 +87,7 @@ export async function readInspectorWorkspace(cwd: string | null): Promise<Inspec
   let changedFiles = 0
   for (let i = 0; i < entries.length; i++) { changedFiles++; if (/^[RC]|^.[RC]/.test(entries[i])) i++ }
   return { path: root, branch: branch || null, headSha: headSha || null, repository: repositoryIdentity(origin),
-    isWorktree: path.resolve(gitDir) !== path.resolve(commonDir), changedFiles, additions, deletions }
+    isWorktree: path.resolve(gitDir) !== path.resolve(commonDir), ...(identityOnly ? {} : { changedFiles, additions, deletions }) }
 }
 
 export async function githubRead(host: string, args: string[]): Promise<string> {

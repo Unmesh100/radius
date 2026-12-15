@@ -139,6 +139,7 @@ import type {
 import type {
   TranslationShowOfferRequest,
   TranslationShowOfferResponse,
+  TranslationSelectionResult,
 } from '@shared/translation/contracts'
 import type {
   BookmarkAddressDialogShowRequest,
@@ -255,8 +256,6 @@ import type {
   BrowserShellChatAuthFallbackPayload,
   BrowserShellChatConversationTitleUpdatedPayload,
   BrowserShellChatEndPayload,
-  BrowserShellChatPrewarmRequest,
-  BrowserShellChatPrewarmResponse,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
   BrowserShellPermissionReplyResponse,
@@ -493,7 +492,6 @@ import type {
 import type { BrowserShellTabSessionSnapshot } from '@shared/tabs/tab-session'
 import type {
   BrowserShellRecentlyClosedEntryRemoveRequest,
-  BrowserShellRecentlyClosedEntryRestoreEvent,
   BrowserShellRecentlyClosedTabEntry,
   BrowserShellRecentlyClosedTabGroupEntry,
   BrowserShellRecentlyClosedTabGroupRecordRequest,
@@ -1188,6 +1186,7 @@ declare global {
   }
 
   interface ElectronWebContents extends EventTarget {
+    capturePage(rect?: { x: number; y: number; width: number; height: number }, options?: { thumbnailSize?: { width: number; height: number } }): Promise<Uint8Array | null>
     readonly id: number
     readonly browserTabId?: number
     readonly browserWindowId?: number
@@ -1727,7 +1726,6 @@ declare global {
       deferredLoadOnlyIfHighlighted?: boolean
       detached?: boolean
       initiallyHidden?: boolean
-      readAnythingSource?: BrowserShellElectronWebContentsRef
       muted?: boolean
       audioSuppressedUntilPresented?: boolean
       metadata?: unknown
@@ -2252,9 +2250,6 @@ declare global {
       onNewTabAddressBarFocusRequested?: (
         callback: (payload: import('@shared/tabs/new-tab-focus').NewTabAddressBarFocusRequest) => void,
       ) => () => void
-      onRestoreRecentlyClosedEntry: (
-        callback: (event: BrowserShellRecentlyClosedEntryRestoreEvent) => void,
-      ) => () => void
       getKeybindingsSnapshot: () => Promise<BrowserKeybindingsSnapshot>
       setKeybinding: (commandId: BrowserShortcutId, accelerator: string | null) => Promise<BrowserKeybindingsSnapshot>
       resetKeybinding: (commandId: BrowserShortcutId) => Promise<BrowserKeybindingsSnapshot>
@@ -2370,6 +2365,7 @@ declare global {
       showTranslationOffer: (
         request: TranslationShowOfferRequest,
       ) => Promise<TranslationShowOfferResponse>
+      showTranslationSelectionResult: (result: TranslationSelectionResult) => Promise<void>
       nativeBrowser: {
         getTabsSnapshot: () => Promise<NativeBrowserTabsSnapshot>
         onTabsChanged: (callback: (snapshot: NativeBrowserTabsSnapshot) => void) => () => void
@@ -2823,7 +2819,6 @@ declare global {
       chatTurnCancel: (request: BrowserShellChatTurnCancelRequest) => void
       chatConversationCancel: (request: BrowserShellChatConversationCancelRequest) => void
       chatTurnSteer: (request: BrowserShellChatTurnSteerRequest) => Promise<BrowserShellChatTurnSteerResponse>
-      chatPrewarm: (request: BrowserShellChatPrewarmRequest) => Promise<BrowserShellChatPrewarmResponse>
       pickAgentProjectDirectory: () => Promise<BrowserShellPickProjectDirectoryResponse>
       /** Asks where a new project is: a folder on this Mac, or on one of the person's other Macs. */
       chooseProject: () => Promise<import('@shared/workspaces/add-project').BrowserShellChooseProjectResponse>

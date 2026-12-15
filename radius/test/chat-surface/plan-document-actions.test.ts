@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -62,11 +63,9 @@ test('native plan document keeps artifact controls and exposes harness-declared 
 })
 
 test('Radius plan actions replace the composer input and queue the correct mode', () => {
-  const chatSurfaceSource = readSource(
-    resolve(radiusRoot, 'src/renderer/features/chat/components/chat-surface.tsx'),
-  )
-  const internalChatPageSource = readSource(
-    resolve(radiusRoot, 'src/renderer/internal-pages/chat/main.tsx'),
+  const internalChatPageSource = readChatPageSource(
+    'use-chat-recovery.ts', 'use-chat-composer.tsx', 'use-chat-transcript.tsx',
+    'main.tsx',
   )
   const internalChatBridgeSource = readSource(
     resolve(radiusRoot, 'src/renderer/features/tabs/runtime/renderer-chat-internal-page-runtime.ts'),
@@ -86,10 +85,7 @@ test('Radius plan actions replace the composer input and queue the correct mode'
     resolve(radiusRoot, 'src/renderer/features/chat/transport/browser-shell-chat-transport.ts'),
   )
 
-  assert.match(chatSurfaceSource, /usePlanReplyFlow/)
-  assert.match(chatSurfaceSource, /PlanReplyCard/)
-  assert.match(chatSurfaceSource, /activePlanReply/)
-  assert.doesNotMatch(chatSurfaceSource, /handlePlanDismiss/)
+  assert.doesNotMatch(internalChatPageSource, /handlePlanDismiss/)
   assert.match(planReplyFlowSource, /respondToPlan\(payload\)/)
   assert.match(planReplyFlowSource, /continuation\.kind === 'none'/)
   assert.match(planReplyFlowSource, /continuation\.kind === 'current-turn'/)
@@ -103,10 +99,7 @@ test('Radius plan actions replace the composer input and queue the correct mode'
   assert.match(transportSource, /endAbortedTurnInStore/)
   assert.match(transportSource, /end: \{ ok: false, reason: 'aborted' \}/)
   assert.match(planReplyFlowSource, /setPendingSeedForBrowserTab\(\s*pendingPlanFollowup\.browserTabId/s)
-  assert.match(chatSurfaceSource, /inputContent: activePlanReply/s)
-  assert.match(chatSurfaceSource, /proposal=\{activePlanReply\.proposal\}/)
-  assert.match(chatSurfaceSource, /suppressAgentRunCopyButton=\{Boolean\(activePlanReply\) \|\| fadeOutContent\}/)
-  assert.match(chatSurfaceSource, /compactInputGap: Boolean\(activePlanReply\)/)
+  assert.match(internalChatPageSource, /proposal=\{activePlanReply\.proposal\}/)
   assert.match(internalChatPageSource, /usePlanReplyFlow/)
   assert.match(internalChatPageSource, /PlanReplyCard/)
   assert.match(internalChatPageSource, /inputContent: composerInputContent/)
@@ -149,7 +142,7 @@ test('Radius exposes host clipboard and save-file bridges for plan affordances',
   assert.match(contractsSource, /BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL/)
   assert.match(preloadSource, /writeClipboardText: \(text: string\)/)
   assert.match(preloadSource, /saveTextFile: \(request: BrowserShellSaveTextFileRequest\)/)
-  assert.match(mainSource, /clipboard\.writeText/)
+  assert.match(mainSource, /await electronClipboard\.writeText\(/)
   assert.match(mainSource, /dialog\.showSaveDialog/)
   assert.doesNotMatch(mainSource, /filters:\s*\[/)
   assert.match(globalSource, /writeClipboardText: \(text: string\) => Promise<boolean>/)
@@ -158,7 +151,7 @@ test('Radius exposes host clipboard and save-file bridges for plan affordances',
 
 test('completed plan documents stay visible instead of collapsing into the Worked disclosure', () => {
   const transcriptSource = readSource(
-    resolve(repoRoot, 'packages/chat-ui/src/shells/ChatScrollableTranscript.tsx'),
+    resolve(repoRoot, 'packages/chat-ui/src/shells/ChatAgentMessage.tsx'),
   )
 
   // Plan cards are turn results: they must be excluded from work-item
@@ -167,7 +160,7 @@ test('completed plan documents stay visible instead of collapsing into the Worke
   assert.match(transcriptSource, /item\.kind === 'tool' && extractPlanDocumentPayload\(item\) !== null/)
   assert.match(
     transcriptSource,
-    /isWorkItem:\s*!isFinalAssistantText &&\s*!isPlanDocumentItem\(orderedAgentItem\) &&\s*!isCompactionToolItem\(orderedAgentItem\)/,
+    /const isWorkItem =\s*!isFinalAssistantText &&[\s\S]*?!isPlanDocumentItem\(orderedAgentItem\) &&\s*!isCompactionToolItem\(orderedAgentItem\)/,
   )
   // Assistant text followed only by a plan card still counts as final text,
   // so it renders outside the collapsed work block as well.

@@ -34,12 +34,12 @@ test('post-turn plan resolution is persisted once and rejects duplicate replies'
       },
     },
   }]
-  const turns = [{
+  const turn = {
     id: 'turn-1',
     conversationId: 'conversation-1',
     requestId: 'request-1',
     events,
-  }]
+  }
   const payload = {
     proposalId: 'plan-1',
     requestId: 'request-1',
@@ -54,10 +54,12 @@ test('post-turn plan resolution is persisted once and rejects duplicate replies'
     continuation: { kind: 'next-turn', chatMode: 'agent', message: 'Implement.' },
   } as const
 
-  const resolution = buildPostTurnPlanResolutionEvent(turns, payload, response)
+  assert.equal(buildPostTurnPlanResolutionEvent(turn, { ...payload, conversationId: 'other' }, response), null)
+  assert.equal(buildPostTurnPlanResolutionEvent(turn, { ...payload, requestId: 'other' }, response), null)
+  const resolution = buildPostTurnPlanResolutionEvent(turn, payload, response)
   assert.ok(resolution)
   events.push(resolution)
-  assert.equal(buildPostTurnPlanResolutionEvent(turns, payload, response), null)
+  assert.equal(buildPostTurnPlanResolutionEvent(turn, payload, response), null)
   assert.equal(events.length, 2)
   assert.equal((events[1]?.payload.planProposal as { state?: unknown }).state, 'accepted')
 })

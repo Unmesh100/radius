@@ -53,10 +53,12 @@ function fileLink(attributes: string): MarkdownNode | null {
 export function remarkFileCitations() {
   return (tree: MarkdownNode, file: { value?: unknown }) => {
     const source = typeof file.value === 'string' ? file.value : ''
+    if (!source.includes(':codex-file-citation{')) return
+
     function visit(node: MarkdownNode): void {
       if (!node.children || SKIP.has(node.type)) return
       node.children = node.children.flatMap(child => {
-        if (child.type !== 'text' || !child.value) {
+        if (child.type !== 'text' || !child.value?.includes(':codex-file-citation{')) {
           visit(child)
           return [child]
         }

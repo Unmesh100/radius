@@ -740,34 +740,6 @@ function previewStateFromPendingGroupDrop(
   }
 }
 
-export function shouldEnterGroup(
-  previous: SidebarDragPreviewState | null,
-  next: SidebarDragPreviewState,
-): boolean {
-  return (
-    next.kind === 'insideGroup' &&
-    (previous?.kind !== 'insideGroup' || previous.targetGroupId !== next.targetGroupId)
-  )
-}
-
-export function shouldStayInGroup(
-  previous: SidebarDragPreviewState | null,
-  next: SidebarDragPreviewState,
-): boolean {
-  return (
-    previous?.kind === 'insideGroup' &&
-    next.kind === 'insideGroup' &&
-    previous.targetGroupId === next.targetGroupId
-  )
-}
-
-export function shouldExitGroup(
-  previous: SidebarDragPreviewState | null,
-  next: SidebarDragPreviewState,
-): boolean {
-  return previous?.kind === 'insideGroup' && next.kind !== 'insideGroup'
-}
-
 export function resolveInternalGroupIndex(input: {
   draggedTabCount?: number
   group: TabGroup | null

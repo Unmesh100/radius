@@ -1,3 +1,4 @@
+import { remoteProjectOf } from '../remote-macs/remote-project.ts'
 import {
   ensureAgentChatSchema,
   openAgentChatDatabase,
@@ -43,6 +44,12 @@ export class ClaudeCodeSessionStore {
     const row = this.db.prepare('SELECT host, cwd FROM claude_code_session_locations WHERE conversation_id = ?')
       .get(conversationId) as { host?: unknown; cwd?: unknown } | undefined
     return typeof row?.host === 'string' && typeof row.cwd === 'string' ? { host: row.host, cwd: row.cwd } : null
+  }
+
+  getTurnRemoteHost(conversationId: string, cwd: string): string | undefined {
+    // Only a new session inherits its project's Mac. A resumed session can have moved home.
+    return this.getLocation(conversationId)?.host
+      ?? (this.getClaudeSessionId(conversationId) ? undefined : remoteProjectOf(cwd)?.host)
   }
 
   setLocation(conversationId: string, location: { host: string; cwd: string } | null, now = Date.now()): void {

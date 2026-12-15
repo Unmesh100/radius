@@ -358,10 +358,9 @@ import XCTest
           XCTAssertEqual(drop.id, source)
           XCTAssertEqual(drop.frame, frames[source])
           let horizontal = zone == .center ? axis == .horizontal : zone == .left || zone == .right
-          let leadingClearance: CGFloat = drop.frame.minX == bounds.minX ? 0 : 3
-          let rawWidth = horizontal ? (bounds.width - 8) / 2 : bounds.width
-          XCTAssertEqual(drop.frame.width, rawWidth - leadingClearance - 3, accuracy: 0.001)
-          XCTAssertEqual(drop.frame.height, horizontal ? bounds.height - 6 : (bounds.height - 8) / 2 - 6, accuracy: 0.001)
+          let expectedWidth = horizontal ? (bounds.width - 14) / 2 : bounds.width
+          XCTAssertEqual(drop.frame.width, expectedWidth, accuracy: 0.001)
+          XCTAssertEqual(drop.frame.height, horizontal ? bounds.height : (bounds.height - 8) / 2 - 3, accuracy: 0.001)
         }
       }
     }

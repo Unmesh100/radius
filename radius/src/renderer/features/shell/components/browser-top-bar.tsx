@@ -103,6 +103,7 @@ interface BrowserTopBarProps {
   onToggleTerminal?: () => void
   showTerminalToggleButton?: boolean
   terminalToggleDisabled?: boolean
+  sidebarOnRight?: boolean
   showSidebarToggle?: boolean
   sidebarCollapsed?: boolean
   onToggleSidebar?: () => void
@@ -175,6 +176,7 @@ export default function BrowserTopBar({
   onToggleTerminal,
   showTerminalToggleButton = false,
   terminalToggleDisabled = false,
+  sidebarOnRight = false,
   showSidebarToggle = false,
   sidebarCollapsed = false,
   onToggleSidebar,
@@ -293,6 +295,20 @@ export default function BrowserTopBar({
     [extensionActionTab?.browserTabId, isPagePopupChrome],
   )
 
+  const sidebarToggle = !isPagePopupChrome && showSidebarToggle && onToggleSidebar ? (
+    <Tooltip title="Toggle Sidebar" shortcutId="sidebar.toggle">
+      <button
+        type="button"
+        className={iconButtonClass(false)}
+        onClick={onToggleSidebar}
+        aria-label="Toggle Sidebar"
+        aria-pressed={!sidebarCollapsed}
+      >
+        <SidebarToggleIcon className={sidebarOnRight ? "size-[18px] -scale-x-100" : "size-[18px]"} />
+      </button>
+    </Tooltip>
+  ) : null
+
   return (
     <>
       <div
@@ -314,19 +330,6 @@ export default function BrowserTopBar({
             isPagePopupChrome ? 'browser-top-bar__controls--page-popup' : ''
           }`}
         >
-        {!isPagePopupChrome && showSidebarToggle && onToggleSidebar ? (
-          <Tooltip title="Toggle Sidebar" shortcutId="sidebar.toggle">
-            <button
-              type="button"
-              className={iconButtonClass(false)}
-              onClick={onToggleSidebar}
-              aria-label="Toggle Sidebar"
-              aria-pressed={!sidebarCollapsed}
-            >
-              <SidebarToggleIcon className="size-[18px]" />
-            </button>
-          </Tooltip>
-        ) : null}
         {!isPagePopupChrome ? (
           <>
             <Tooltip title="Click to go back" shortcutId="nav.back">
@@ -461,6 +464,7 @@ export default function BrowserTopBar({
             ) : null}
           </div>
         ) : null}
+        {sidebarToggle}
         </div>
       </div>
       {showBookmarksBar ? (

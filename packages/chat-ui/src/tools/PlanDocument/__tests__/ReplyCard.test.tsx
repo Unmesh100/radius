@@ -255,4 +255,50 @@ describe('PlanReplyCard', () => {
 
     expect(onPlanReply).not.toHaveBeenCalled()
   })
+
+  it('ignores Return and arrow keys in revision guidance while an input method is composing', async () => {
+    await renderCard()
+    const textarea = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Revise the plan"]')!
+    expect(textarea).not.toBeNull()
+
+    act(() => {
+      textarea.focus()
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+      setter?.call(textarea, '修改方案')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ArrowDown',
+        isComposing: true,
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      }))
+      textarea.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter',
+        isComposing: true,
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      }))
+      await Promise.resolve()
+    })
+
+    expect(document.activeElement).toBe(textarea)
+    expect(onPlanReply).not.toHaveBeenCalled()
+
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      }))
+      await Promise.resolve()
+    })
+
+    expect(onPlanReply).toHaveBeenCalledTimes(1)
+  })
 })

@@ -12,7 +12,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { balancedShard, stageTimings } from './lib/ci-timings.mjs'
 
@@ -26,7 +26,7 @@ export const SUITES = [
   'file-viewer', 'worktrees', 'browser-harness', 'automation', 'browser-surfaces', 'native-shell',
   'tab-layout', 'chat-streaming', 'chat-pages', 'chat-delivery', 'chat-blobs', 'chat-inspector', 'last-turn-diffs',
   'windows', 'terminal-lifecycle', 'extensions', 'antigravity', 'amika', 'release-packaging',
-  'terminal-engine', 'spaces', 'application-icons', 'import-fixtures',
+  'terminal-engine', 'spaces', 'application-icons', 'import-fixtures', 'claude-code-bridge', 'semantics-parity',
 ]
 
 /** The suites shard `index/count` runs, balanced by the scope's recorded CI seconds. */
@@ -40,7 +40,9 @@ function main(selected) {
     console.error(`Unknown suites: ${unknown.join(', ')}`)
     return 2
   }
-  const suites = shard(selected.length ? selected : SUITES, process.env.RADIUS_TEST_SHARD)
+  // Rampart remains available locally and by explicit suite selection.
+  const defaults = process.env.RADIUS_TEST_SCOPE ? SUITES.filter(name => name !== 'rampart:unit') : SUITES
+  const suites = shard(selected.length ? selected : defaults, process.env.RADIUS_TEST_SHARD)
   const results = []
   for (const suite of suites) {
     const started = Date.now()
@@ -61,4 +63,7 @@ function main(selected) {
   return failed.length ? 1 : 0
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = main(process.argv.slice(2))
+// pathToFileURL escapes the path the way import.meta.url does (spaces become
+// %20, Windows paths gain file:///C:/). A plain `file://${path}` never matched
+// such paths, so main() did not run and the runner exited 0 with no suites.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2))

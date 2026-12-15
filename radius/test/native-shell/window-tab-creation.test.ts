@@ -19,7 +19,7 @@ function fixture() {
     if (options.active !== false) model.activeTabId = 2
     return { webContentsHandleId: 2, acceptedRevision: model.revision, acceptedLayoutRevision: model.layoutRevision }
   }
-  const window = { isDestroyed: () => closed, getBrowserTabModelSnapshot: () => model,
+  const window = { isDestroyed: () => closed, getBrowserTabObservationToken: () => null, getBrowserTabModelSnapshot: () => model,
     getBrowserTab: (id: number) => model.ids.includes(id)
       ? { id, webContentsHandleId: id, focused: model.activeTabId === id } : null,
     applyBrowserTabModelTransaction() { throw Error('No repair') }, requestCloseBrowserTab() { throw Error('No fallback') },

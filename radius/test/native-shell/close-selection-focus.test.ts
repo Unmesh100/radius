@@ -5,7 +5,7 @@ import { observeCloseSelectionFocus } from '../../src/main/browser-runtime/close
 import type { BrowserWindowSession } from '../../src/main/browser-runtime/window-session'
 import type { BrowserWindowEvent } from '../../src/shared/browser-runtime/window-session'
 
-function fixture(closing = [2]) {
+function fixture(closing = [2], pageFocused = true) {
   const page = new EventEmitter(), window = new EventEmitter(), focused: number[] = []
   let active: number | null = 2, ids = [1, 2, 3], allowed = true, destroyed = false
   const listeners = new Set<(event: BrowserWindowEvent) => void>()
@@ -16,13 +16,18 @@ function fixture(closing = [2]) {
       return () => { listeners.delete(listener) }
     },
   } as unknown as BrowserWindowSession
+  const reads: number[] = []
   const release = observeCloseSelectionFocus(session, {
     on: (event, listener) => window.on(event, listener),
     removeListener: (event, listener) => window.removeListener(event, listener),
     isDestroyed: () => destroyed,
-    getBrowserTab: id => ids.includes(id) ? { focused: active === id, webContentsHandleId: id + 100, webContents: page } : null,
+    getActiveBrowserTabId: () => active,
+    getBrowserTab: id => {
+      reads.push(id)
+      return ids.includes(id) ? { focused: pageFocused && active === id, webContentsHandleId: id + 100, webContents: page } : null
+    },
   }, closing, () => allowed, id => focused.push(id))
-  return { page, focused, release, listeners,
+  return { page, reads, focused, release, listeners,
     revoke: () => { allowed = false }, destroy: () => { destroyed = true; window.emit('closed') },
     commit: (selected: number | null, removed: number[] = []) => {
       active = selected; ids = ids.filter(id => !removed.includes(id))
@@ -30,6 +35,16 @@ function fixture(closing = [2]) {
     },
   }
 }
+
+test('batch focus setup reads at most the live active tab', () => {
+  const background = fixture([1, 3])
+  assert.deepEqual(background.reads, [])
+  const active = fixture([1, 3, 2])
+  assert.deepEqual(active.reads, [2])
+  active.release()
+  const chromeFocused = fixture([1, 2, 3], false)
+  assert.equal(chromeFocused.listeners.size, 0)
+})
 
 test('active close focuses exactly Chromium successor at commit, once, before receipt/ledger completion', () => {
   const f = fixture()

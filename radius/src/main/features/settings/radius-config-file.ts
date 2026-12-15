@@ -48,11 +48,11 @@ export function validateRadiusConfiguration(config: unknown): asserts config is 
     if (favorites !== undefined && (!isConfigRecord(favorites) || Object.values(favorites).some(value => typeof value !== 'boolean'))) {
       throw new Error('preferences.chat_model_favorites values must be booleans.')
     }
-    const booleanKeys = ['keep_mac_awake', 'warn_before_quitting', 'space_swipe_haptics', 'stack_split_tab_favicons', 'update_automatically', 'ask_where_to_save_downloads', 'suppress_nextjs_overlay', 'add_co_author_trailer', 'agent_completion_sound', 'share_chat_telemetry', 'claude_code_disable_experimental_betas', 'claude_code_other_macs', 'claude_code_lend_sign_in', 'hide_reasoning_events', 'disable_extension_newtab_overrides', 'arrow_keys_move_element', 'share_content_data', 'focus_mode_tabs_overlay']
+    const booleanKeys = ['keep_mac_awake', 'warn_before_quitting', 'space_swipe_haptics', 'sidebar_on_right', 'stack_split_tab_favicons', 'update_automatically', 'ask_where_to_save_downloads', 'suppress_nextjs_overlay', 'add_co_author_trailer', 'agent_completion_sound', 'share_chat_telemetry', 'claude_code_disable_experimental_betas', 'claude_code_other_macs', 'claude_code_lend_sign_in', 'hide_reasoning_events', 'disable_extension_newtab_overrides', 'arrow_keys_move_element', 'share_content_data', 'focus_mode_tabs_overlay']
     for (const key of booleanKeys) if (config.preferences[key] !== undefined && typeof config.preferences[key] !== 'boolean') throw new Error(`preferences.${key} must be true or false.`)
     for (const key of ['preferred_editor', 'default_clone_directory', 'update_channel']) if (config.preferences[key] !== undefined && typeof config.preferences[key] !== 'string') throw new Error(`preferences.${key} must be a string.`)
-    for (const [key, allowed] of Object.entries({ tab_layout: ['sidebar'], dev_tools_mode: ['inline', 'popout'], bookmark_bar_visibility: ['always', 'newtab', 'never'], enter_during_turn: ['queue', 'steer'], secure_dns: ['off', 'automatic', 'secure'] })) {
-      if (config.preferences[key] !== undefined && !allowed.includes(String(config.preferences[key]))) throw new Error(`Invalid preferences.${key}.`)
+    for (const [key, allowed] of Object.entries({ language: ['en', 'zh-CN', 'system'], tab_layout: ['sidebar'], dev_tools_mode: ['inline', 'popout'], bookmark_bar_visibility: ['always', 'newtab', 'never'], enter_during_turn: ['queue', 'steer'], secure_dns: ['off', 'automatic', 'secure'] })) {
+      if (config.preferences[key] !== undefined && (typeof config.preferences[key] !== 'string' || !allowed.includes(config.preferences[key]))) throw new Error(`Invalid preferences.${key}.`)
     }
     const port = config.preferences.dev_server_port
     if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('preferences.dev_server_port must be an integer from 1 to 65535.')

@@ -180,6 +180,30 @@ it('Escape in the owning composer denies exactly once without clearing the draft
   expect(composer.textContent).toBe('Keep this draft')
 })
 
+it('Escape closes an open composer menu without denying', async () => {
+  const reply = vi.fn().mockResolvedValue({ ok: true })
+  const { container } = renderMcp(reply, commandItem())
+  const editor = document.createElement('div')
+  editor.setAttribute('data-chat-composer-editor-row', '')
+  const composer = document.createElement('div')
+  editor.append(composer)
+  container.append(editor)
+  let menuOpen = true
+  // stands in for the @ / slash suggestion menu, which handles esc in the editor
+  composer.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !menuOpen) return
+    menuOpen = false
+    event.preventDefault()
+    event.stopPropagation()
+  })
+  const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  await act(async () => composer.dispatchEvent(escape()))
+  expect(menuOpen).toBe(false)
+  expect(reply).not.toHaveBeenCalled()
+  await act(async () => composer.dispatchEvent(escape()))
+  expect(reply).toHaveBeenCalledExactlyOnceWith({ permissionId: 'command-permission', requestId: 'request', decision: 'deny' })
+})
+
 it.each([
   { key: 'Enter' },
   { key: 'Enter', metaKey: true, repeat: true },

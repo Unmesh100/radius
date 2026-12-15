@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
@@ -57,9 +58,9 @@ const newtabPagePath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/newtab/NewTab.tsx',
 )
-const internalChatPagePath = join(
+const chatComposerPath = join(
   import.meta.dirname,
-  '../../src/renderer/internal-pages/chat/main.tsx',
+  '../../src/renderer/internal-pages/chat/use-chat-composer.tsx',
 )
 const newtabHostBridgePath = join(
   import.meta.dirname,
@@ -81,13 +82,9 @@ const chatHostPath = join(
   import.meta.dirname,
   '../../src/renderer/features/chat/host/browser-shell-chat-host.tsx',
 )
-const pendingSeedDispatchPath = join(
-  import.meta.dirname,
-  '../../src/renderer/features/chat/host/hooks/use-pending-seed-dispatch.ts',
-)
 const chatSendPath = join(
   import.meta.dirname,
-  '../../src/renderer/features/chat/host/hooks/use-chat-send.ts',
+  '../../src/renderer/internal-pages/chat/use-chat-submission.ts',
 )
 const mainIndexPath = join(
   import.meta.dirname,
@@ -109,10 +106,13 @@ test('project directory picker allows creating a folder on macOS', async () => {
   )?.[0]
 
   assert.ok(pickerHandler, 'project directory picker handler should exist')
-  assert.equal(
-    pickerHandler.match(/properties: \['openDirectory', 'createDirectory'\]/g)?.length,
-    2,
-    'owned and ownerless project pickers should both expose the macOS New Folder action',
+  assert.match(pickerHandler, /pickProjectDirectory\(event\.sender\)/)
+  const pickerSource = await readFile(join(import.meta.dirname, '../../src/main/features/workspaces/add-project-ipc.ts'), 'utf8')
+  assert.match(pickerSource, /function pickProjectDirectory\([\s\S]*?properties: \['openDirectory', 'createDirectory'\]/)
+  assert.match(
+    pickerSource,
+    /window \? await dialog\.showOpenDialog\(window, options\) : await dialog\.showOpenDialog\(options\)/,
+    'both forms of the project picker use the same folder creation options',
   )
 })
 
@@ -471,7 +471,6 @@ test('newtab file attachments flow from picker and drop into the seeded chat sen
   const attachFilesSubscriptionSource = await readFile(newtabAttachmentServicePath, 'utf8')
   const routingSource = await readFile(chatTabRoutingPath, 'utf8')
   const chatHostSource = await readFile(chatHostPath, 'utf8')
-  const pendingSeedDispatchSource = await readFile(pendingSeedDispatchPath, 'utf8')
   const chatSendSource = await readFile(chatSendPath, 'utf8')
   const mainIndexSource = await readFile(mainIndexPath, 'utf8')
   const mainImageAttachmentsSource = await readFile(mainImageAttachmentsPath, 'utf8')
@@ -526,16 +525,8 @@ test('newtab file attachments flow from picker and drop into the seeded chat sen
     /pendingSeedImageAttachmentsByBrowserTabId/,
     'chat host should store pending seed image attachments by browser tab',
   )
-  assert.match(
-    pendingSeedDispatchSource,
-    /onSendSeed\(pendingSeed, pendingSeedMentionContexts, pendingSeedHtmlContent, pendingSeedImageAttachments\)/,
-    'pending seed dispatch should deliver images to the send hook',
-  )
-  assert.match(
-    chatSendSource,
-    /sendOptions\.imageAttachments/,
-    'chat send hook should include seeded image attachments in the outbound body',
-  )
+  assert.match(chatSendSource, /submitText\(seed\.prompt, \{[\s\S]*?imageAttachments: seed\.imageAttachments/)
+  assert.match(chatSendSource, /persistImageAttachmentDataUrls\(\s*options\.attachments \?\? options\.imageAttachments/)
   assert.match(
     mainIndexSource,
     /createChatImageAttachmentsFromPaths/,
@@ -561,7 +552,7 @@ test('newtab file attachments flow from picker and drop into the seeded chat sen
 test('newtab default-browser prompt uses typed bridge commands', async () => {
   const posted: Array<{ channel: string; payload: unknown }> = []
   const pageSource = await readFile(newtabPagePath, 'utf8')
-  const internalChatSource = await readFile(internalChatPagePath, 'utf8')
+  const internalChatSource = readChatPageSource('use-chat-page-bridge.ts')
   const commandHandlerSource = await readFile(commandHandlersPath, 'utf8')
   const runtimeSource = await readFile(newtabCommandServicePath, 'utf8')
   const previousWindow = (globalThis as typeof globalThis & { window?: unknown }).window
@@ -632,7 +623,7 @@ test('newtab default-browser prompt uses typed bridge commands', async () => {
 })
 
 test('default-browser prompts share a compact layout based on available width', async () => {
-  for (const pagePath of [newtabPagePath, internalChatPagePath]) {
+  for (const pagePath of [newtabPagePath, chatComposerPath]) {
     const source = await readFile(pagePath, 'utf8')
     assert.match(source, /className="newtab-default-browser-copy-full">Radius works best as your default browser/)
     assert.match(source, /className="newtab-default-browser-copy-compact">Make Radius your default/)

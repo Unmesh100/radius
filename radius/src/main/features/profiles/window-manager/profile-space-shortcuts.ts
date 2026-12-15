@@ -5,6 +5,7 @@ import { ProfileSpaceSwitchCancelledError, type ProfileSpacesController, type Pr
 export function createProfileSpaceShortcutHandlers<W extends ProfileSpaceWindow>(deps: {
   resolveWindow(options: BrowserShortcutDispatchOptions): W | null
   isBrowserWindow(window: W): boolean
+  focusAdjacentPane(window: W, direction: -1 | 1): Promise<unknown> | undefined
   spaceIds(window: W): readonly string[]
   spaces: ProfileSpacesController<W>
   onError(error: unknown): void
@@ -14,12 +15,12 @@ export function createProfileSpaceShortcutHandlers<W extends ProfileSpaceWindow>
     if (!window || window.isDestroyed() || !deps.isBrowserWindow(window)) return
     const source = deps.spaces.activeWindowFor(window)
     if (source.isDestroyed() || !deps.isBrowserWindow(source)) return
-    // Use the exact projection used by the dots, including private-profile
-    // exclusion and persisted Space order.
-    void deps.spaces.switchAdjacent(source, deps.spaceIds(source), direction)
-      .catch(error => {
-        if (!(error instanceof ProfileSpaceSwitchCancelledError)) deps.onError(error)
-      })
+    // A pane selection owns this press, even if its native focus request fails.
+    const navigation = deps.focusAdjacentPane(source, direction)
+      ?? deps.spaces.switchAdjacent(source, deps.spaceIds(source), direction)
+    void navigation.catch(error => {
+      if (!(error instanceof ProfileSpaceSwitchCancelledError)) deps.onError(error)
+    })
   }
   const numbered = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [
     `profiles.switch-${index+1}`, (options: BrowserShortcutDispatchOptions) => {

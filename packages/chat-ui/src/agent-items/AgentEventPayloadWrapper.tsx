@@ -1,3 +1,4 @@
+import { isDocumentHidden } from '../helpers/isDocumentHidden'
 import * as React from 'react'
 
 import { AgentStreamingContext } from '../contexts/AgentStreamingContext'
@@ -15,10 +16,6 @@ const FADE_IN_DURATION_MS = 150
 // cannot grow it without limit.
 const SHOWN_ITEM_IDENTITIES = new Set<string>()
 const SHOWN_ITEM_IDENTITIES_CAP = 20_000
-
-function isDocumentHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
-}
 
 /**
  * Stable identity for an item across reductions. Run keys and item keys are

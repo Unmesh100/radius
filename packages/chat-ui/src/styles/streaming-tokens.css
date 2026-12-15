@@ -96,30 +96,6 @@
   }
 }
 
-@keyframes chat-input-thinking-level-label-enter {
-  from {
-    opacity: 0;
-    transform: perspective(96px) rotateX(34deg) translateY(-85%) scale(0.985);
-  }
-
-  to {
-    opacity: 1;
-    transform: perspective(96px) rotateX(0deg) translateY(0) scale(1);
-  }
-}
-
-@keyframes chat-input-thinking-level-label-exit {
-  from {
-    opacity: 1;
-    transform: perspective(96px) rotateX(0deg) translateY(0) scale(1);
-  }
-
-  to {
-    opacity: 0;
-    transform: perspective(96px) rotateX(-34deg) translateY(85%) scale(0.985);
-  }
-}
-
 @keyframes chat-input-speed-toggle-icon {
   from {
     opacity: 0.72;
@@ -163,45 +139,6 @@
   transform: translateX(0);
 }
 
-.chat-input-thinking-level-label-slot {
-  display: inline-grid;
-  line-height: 18px;
-  min-height: 18px;
-  overflow: hidden;
-  position: relative;
-  vertical-align: bottom;
-}
-
-.chat-input-thinking-level-label-sizer,
-.chat-input-thinking-level-label-current,
-.chat-input-thinking-level-label-enter {
-  grid-area: 1 / 1;
-  white-space: nowrap;
-}
-
-.chat-input-thinking-level-label-sizer {
-  visibility: hidden;
-}
-
-.chat-input-thinking-level-label-enter,
-.chat-input-thinking-level-label-exit {
-  backface-visibility: hidden;
-  transform-origin: 50% 50%;
-  will-change: transform, opacity;
-}
-
-.chat-input-thinking-level-label-enter {
-  animation: chat-input-thinking-level-label-enter 185ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.chat-input-thinking-level-label-exit {
-  animation: chat-input-thinking-level-label-exit 185ms cubic-bezier(0.4, 0, 0.2, 1) both;
-  left: 0;
-  position: absolute;
-  top: 0;
-  white-space: nowrap;
-}
-
 /* Permission pill label: same drawer reveal as the speed toggle, but driven
    by hover/focus on the pill (and pinned open while the menu is up via
    data-visible). No will-change: keeping the text permanently composited
@@ -237,9 +174,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-input-speed-toggle-icon[data-animate="true"],
-  .chat-input-thinking-level-label-enter,
-  .chat-input-thinking-level-label-exit {
+  .chat-input-speed-toggle-icon[data-animate="true"] {
     animation: none;
   }
 

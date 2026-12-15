@@ -93,7 +93,7 @@ export function activeTabIdFromNativeSnapshot(
   snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
   focusedSlotTabId: number | null = null,
 ): number | null {
-  if (snapshot.activeTabId !== null && snapshot.ids.includes(snapshot.activeTabId)) {
+  if (typeof snapshot.activeTabId === 'number' && snapshot.ids.includes(snapshot.activeTabId)) {
     return snapshot.activeTabId
   }
   const highlightedStates = snapshot.states.filter((state) => state.highlighted === true)

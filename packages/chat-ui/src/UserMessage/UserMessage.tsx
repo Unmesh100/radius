@@ -26,17 +26,47 @@ import { ModelSelector } from '../composer/ModelSelector'
 import { PageReferenceCard } from '../components/PageReferenceCard'
 import { middleTruncateText, QuoteReferenceCard } from '../components/QuoteReferenceCard'
 import { ProviderSelector } from '../composer/ProviderSelector'
+import { observeReadOnlyOverflow } from '../composer/observeReadOnlyOverflow'
 import { TipTapEditor } from '../composer/TipTapEditor'
 import { copyTextToClipboard } from '../helpers/copyTextToClipboard'
 
 import { ConfirmResubmitDialog } from './ConfirmResubmitDialog'
 import type { ExistingAttachmentEntry, UserMessageProps } from './UserMessage.types'
 import { useUserMessageState } from './useUserMessageState'
+import { plainSentText } from './utils'
 
 const READ_ONLY_SENT_MESSAGE_LINE_HEIGHT_PX = 24
 const COLLAPSED_SENT_MESSAGE_LINE_COUNT = 20
 const COLLAPSED_SENT_MESSAGE_MAX_HEIGHT_PX =
   READ_ONLY_SENT_MESSAGE_LINE_HEIGHT_PX * COLLAPSED_SENT_MESSAGE_LINE_COUNT
+
+function PlainSentMessage({ text, expanded, onOverflow }: {
+  text: string
+  expanded: boolean
+  onOverflow: (overflowing: boolean) => void
+}) {
+  const ref = React.useRef<HTMLParagraphElement>(null)
+  React.useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    return observeReadOnlyOverflow(element, COLLAPSED_SENT_MESSAGE_MAX_HEIGHT_PX, onOverflow)
+  }, [text, onOverflow])
+  return (
+    <p
+      ref={ref}
+      data-chat-plain-message=""
+      translate="no"
+      className="m-0 min-h-6 w-full whitespace-break-spaces pt-[2px] text-[15px] leading-6 text-(--chat-inline-bubble-read-text)"
+      style={{
+        overflowWrap: 'break-word',
+        maxHeight: expanded ? 'none' : COLLAPSED_SENT_MESSAGE_MAX_HEIGHT_PX,
+        overflowY: expanded ? 'visible' : 'hidden',
+      }}
+    >
+      {text}
+    </p>
+  )
+}
 
 const defaultResolveAttachmentUrl = (attachment: ExistingAttachmentEntry): string =>
   attachment.dataUrl ?? attachment.absolutePath ?? ''
@@ -424,15 +454,15 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
   const sentAttachmentPreviewKey =
     `${messageKey ?? ''}:${sentAttachmentPreviewItems.map((item) => item.id).join(',')}`
 
-  // Collapse long sent messages; the editor owns measurement (it owns the DOM) and
-  // reports overflow back here so we only keep the show-more affordance as policy.
+  // The mounted message reports overflow for the show-more control.
   React.useLayoutEffect(() => {
     setIsSentMessageExpanded(false)
   }, [contentAsHTML, text])
 
-  const handleSentMessageOverflowChange = React.useCallback((overflowing: boolean) => {
-    setCanExpandSentMessage(overflowing)
-  }, [])
+  const plainText = isInlineReadOnly && readOnlyContent == null ? plainSentText(text, contentAsHTML) : null
+  const readOnlyBody = plainText === null ? readOnlyContent : (
+    <PlainSentMessage text={plainText} expanded={isSentMessageExpanded} onOverflow={setCanExpandSentMessage} />
+  )
 
   const handleCopyMessage = React.useCallback(
     async (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -641,7 +671,7 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
               </div>
             )}
 
-            {!isEditing && readOnlyContent != null ? readOnlyContent : <TipTapEditor
+            {!isEditing && readOnlyBody != null ? readOnlyBody : <TipTapEditor
               value={isEditing ? draftText : contentAsHTML ? '' : text}
               htmlValue={isEditing ? draftHTML : contentAsHTML ? text : undefined}
               onChange={(value) => {
@@ -658,13 +688,13 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
               workspacePath={workspacePath}
               onKeyDown={handleEditorKeyDown}
               extensions={editorExtensions}
-              immediatelyRender={isInlineReadOnly}
+              immediatelyRender={isInlineStart}
               readOnlyCollapsedMaxHeight={
                 isInlineReadOnly ? COLLAPSED_SENT_MESSAGE_MAX_HEIGHT_PX : undefined
               }
               readOnlyExpanded={isSentMessageExpanded}
               onReadOnlyOverflowChange={
-                isInlineReadOnly ? handleSentMessageOverflowChange : undefined
+                isInlineReadOnly ? setCanExpandSentMessage : undefined
               }
               className={cn(
                 'chat-input-scroll w-full bg-transparent py-0 text-sm focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed resize-none overflow-y-auto',

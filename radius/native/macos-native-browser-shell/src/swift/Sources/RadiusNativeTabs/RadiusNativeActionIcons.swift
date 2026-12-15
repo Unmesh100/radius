@@ -39,6 +39,8 @@ enum RadiusNativeActionIcons {
     "tabs.split-down": "rectangle.split.1x2",
     "tabs.focus-previous-pane": "arrowtriangle.left.square",
     "tabs.focus-next-pane": "arrowtriangle.right.square",
+    "tabs.focus-pane-above": "arrow.up.square",
+    "tabs.focus-pane-below": "arrow.down.square",
     "tabs.search": "rectangle.stack",
     "worktrees.new": "arrow.triangle.branch",
     "sidebar.toggle": "sidebar.left",

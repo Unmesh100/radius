@@ -10,11 +10,55 @@ export interface BrowserWindowDriver {
   /** Preserve an application's permission epoch across lazy service loading. */
   captureAuthorization?(command: BrowserWindowCommand): () => boolean
   read(): BrowserWindowModel
+  /** Opaque native token covering topology, selection AND page metadata.
+   * Undefined means unavailable; never substitute model/layout revisions. */
+  observationToken?(): string | undefined
   observe(changed: () => void, closed: () => void): () => void
   execute(command: BrowserWindowCommand): Promise<unknown>
 }
 
-const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
+function same(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false
+    for (let index = 0; index < left.length; index++) {
+      if (!same(left[index], right[index])) return false
+    }
+    return true
+  }
+  if (Array.isArray(right)) return false
+  if (left instanceof Date || right instanceof Date) {
+    return left instanceof Date && right instanceof Date && Object.is(left.getTime(), right.getTime())
+  }
+  const leftProto = Object.getPrototypeOf(left)
+  const rightProto = Object.getPrototypeOf(right)
+  if ((leftProto !== Object.prototype && leftProto !== null) || (rightProto !== Object.prototype && rightProto !== null)) {
+    return JSON.stringify(left) === JSON.stringify(right)
+  }
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const leftKeys = Object.keys(leftRecord)
+  let definedLeft = 0
+  for (let index = 0; index < leftKeys.length; index++) {
+    const key = leftKeys[index]
+    const value = leftRecord[key]
+    if (value === undefined) continue
+    definedLeft++
+    if (!Object.prototype.hasOwnProperty.call(rightRecord, key)) return false
+    if (!same(value, rightRecord[key])) return false
+  }
+  const rightKeys = Object.keys(rightRecord)
+  let definedRight = 0
+  for (let index = 0; index < rightKeys.length; index++) {
+    if (rightRecord[rightKeys[index]] !== undefined) definedRight++
+  }
+  return definedLeft === definedRight
+}
+// Presentation and model observations share wire equality: an absent optional
+// object field and an explicitly undefined field are equivalent.
+export { same as equalBrowserWireValue }
+
 function immutable<T>(value: T): T {
   // Inputs here are freshly structured-cloned models or envelopes containing
   // our already-deep-frozen snapshots/descriptors. Do not walk them again.
@@ -36,6 +80,8 @@ export class BrowserWindowSession {
   private delivering = false
   private refreshing = false
   private refreshAgain = false
+  private forceRefresh = false
+  private observationToken: string | undefined
 
   constructor(private readonly driver: BrowserWindowDriver,
     private readonly onError: (error: unknown) => void = console.error,
@@ -50,7 +96,7 @@ export class BrowserWindowSession {
     try {
       // Register before reading. Both calls execute on Electron's main loop;
       // no renderer handshake can interleave a lost initial native mutation.
-      const release = this.driver.observe(this.refresh, () => this.dispose())
+      const release = this.driver.observe(() => this.refresh(), () => this.dispose())
       if (this.status !== 'running') { release(); throw Error('Window closed during startup') }
       this.release = release
       this.refresh()
@@ -67,7 +113,7 @@ export class BrowserWindowSession {
    * targeted native primitives and do not serialize the window through here. */
   synchronize(): BrowserWindowSnapshot {
     this.getSnapshot()
-    this.refresh()
+    this.refresh(true)
     return this.getSnapshot()
   }
 
@@ -90,7 +136,7 @@ export class BrowserWindowSession {
           () => this.status === 'running' && authorized())
       : await this.driver.execute(command)
     // Disposal is not cancellation of an operation that already reached native.
-    if (this.status === 'running') this.refresh()
+    if (this.status === 'running') this.refresh(true)
     return result
   }
 
@@ -101,23 +147,36 @@ export class BrowserWindowSession {
     this.release = null
     this.listeners.clear()
     this.queue.length = 0
+    this.snapshot = null
+    this.observationToken = undefined
     try { this.capabilities.dispose() } catch (error) { this.reportError(error) }
   }
 
-  private readonly refresh = (): void => {
+  private readonly refresh = (force = false): void => {
     if (this.status !== 'running') return
+    this.forceRefresh ||= force
     if (this.refreshing) { this.refreshAgain = true; return }
     this.refreshing = true
     try {
       do {
         this.refreshAgain = false
+        const forceRead = this.forceRefresh
+        this.forceRefresh = false
+        const token = this.driver.observationToken?.()
+        // Explicit command completion/synchronization retains the immediate
+        // authoritative read, even before queued native observers run. Only
+        // unchanged observer echoes may take the token shortcut.
+        if (!forceRead && this.snapshot && token !== undefined && token === this.observationToken) continue
         const observed = this.driver.read()
         if (this.status !== 'running') return
         const previous = this.snapshot
         // Native observers can echo the state just read after a command. Compare
         // before allocating/freezing another whole window; revisions alone are
         // insufficient because page metadata may change independently.
-        if (previous && same(previous.model, observed)) continue
+        if (previous && same(previous.model, observed)) {
+          this.observationToken = token
+          continue
+        }
         const oldStates = new Map(previous?.model.states.map(state => [state.id, state]))
         // Reuse only records from our own deeply frozen snapshot, after a full
         // value comparison. Native revisions do not cover all page metadata.
@@ -127,15 +186,27 @@ export class BrowserWindowSession {
           const old = oldStates.get(state.id)
           return old && same(old, state) ? old : null
         })
+        const retainIds = previous && same(previous.model.ids, observed.ids)
+        const retainGroups = previous && same(previous.model.groups, observed.groups)
+        const retainLayout = previous && same(previous.model.layout, observed.layout)
         const copied = structuredClone({ ...observed,
+          ids: retainIds ? [] : observed.ids,
+          groups: retainGroups ? [] : observed.groups,
+          layout: retainLayout ? { slots: [], activeSlotId: null, focusedCellId: null } : observed.layout,
           states: observed.states.filter((_, index) => retained[index] === null) })
         const upserted = copied.states
         let changedIndex = 0
         const model = immutable({ ...copied,
+          ids: retainIds ? previous.model.ids : copied.ids,
+          groups: retainGroups ? previous.model.groups : copied.groups,
+          layout: retainLayout ? previous.model.layout : copied.layout,
           states: retained.map(state => state ?? upserted[changedIndex++]) })
         const snapshot = immutable({ sessionId: this.sessionId, capabilities: this.capabilities.descriptors,
           revision: (previous?.revision ?? 0) + 1, model })
         this.snapshot = snapshot
+        // Commit only after reading, cloning and freezing succeeded. A failed
+        // observation must remain retryable at the same native token.
+        this.observationToken = token
         if (!previous) continue
         const nextIds = new Set(model.ids)
         const event: BrowserWindowEvent = immutable({ type: 'change', change: {
@@ -144,9 +215,9 @@ export class BrowserWindowSession {
           activeTabId: model.activeTabId,
           upserted,
           removed: previous.model.ids.filter(id => !nextIds.has(id)),
-          ...(!same(previous.model.ids, model.ids) ? { ids: model.ids } : {}),
-          ...(!same(previous.model.groups, model.groups) ? { groups: model.groups } : {}),
-          ...(!same(previous.model.layout, model.layout) ? { layout: model.layout } : {}),
+          ...(!retainIds ? { ids: model.ids } : {}),
+          ...(!retainGroups ? { groups: model.groups } : {}),
+          ...(!retainLayout ? { layout: model.layout } : {}),
         } })
         const targets = [...this.listeners]
         this.deliver(() => {

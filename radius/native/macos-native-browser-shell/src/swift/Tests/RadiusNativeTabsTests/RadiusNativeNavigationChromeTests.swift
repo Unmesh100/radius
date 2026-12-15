@@ -106,7 +106,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     XCTAssertEqual(actions, 3)
   }
 
-  func testDownloadsSitsImmediatelyBeforeNavigationInASeparateSquare() {
+  func testHistoryAndReloadLeadDownloadsAndTrailingSidebarToggle() {
     let controls = RadiusNativeNavigationControlsView(frame: .zero)
     let downloads = RadiusNativeDownloadsControlView(frame: .zero)
     controls.sidebarLayout = true
@@ -118,19 +118,19 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
         var frame = RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: width)
         frame.size.width += inset
         controls.frame = frame
-        controls.sidebarTrailingExtension = inset
         controls.update(activeTab: nil, sidebarCollapsed: inset > 0, dark: false)
         controls.layoutSubtreeIfNeeded()
 
         XCTAssertTrue(downloads.superview === controls)
-        XCTAssertGreaterThanOrEqual(downloads.frame.minX,
-          controls.debugSidebarFrame.maxX + RadiusNativeNavigationChromeGeometry.gap)
+        XCTAssertEqual(downloads.frame.maxX + RadiusNativeNavigationChromeGeometry.gap, controls.debugSidebarFrame.minX)
+        XCTAssertEqual(controls.debugSidebarFrame.maxX, controls.bounds.width)
         XCTAssertEqual(downloads.frame.size, CGSize(width: 28, height: 28))
         XCTAssertEqual(downloads.frame.midY, controls.debugSidebarFrame.midY)
         let actions = controls.debugVisiblePageActionFrames
         XCTAssertFalse(actions.isEmpty, "Reload must remain available")
-        XCTAssertEqual(actions[0].minX,
-          downloads.frame.maxX + RadiusNativeNavigationChromeGeometry.gap)
+        XCTAssertEqual(actions[0].minX, 0)
+        XCTAssertEqual(actions.last?.maxX, 84)
+        XCTAssertLessThanOrEqual(actions.last!.maxX + RadiusNativeNavigationChromeGeometry.gap, downloads.frame.minX)
         XCTAssertLessThanOrEqual(actions.last!.maxX, controls.bounds.width)
         for action in actions { XCTAssertGreaterThanOrEqual(action.width, 18) }
       }

@@ -20,10 +20,15 @@ test('capture real native child turns separately, retain metadata, and isolate c
     tracker.observe({ method: 'item/completed', params: { threadId: 'unrelated', item: { type: 'subAgentActivity', agentThreadId: 'secret', kind: 'started' } } })
     assert.equal(store.read('chat').agents.length, 0)
     tracker.observe({ method: 'item/completed', params: { threadId: 'parent', item: { type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/output_check', kind: 'started', model: 'gpt-6-astra', reasoningEffort: 'low' } } })
+    tracker.observe({ method: 'item/completed', params: { threadId: 'parent', item: {
+      type: 'collabAgentToolCall', tool: 'spawnAgent', senderThreadId: 'parent', receiverThreadIds: ['child'], prompt: 'Review the layout.',
+    } } })
     tracker.observe({ method: 'item/completed', params: { threadId: 'parent', item: { type: 'subAgentActivity', agentThreadId: 'child', kind: 'completed' } } })
     await tracker.finish()
     const result = store.read('chat', 'child')
     assert.equal(result.agents[0].name, 'Output check')
+    assert.equal(result.detail?.initialPrompt, 'Review the layout.')
+    assert.ok(!('initialPrompt' in result.agents[0]))
     assert.equal(result.detail?.model, 'gpt-6-astra')
     assert.equal(result.detail?.reasoningEffort, 'low')
     assert.equal(result.detail?.status, 'completed')
@@ -50,13 +55,15 @@ test('older child history is read only after a parent receipt proves ownership',
     const id = (params as { threadId: string }).threadId
     ids.push(id)
     return { thread: { id, ...(id === 'child' ? { parentThreadId: 'parent' } : {}), turns: [{ id: 't', status: 'completed', startedAt: 100, completedAt: 110, items: id === 'parent'
-      ? [{ id: 'receipt', type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/old_child', kind: 'completed', model: 'gpt-6-astra' }]
+      ? [{ id: 'spawn', type: 'collabAgentToolCall', tool: 'spawnAgent', senderThreadId: 'parent', receiverThreadIds: ['child'], prompt: 'Original task' },
+        { id: 'receipt', type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/old_child', kind: 'completed', model: 'gpt-6-astra' }]
       : [{ id: 'answer', type: 'agentMessage', text: 'OLD_CHILD_OUTPUT', phase: 'final_answer' }] }] } } as T
   } }
   assert.equal(await readExistingSubagent(client, 'parent', 'unrelated'), undefined)
   assert.deepEqual(ids, ['parent'])
   const detail = await readExistingSubagent(client, 'parent', 'child')
   assert.equal(detail?.name, 'Old child')
+  assert.equal(detail?.initialPrompt, 'Original task')
   assert.match(JSON.stringify(detail?.runs), /OLD_CHILD_OUTPUT/)
 })
 

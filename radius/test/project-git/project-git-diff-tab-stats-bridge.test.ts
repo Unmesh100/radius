@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  projectGitDiffStatsMessageMatchesTabUrl,
+  projectGitDiffStatsMessageMatchesTarget,
   toProjectGitDiffStatsChangedMessage,
 } from '../../src/renderer/features/tabs/runtime/renderer-project-git-diff-tab-stats-service.ts'
-import { buildRadiusCoreProjectGitDiffPageUrl } from '../../src/shared/internal-pages/urls.ts'
+import { buildRadiusCoreProjectGitDiffPageUrl, parseProjectGitDiffPageUrl } from '../../src/shared/internal-pages/urls.ts'
 
 test('project git diff tab stats messages must match the active diff tab URL', () => {
   const url = buildRadiusCoreProjectGitDiffPageUrl({
@@ -22,17 +22,19 @@ test('project git diff tab stats messages must match the active diff tab URL', (
     deletions: 3,
   })
 
+  const target = parseProjectGitDiffPageUrl(url, { includeTurnFiles: false })
+  assert.ok(target)
   assert.ok(message)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, message), true)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, {
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, message), true)
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, {
     ...message,
     projectPath: '/Users/alice/work/other',
   }), false)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, {
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, {
     ...message,
     mode: 'staged',
   }), false)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, {
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, {
     ...message,
     baseBranch: 'release',
   }), false)
@@ -51,8 +53,10 @@ test('project git diff tab stats validation accepts discovered default branch fo
     deletions: 1,
   })
 
+  const target = parseProjectGitDiffPageUrl(url, { includeTurnFiles: false })
+  assert.ok(target)
   assert.ok(message)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, message), true)
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, message), true)
 })
 
 test('project git turn diff tab stats messages are scoped by turn id', () => {
@@ -60,6 +64,7 @@ test('project git turn diff tab stats messages are scoped by turn id', () => {
     projectPath: '/Users/alice/work/inspector',
     projectLabel: 'Inspector',
     turnId: 'turn-1',
+    turnFiles: [{ path: 'src/index.ts', additions: 2, deletions: 0 }],
   })
   const message = toProjectGitDiffStatsChangedMessage({
     projectPath: '/Users/alice/work/inspector',
@@ -69,9 +74,13 @@ test('project git turn diff tab stats messages are scoped by turn id', () => {
     deletions: 0,
   })
 
+  const target = parseProjectGitDiffPageUrl(url, { includeTurnFiles: false })
+  assert.ok(target)
+  assert.equal(target.turnFiles, undefined)
+  assert.equal(parseProjectGitDiffPageUrl(url)?.turnFiles?.length, 1)
   assert.ok(message)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, message), true)
-  assert.equal(projectGitDiffStatsMessageMatchesTabUrl(url, {
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, message), true)
+  assert.equal(projectGitDiffStatsMessageMatchesTarget(target, {
     ...message,
     turnId: 'turn-2',
   }), false)

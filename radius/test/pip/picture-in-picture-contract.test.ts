@@ -356,6 +356,7 @@ test('Auto-PiP uses explicit entry cause and native tab presentation state', {
   assert.match(controllerHeader, /return_to_tab_requested_/)
   assert.match(controllerHeader, /OnOwnerWindowStateChanged\(bool visible, bool active\)/)
   assert.match(controllerHeader, /owner_window_visible_/)
+  assert.match(controllerHeader, /owner_presentation_active_/)
   assert.match(controllerHeader, /OwnsActivePictureInPicture\(\) const/)
   assert.match(controllerHeader, /IsOwnerReturnSuppressed\(\) const/)
   assert.match(controllerHeader, /ExitAutoPictureInPictureForOwnerReturn\(\)/)
@@ -372,7 +373,7 @@ test('Auto-PiP uses explicit entry cause and native tab presentation state', {
   assert.match(controllerSource, /RegisterWillBecomeHidden/)
   assert.match(
     controllerSource,
-    /ShouldAutoEnterForPresentationState[\s\S]*?return !tab_is_active_ && !tab_is_visible_/,
+    /ShouldAutoEnterForPresentationState[\s\S]*?return !owner_presentation_active_ \|\| \(!tab_is_active_ && !tab_is_visible_\)/,
   )
   assert.doesNotMatch(
     controllerSource,
@@ -390,7 +391,7 @@ test('Auto-PiP uses explicit entry cause and native tab presentation state', {
   assert.match(controllerSource, /if \(return_to_tab_requested_\) {\s*return;\s*}/)
   assert.match(
     controllerSource,
-    /OnOwnerWindowStateChanged[\s\S]*?visible && active && tab_is_active_ && OwnsActivePictureInPicture\(\)[\s\S]*?ExitAutoPictureInPictureForOwnerReturn\(\)/,
+    /OnOwnerWindowStateChanged[\s\S]*?visible && active && owner_window_visible_ &&\s*owner_presentation_active_ && tab_is_active_ &&\s*OwnsActivePictureInPicture\(\)[\s\S]*?ExitAutoPictureInPictureForOwnerReturn\(\)/,
   )
   assert.match(
     controllerSource,
@@ -413,26 +414,6 @@ test('Auto-PiP uses explicit entry cause and native tab presentation state', {
     controllerSource,
     /CanEnterAutoPictureInPicture[\s\S]*?Visibility::HIDDEN/,
   )
-  const mediaSessionSource = externalSource(chromiumSourceRoot, 'content/browser/media/session/media_session_impl.cc')
-  const mediaSessionHeader = externalSource(chromiumSourceRoot, 'content/public/browser/media_session.h')
-  const lifecycleManagerSource = externalSource(chromiumSourceRoot, 'content/browser/renderer_host/page_lifecycle_state_manager.cc')
-  assert.match(
-    mediaSessionHeader,
-    /AutoPictureInPictureRequestCallback[\s\S]*?OnceCallback<bool\(bool will_dispatch\)>[\s\S]*?RequestAutoPictureInPicture/,
-  )
-  assert.match(
-    mediaSessionSource,
-    /EnterAutoPictureInPicture[\s\S]*?Visibility::HIDDEN[\s\S]*?RunWhenPageIsHidden/,
-  )
-  assert.match(
-    mediaSessionSource,
-    /OnPageLifecycleStateAcknowledgedForAutoPictureInPicture[\s\S]*?Visibility::HIDDEN[\s\S]*?CompletePendingAutoPictureInPictureLifecycleRequest[\s\S]*?DispatchEnterAutoPictureInPicture/,
-  )
-  assert.match(
-    mediaSessionSource,
-    /OnVisibilityChanged[\s\S]*?CompletePendingAutoPictureInPictureLifecycleRequest[\s\S]*?will_dispatch=\*\/false/,
-  )
-  assert.match(lifecycleManagerSource, /RunWhenPageIsHidden[\s\S]*?pending_page_hidden_callbacks_[\s\S]*?SendUpdatesToRendererIfNeeded/)
   assert.match(
     controllerSource,
     /MaybeExitAutoPictureInPicture[\s\S]*?GetVisibility\(\) == content::Visibility::VISIBLE[\s\S]*?owner_return_suppression_until_\s*=\s*std::max[\s\S]*?kOwnerReturnSuppressionDuration/,
@@ -461,6 +442,35 @@ test('Auto-PiP uses explicit entry cause and native tab presentation state', {
   assert.match(browserWindowSource, /OnWindowBlur\([\s\S]*?NotifyActivePictureInPictureControllerWindowState/)
   assert.match(browserWindowSource, /OnWindowFocus\([\s\S]*?NotifyActivePictureInPictureControllerWindowState/)
   assert.match(browserWindowSource, /OnWindowHide\([\s\S]*?NotifyActivePictureInPictureControllerWindowState/)
+})
+
+// Artifact validation needs only the fork checkout. Keep the Chromium-source
+// contract separate so an absent full checkout cannot hide the Electron checks.
+test('Chromium waits for hidden-page acknowledgement before automatic PiP', {
+  skip: skipWhenExternalSourceMissing(chromiumSourceRoot, 'content/browser/media/session/media_session_impl.cc')
+    || skipWhenExternalSourceMissing(chromiumSourceRoot, 'content/public/browser/media_session.h')
+    || skipWhenExternalSourceMissing(chromiumSourceRoot, 'content/browser/renderer_host/page_lifecycle_state_manager.cc'),
+}, () => {
+  const mediaSessionSource = externalSource(chromiumSourceRoot, 'content/browser/media/session/media_session_impl.cc')
+  const mediaSessionHeader = externalSource(chromiumSourceRoot, 'content/public/browser/media_session.h')
+  const lifecycleManagerSource = externalSource(chromiumSourceRoot, 'content/browser/renderer_host/page_lifecycle_state_manager.cc')
+  assert.match(
+    mediaSessionHeader,
+    /AutoPictureInPictureRequestCallback[\s\S]*?OnceCallback<bool\(bool will_dispatch\)>[\s\S]*?RequestAutoPictureInPicture/,
+  )
+  assert.match(
+    mediaSessionSource,
+    /EnterAutoPictureInPicture[\s\S]*?Visibility::HIDDEN[\s\S]*?RunWhenPageIsHidden/,
+  )
+  assert.match(
+    mediaSessionSource,
+    /OnPageLifecycleStateAcknowledgedForAutoPictureInPicture[\s\S]*?Visibility::HIDDEN[\s\S]*?CompletePendingAutoPictureInPictureLifecycleRequest[\s\S]*?DispatchEnterAutoPictureInPicture/,
+  )
+  assert.match(
+    mediaSessionSource,
+    /OnVisibilityChanged[\s\S]*?CompletePendingAutoPictureInPictureLifecycleRequest[\s\S]*?will_dispatch=\*\/false/,
+  )
+  assert.match(lifecycleManagerSource, /RunWhenPageIsHidden[\s\S]*?pending_page_hidden_callbacks_[\s\S]*?SendUpdatesToRendererIfNeeded/)
 })
 
 test('Document PiP consumes failed child creation without falling through moved ownership', {

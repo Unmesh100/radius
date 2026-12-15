@@ -332,7 +332,7 @@ test('Cloud Mac aliases, system instructions, packaged defaults, and tool descri
   assert.match(existingCloud, /Pass "Cloud Mac" to reuse or wake an existing Radius Cloud Mac, or "New Cloud Mac" to spin up a fresh Radius Cloud Mac on demand\./)
 })
 
-test('switch_workspace spins up, wakes, or creates a fresh Cloud Mac on demand without local provider auth', async () => {
+test('switch_workspace spins up, wakes, or creates a fresh Cloud Mac on demand without local provider auth', { skip: process.platform !== 'darwin' }, async () => {
   const calls: EnsureCloudHostOptions[] = []
   const createdHost: RemoteHost = {
     name: 'Cloud Mac (ab12)',

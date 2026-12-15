@@ -1,4 +1,5 @@
-import type { NativeSettingsInfoRowSnapshot } from '@shared/settings/types'
+import { normalizeLocalePreference, t, type LocalePreference } from '@shared/i18n'
+import type { NativeSettingsInfoRowSnapshot, NativeSettingsMenuOptionSnapshot } from '@shared/settings/types'
 import type { BrowserShellUpdateState } from '@shared/updates/contracts'
 import { WRECKING_BALL_UPDATE_CHANNEL } from '@shared/updates/channels'
 import { generalSettingsUpdateRow, UPDATE_CHANNEL_ROW_ID, withUpdateChannelSelection } from '@shared/updates/native-update-presentation'
@@ -10,13 +11,41 @@ const UPDATE_CHANNEL_DESCRIPTIONS: Record<string, string> = {
   [WRECKING_BALL_UPDATE_CHANNEL]: 'Experimental builds from the wrecking-ball branch. Expect breakage.',
 }
 
+function buildLanguageRow(selectedPreference: LocalePreference): NativeSettingsInfoRowSnapshot {
+  const options: Array<{ id: LocalePreference; label: string }> = [
+    { id: 'en', label: t('settings.general.languageEnglish') },
+    { id: 'zh-CN', label: t('settings.general.languageChineseSimplified') },
+    { id: 'system', label: t('settings.general.languageSystem') },
+  ]
+  const menuOptions: NativeSettingsMenuOptionSnapshot[] = options.map((option) => ({
+    id: option.id,
+    label: option.label,
+    selected: option.id === selectedPreference,
+    actionPayload: {
+      type: 'update-preference',
+      key: 'language',
+      value: option.id,
+    },
+  }))
+  const selectedLabel = options.find((option) => option.id === selectedPreference)?.label ?? options[0].label
+  return {
+    id: 'language',
+    label: t('settings.general.language'),
+    value: selectedLabel,
+    menuOptions,
+  }
+}
+
 export function buildGeneralSettingsRows(preferences: Pick<NativeSettingsPreferences,
-  'keepMacAwake' | 'warnBeforeQuitting' | 'updateAutomatically' | 'spaceSwipeHaptics' | 'fitPdfsInSplitView'>, updates: BrowserShellUpdateState, runtime: {
+  'keepMacAwake' | 'warnBeforeQuitting' | 'updateAutomatically' | 'spaceSwipeHaptics' | 'fitPdfsInSplitView'> & {
+  language?: LocalePreference
+}, updates: BrowserShellUpdateState, runtime: {
   downloads: { defaultDirectory: string; promptForDownload: boolean; defaultDirectoryPref?: { userModifiable?: boolean }; promptForDownloadPref?: { userModifiable?: boolean } }
   openAtLogin: boolean
   loginSupported: boolean
   updateChannels: Array<{ id: string; label: string }>
 }): NativeSettingsInfoRowSnapshot[] {
+  const selectedLanguage = normalizeLocalePreference(preferences.language)
   const toggle = (id: string, label: string, key: 'keepMacAwake' | 'warnBeforeQuitting' | 'updateAutomatically' | 'spaceSwipeHaptics' | 'fitPdfsInSplitView', description?: string): NativeSettingsInfoRowSnapshot => ({
     id, label, kind: 'checkbox', description, checkboxValue: preferences[key],
     actionPayload: { type: 'update-preference', key, value: !preferences[key] },
@@ -29,6 +58,7 @@ export function buildGeneralSettingsRows(preferences: Pick<NativeSettingsPrefere
         actionPayload: { type: 'set-update-channel', channel: id } })) }, updates),
     { ...toggle('update-automatically', 'Update automatically', 'updateAutomatically', 'Restart Radius to install updates while your Mac is idle.'), enabled: updates.updateChecksEnabled },
     { id: 'general-startup', label: '', kind: 'section-header' },
+    buildLanguageRow(selectedLanguage),
     { id: 'open-at-login', label: 'Open at Login', kind: 'checkbox', checkboxValue: runtime.openAtLogin,
       enabled: runtime.loginSupported, description: runtime.loginSupported ? undefined : 'Available in the installed macOS app.',
       actionPayload: { type: 'update-preference', key: 'openAtLogin', value: !runtime.openAtLogin } },

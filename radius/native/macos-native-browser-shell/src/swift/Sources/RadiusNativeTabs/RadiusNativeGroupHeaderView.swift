@@ -143,7 +143,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     leading.setAccessibilityLabel("\(next.toggleLabel): \(next.title)")
     leading.toolTip = next.toggleLabel
     projectMenu.isHidden = !next.showsProjectMenu
-    projectMenu.update(dark: dark)
+    projectMenu.update(dark: dark, surface: .groupAction)
     projectMenu.contentTintColor = NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).withAlpha(0.75).chromeCGColor)
     projectMenu.setAccessibilityLabel(next.projectMenuLabel)
     projectMenu.setAccessibilityIdentifier("radius.native-shell.group.\(next.groupID).project-menu")

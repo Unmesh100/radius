@@ -226,7 +226,7 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
       setEditState(null)
     }
     const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.isComposing || event.key !== 'Escape') return
       setTarget(null)
       setEditState(null)
     }
@@ -302,7 +302,7 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
   }, [editState, editor, target])
 
   const handleInputKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Escape') return
+    if (event.nativeEvent.isComposing || event.key !== 'Escape') return
     event.preventDefault()
     event.stopPropagation()
     handleCancel()

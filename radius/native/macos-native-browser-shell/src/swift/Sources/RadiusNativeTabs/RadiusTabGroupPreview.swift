@@ -215,6 +215,7 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
     projectsHeaderTop: CGFloat,
     projectsBoundaryMaxY: CGFloat,
     sidebarWidth: CGFloat,
+    sidebarOriginX: CGFloat = 0,
     allowedCollapsedGroupIds: Set<String> = []
   ) -> RadiusTabDragPlacementDecision? {
     guard !draggedTabIds.isEmpty else { return nil }
@@ -234,7 +235,8 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
     }
     previousPoint = point
 
-    if point.x < -policy.tearOutDistance || point.x > sidebarWidth + policy.tearOutDistance {
+    let sidebarX = point.x - sidebarOriginX
+    if sidebarX < -policy.tearOutDistance || sidebarX > sidebarWidth + policy.tearOutDistance {
       return accept(
         placement: .tearout,
         direction: direction,
@@ -869,6 +871,7 @@ public enum RadiusTabDragSceneProjector {
       profileName: state.profileName,
       spaces: state.spaces,
       spaceSwipeHaptics: state.spaceSwipeHaptics,
+      sidebarOnRight: state.sidebarOnRight,
       stackSplitTabFavicons: state.stackSplitTabFavicons,
       accentColor: state.accentColor,
       dark: state.dark,
@@ -1011,6 +1014,7 @@ public enum RadiusGroupDragSceneProjector {
       profileName: state.profileName,
       spaces: state.spaces,
       spaceSwipeHaptics: state.spaceSwipeHaptics,
+      sidebarOnRight: state.sidebarOnRight,
       stackSplitTabFavicons: state.stackSplitTabFavicons,
       accentColor: state.accentColor,
       dark: state.dark,

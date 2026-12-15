@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { formatProjectGitDiffTitle } from '../../src/shared/internal-pages/project-git-diff-title.ts'
 import { buildCodexSubagentPageUrl } from '../../src/shared/chat/chat-url.ts'
 
 import {
@@ -24,8 +25,6 @@ import {
 import {
   CHAT_PAGE_CONVERSATION_DARK_FAVICON_DATA_URI,
   CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
-  RADIUS_INTERNAL_PAGE_DARK_FAVICON_DATA_URI,
-  RADIUS_INTERNAL_PAGE_FAVICON_DATA_URI,
   getSubagentFaviconDataUri,
 } from '../../src/renderer/features/tabs/lib/chat-page-favicon.ts'
 
@@ -50,7 +49,7 @@ test('non-chat tabs do not receive chat display metadata', () => {
   )
 })
 
-test('diff tabs use the plus-minus indicator instead of the page title', () => {
+test('diff tabs use the active comparison title and fall back to turn totals before loading', () => {
   const diffUrl = buildRadiusCoreProjectGitDiffPageUrl({
     projectPath: '/Users/dev/work/radius',
     projectLabel: 'inspector',
@@ -63,6 +62,14 @@ test('diff tabs use the plus-minus indicator instead of the page title', () => {
       { path: 'src/b.ts', additions: 5, deletions: 1 },
     ],
   })
+
+  const counts = { additions: 795, deletions: 33 }
+  const title = formatProjectGitDiffTitle('branch', { current: 'feat/site-search', base: 'main' }, counts)
+  assert.equal(title, 'feat/site-search → main +795 -33')
+  assert.equal(deriveProjectGitDiffTabDisplayMetadata(diffUrl, 7, {}, title)?.displayTitle, title)
+  assert.equal(formatProjectGitDiffTitle('branch', { current: null, base: null }), 'Detached HEAD → HEAD')
+  assert.equal(formatProjectGitDiffTitle('unstaged', null, counts, true), 'Unstaged +795 -33 …')
+  assert.equal(formatProjectGitDiffTitle('staged', null, { additions: 0, deletions: 0 }), 'Staged +0 -0')
 
   assert.deepEqual(
     deriveProjectGitDiffTabDisplayMetadata('https://example.com', 7, {
@@ -96,7 +103,7 @@ test('diff tabs use the plus-minus indicator instead of the page title', () => {
       diffStatsByTabId: {},
     }),
     {
-      displayTitle: '+17 -3',
+      displayTitle: 'Last turn +17 -3',
       displayTitleSource: 'diff',
       diffStats: { additions: 17, deletions: 3 },
     },
@@ -109,7 +116,7 @@ test('diff tabs use the plus-minus indicator instead of the page title', () => {
       },
     }),
     {
-      displayTitle: '+42 -9',
+      displayTitle: 'Last turn +42 -9',
       displayTitleSource: 'diff',
       diffStats: { additions: 42, deletions: 9 },
     },
@@ -166,12 +173,12 @@ test('chat URL without an id displays New Chat while routing canonicalizes it', 
     {
       displayTitle: DEFAULT_CHAT_CHROME_TITLE,
       displayTitleSource: 'chat',
-      faviconOverride: RADIUS_INTERNAL_PAGE_FAVICON_DATA_URI,
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
     },
   )
 })
 
-test('new chat tab metadata uses the white Radius favicon in dark theme', () => {
+test('new chat tab metadata uses the white chat fallback in dark theme', () => {
   assert.deepEqual(
     deriveChatTabDisplayMetadata('radius://chat/', {
       ...EMPTY_STATE,
@@ -180,7 +187,7 @@ test('new chat tab metadata uses the white Radius favicon in dark theme', () => 
     {
       displayTitle: DEFAULT_CHAT_CHROME_TITLE,
       displayTitleSource: 'chat',
-      faviconOverride: RADIUS_INTERNAL_PAGE_DARK_FAVICON_DATA_URI,
+      faviconOverride: CHAT_PAGE_CONVERSATION_DARK_FAVICON_DATA_URI,
     },
   )
 })
@@ -222,7 +229,7 @@ test('chat tab title comes from open conversations first', () => {
     {
       displayTitle: 'Refactor PR Review',
       displayTitleSource: 'chat',
-      faviconOverride: RADIUS_INTERNAL_PAGE_FAVICON_DATA_URI,
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
     },
   )
 })
@@ -238,7 +245,7 @@ test('chat tab title can come from history', () => {
     {
       displayTitle: 'Login Flow Cleanup',
       displayTitleSource: 'chat',
-      faviconOverride: RADIUS_INTERNAL_PAGE_FAVICON_DATA_URI,
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
     },
   )
 })
@@ -346,7 +353,7 @@ test('missing chat ids render a not-found title', () => {
     {
       displayTitle: CHAT_NOT_FOUND_CHROME_TITLE,
       displayTitleSource: 'chat',
-      faviconOverride: RADIUS_INTERNAL_PAGE_FAVICON_DATA_URI,
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
     },
   )
 })

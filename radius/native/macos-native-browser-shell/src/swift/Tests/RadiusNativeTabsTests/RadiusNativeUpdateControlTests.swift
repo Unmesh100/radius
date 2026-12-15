@@ -151,9 +151,8 @@ final class RadiusNativeUpdateControlTests: XCTestCase {
     let downloads = try XCTUnwrap(downloadsControl(in: window.contentView!))
     let navigation = try XCTUnwrap(downloads.superview as? RadiusNativeNavigationControlsView)
     XCTAssertFalse(downloads.isHiddenOrHasHiddenAncestor)
-    XCTAssertEqual(downloads.frame.size, CGSize(width: 28, height: 28))
-    XCTAssertEqual(downloads.frame.maxX + RadiusNativeNavigationChromeGeometry.gap,
-      navigation.debugVisiblePageActionFrames.first?.minX)
+    XCTAssertEqual(downloads.frame.size, CGSize(width: 32, height: 32))
+    XCTAssertEqual(downloads.frame.maxX + RadiusNativeNavigationChromeGeometry.gap, navigation.debugSidebarFrame.minX)
     let downloadsFrame = downloads.frame
     let control = try XCTUnwrap(updateControl(in: window.contentView!))
     XCTAssertFalse(control.isHidden)

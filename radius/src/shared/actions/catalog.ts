@@ -1,3 +1,4 @@
+import { adjacentSplitPane } from '../tabs/adjacent-split-pane'
 import { DEFAULT_PINNED_ACTIONS, TAB_SEARCH_SUBACTION, type ActionsConfiguration } from './contracts'
 import { BROWSER_SHORTCUTS, isShortcutEnabledOnPlatform, type BrowserKeybindingsSnapshot, type BrowserShortcutId } from '../shortcuts/contracts'
 import type { OmnibarOverlaySuggestion } from '../omnibar-overlay/contracts'
@@ -11,6 +12,7 @@ export interface ActionContext {
   profileCount: number
   spaceCount?: number
   tabCount: number
+  splitNavigation?: { panes: readonly { id: string; tabId: number }[]; activeTabId: number | null }
   tabSlotCount: number
   activeTabIndex: number
   canGoBack: boolean
@@ -26,6 +28,8 @@ export interface ActionContext {
 
 export function actionDisabledReason(id: string, context: ActionContext): string | undefined {
   if (id === 'spaces.previous' || id === 'spaces.next') {
+    const split = context.splitNavigation
+    if (split && adjacentSplitPane(split.panes, split.activeTabId, id === 'spaces.previous' ? -1 : 1)) return undefined
     if (context.isPrivate) return 'Spaces are unavailable in private windows.'
     if ((context.spaceCount ?? context.profileCount) < 2) return 'Add another Space first.'
   }

@@ -10,7 +10,13 @@ const faviconContracts = [
     page: 'chat',
     declaration: /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/favicon\.svg" \/>/,
     assetPath: 'assets/favicon.svg',
-    description: 'the logomark favicon asset',
+    description: 'the transparent startup favicon',
+  },
+  {
+    page: 'newtab',
+    declaration: /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/favicon\.svg" \/>/,
+    assetPath: 'assets/favicon.svg',
+    description: 'the transparent startup favicon',
   },
   {
     page: 'diffs',
@@ -32,6 +38,9 @@ for (const { page, declaration, assetPath, description } of faviconContracts) {
     const html = readFileSync(resolve(pageRoot, 'index.html'), 'utf8')
 
     assert.match(html, declaration)
+    if (page === 'chat' || page === 'newtab') {
+      assert.match(readFileSync(resolve(pageRoot, assetPath), 'utf8').trim(), /^<svg [^>]+\/>$/)
+    }
     assert.equal(existsSync(resolve(pageRoot, assetPath)), true)
   })
 }

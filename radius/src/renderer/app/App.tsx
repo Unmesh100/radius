@@ -132,7 +132,7 @@ function ActivePageTintFrameSync({ enabled }: { enabled: boolean }) {
 function AppShell() {
   useLayoutDebug()
   const { frameStyle, privateBrowsing, windowContext } = useBrowserWindowFramePresentation()
-  const tabLayout = useTabLayoutPreference()
+  const { layout: tabLayout, sidebarOnRight } = useTabLayoutPreference()
   const isSidebar = tabLayout === 'sidebar'
   const sidebarPresentation = React.useSyncExternalStore(
     rendererSidebarPresentationStore.subscribe,
@@ -177,6 +177,7 @@ function AppShell() {
           className="window-frame"
           data-app-mode={windowContext.mode}
           data-macos-titlebar-spacing={macOSTitlebarSpacing}
+          data-sidebar-on-right={!isStandaloneWindow && sidebarOnRight}
           data-native-sidebar-mode="react"
           data-native-sidebar-reason="compatibility-root"
           data-private-browsing={privateBrowsing ? 'true' : 'false'}
@@ -202,6 +203,7 @@ function AppShell() {
               <React.Suspense fallback={null}>
                 <TabsSidebar
                   collapsed={sidebarCollapsed}
+                  sidebarOnRight={sidebarOnRight}
                   onEnterFocusMode={handleEnterFocusMode}
                 />
               </React.Suspense>

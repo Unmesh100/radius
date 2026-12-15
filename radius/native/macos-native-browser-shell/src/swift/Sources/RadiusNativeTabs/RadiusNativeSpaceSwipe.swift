@@ -21,9 +21,9 @@ struct RadiusNativeSpaceSwipe {
     var velocity: CGFloat = 0
   }
 
-  static let minimumFlickDistance: CGFloat = 24
-  private static let minimumFlickVelocity: CGFloat = 600
-  private static let velocityWindow: TimeInterval = 0.08
+  static let follow: CGFloat = 0.5
+  private static let movingVelocity: CGFloat = 5
+  private static let velocityWindow: TimeInterval = 0.06
 
   private enum Axis { case undecided, horizontal, vertical }
   private var axis = Axis.undecided
@@ -39,14 +39,13 @@ struct RadiusNativeSpaceSwipe {
   /// shorter drag. Velocity never changes the strip while fingers are down.
   static func destination(translation: CGFloat, width: CGFloat, spaces: [RadiusNativeSpace],
     velocity: CGFloat = 0) -> String? {
-    guard width.isFinite, width > 0, translation.isFinite,
+    guard width.isFinite, width > 0, translation.isFinite, translation != 0,
       let index = spaces.firstIndex(where: \.active) else { return nil }
-    if velocity.isFinite, abs(velocity) >= minimumFlickVelocity,
-      abs(translation) >= minimumFlickDistance {
+    if velocity.isFinite, abs(velocity) >= movingVelocity {
       // A fast reversal heads back toward the source, not across it to a
       // different Space while the strip remains on the original side.
       guard velocity.sign == translation.sign else { return nil }
-    } else if abs(translation) < width / 2 { return nil }
+    } else if abs(translation) <= width / 2 { return nil }
     let target = index + (translation < 0 ? 1 : -1)
     return spaces.indices.contains(target) ? spaces[target].id : nil
   }

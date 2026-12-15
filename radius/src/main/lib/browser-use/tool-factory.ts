@@ -1,4 +1,5 @@
 import * as browserHarnessModule from '@inspector/chat-core/agent/browser-harness'
+import { unwrapModuleNamespace } from '../module-interop.ts'
 import {
   BrowserClaimTabParams,
   BrowserNavigateParams,
@@ -19,11 +20,6 @@ import {
 import type { ToolDefinition, ToolResult } from './types.ts'
 
 type BrowserHarnessModule = typeof import('@inspector/chat-core/agent/browser-harness')
-
-function unwrapModuleNamespace<T extends object>(module: T): T {
-  const defaultExport = Reflect.get(module, 'default')
-  return defaultExport && typeof defaultExport === 'object' ? defaultExport as T : module
-}
 
 const browserHarness = unwrapModuleNamespace(browserHarnessModule) as BrowserHarnessModule
 const { getBrowserHarnessDisplayName } = browserHarness

@@ -10,6 +10,7 @@ import type {
 } from '@inspector/chat-ui'
 import type {
   ChatInputModelOption,
+  ResubmitMessageRequest,
   ChatScrollableTranscriptUserMessageRenderArgs,
 } from '@inspector/chat-ui'
 import type { ChatAttachment } from '@inspector/contracts'
@@ -27,8 +28,16 @@ import {
   providerOptionsForRuntimeCatalog,
 } from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
 
-import type { UserMessageAdapters } from '../host/hooks/use-user-message-adapters'
 import type { ProviderConnectionStatus, UserMessageEntry } from './chat-surface.helpers'
+
+export interface UserMessageAdapters {
+  /** Map a provider id to the model options that provider exposes. */
+  onProviderChange: (provider: string) => ChatInputModelOption[]
+  /** Forward a re-submission payload through the page command bridge. */
+  onResubmitMessage: (payload: ResubmitMessageRequest) => Promise<void>
+  /** Resolve a preview URL for an attachment, with a transparent fallback. */
+  resolveAttachmentUrl: (attachment: { id: string; absolutePath?: string; dataUrl?: string }) => string
+}
 
 /**
  * Module-shared TipTap extension array for the read-only user-message

@@ -13,7 +13,7 @@ function fixture() {
     groups: [], layout: { slots: [], activeSlotId: null, focusedCellId: null } }
   const calls: Record<string, unknown>[] = [], focused: number[] = [], records: unknown[] = [], excluded = new Set<number>()
   let allowed = true, profile = 'profile', closed = false
-  const window = { isDestroyed: () => closed, getBrowserTabModelSnapshot: () => model,
+  const window = { isDestroyed: () => closed, getBrowserTabObservationToken: () => null, getBrowserTabModelSnapshot: () => model,
     applyBrowserTabModelTransaction() { throw Error('No repair') },
     createPlacedBrowserTab(options: Record<string, unknown>) {
       calls.push(options)

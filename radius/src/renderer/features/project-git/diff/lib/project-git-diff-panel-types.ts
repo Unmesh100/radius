@@ -16,6 +16,7 @@ export type ProjectGitDiffPanelProps = {
   turnId?: string | null
   turnFiles?: ProjectGitDiffTurnFile[]
   onInitialContentReady?: () => void
+  onTitleChange?: (title: string) => void
   onSelectionChange?: (selection: { mode: ProjectGitDiffMode | 'last-turn'; baseBranch: string | null }) => void
 }
 

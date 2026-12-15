@@ -79,3 +79,22 @@ test('every quit-close retention scenario has its own listed end-to-end file', a
     assert.match(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'), new RegExp(`registerScenario\\('${name}'\\)`))
   }
 })
+
+test('the suite runner still runs when its path needs URL escaping', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { copyFileSync, mkdirSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const path = await import('node:path')
+  const radiusRoot = path.resolve(import.meta.dirname, '../..')
+  const dir = mkdtempSync(path.join(tmpdir(), 'radius runner '))
+  try {
+    mkdirSync(path.join(dir, 'scripts', 'lib'), { recursive: true })
+    copyFileSync(path.join(radiusRoot, 'scripts', 'run-test-suites.mjs'), path.join(dir, 'scripts', 'run-test-suites.mjs'))
+    copyFileSync(path.join(radiusRoot, 'scripts', 'lib', 'ci-timings.mjs'), path.join(dir, 'scripts', 'lib', 'ci-timings.mjs'))
+    const result = spawnSync(process.execPath, [path.join(dir, 'scripts', 'run-test-suites.mjs'), 'no-such-suite'], { encoding: 'utf8' })
+    assert.equal(result.status, 2, 'a runner that skips main() exits 0 without running any suite')
+    assert.match(result.stderr, /Unknown suites: no-such-suite/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -352,6 +352,21 @@ describe('assistant markdown shell blocks', () => {
     )
   })
 
+  it('keeps shell comments as comments when copying', () => {
+    expect(formatShellCommandCopyText('# clean install\n# rm -rf node_modules\npnpm install\n')).toBe(
+      '# clean install\n# rm -rf node_modules\npnpm install',
+    )
+    expect(formatShellCommandCopyText('$ pnpm test # run once\n  # indented note')).toBe(
+      'pnpm test # run once\n  # indented note',
+    )
+  })
+
+  it('prompts commands but not comments in unprompted snippets', () => {
+    expect(formatShellCommandSnippet('# install deps\npnpm install\n\n#!/bin/sh\npnpm test')).toBe(
+      '# install deps\n$ pnpm install\n\n#!/bin/sh\n$ pnpm test',
+    )
+  })
+
   it('renders bash fences as the Shell surface instead of a generic code block', () => {
     const components = createAssistantMarkdownComponents()
     const Pre = components.pre

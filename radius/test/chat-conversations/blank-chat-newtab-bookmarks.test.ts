@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -11,7 +12,7 @@ function readRadiusSource(path: string): string {
 
 test('blank chat newtabs stay idle until the user submits', () => {
   const bridgeSource = readRadiusSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readChatPageSource('use-chat-submission.ts', 'use-chat-composer.tsx')
   const topBarSource = readRadiusSource('src/renderer/features/shell/components/browser-top-bar.tsx')
 
   assert.match(
@@ -32,14 +33,14 @@ test('blank chat newtabs stay idle until the user submits', () => {
 
   assert.match(
     chatPageSource,
-    /if \(!resolvedChatId\) \{[\s\S]*post\('newtab:start-chat'/,
+    /if \(!resolvedChatId \|\| firstChatSubmit\.pendingClientMessageId\) \{[\s\S]*firstChatSubmit\.submit\([\s\S]*payload => post\('newtab:start-chat', payload\)/,
     'the blank chat surface should create a conversation only when the user sends',
   )
   assert.match(
     chatPageSource,
-    /sendDisabled: attachments\.hasPendingAttachments \|\| \(!resolvedChatId && isStartSubmitPending\)/,
+    /sendDisabled: isStartSubmitPending \|\| isStartingChat \|\| isWorktreeUnavailable,/,
   )
-  assert.doesNotMatch(chatPageSource, /sendDisabled: attachments\.hasPendingAttachments \|\| !resolvedChatId/)
+  assert.doesNotMatch(chatPageSource, /sendDisabled: [^\n]*!resolvedChatId/)
 
   assert.match(topBarSource, /const bookmarksBarItems = bookmarkBarItems \?\? \[\]/)
   assert.match(topBarSource, /const showBookmarksBar = !isPagePopupChrome && bookmarksBarItems\.length > 0/)

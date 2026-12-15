@@ -30,20 +30,15 @@ import { useProjectGitPreferredEditor } from '@renderer/features/project-git/dif
 import type { ProjectGitOpenFileExternalApp } from '@shared/project-git/contracts'
 import '@renderer/shared/styles/browser-shell.css'
 import './styles.css'
-import {
-  EMPTY_PROJECT_SETTINGS,
-  type ProjectSettingsState,
-} from './project-settings-state'
-import type { ProjectSettingsSnapshot } from '@shared/project-settings/contracts'
+import type { ProjectSettingsState } from './project-settings-state'
 import { OpenSharedSettingsButton } from './open-shared-settings-button'
 import { EnvironmentVariableForm } from './environment-variable-form'
 import { mergeEnvironmentEntries, type EnvironmentEntry } from './environment-paste'
+import { useProjectSettingsSync, type SettingsUpdater } from './use-project-settings-sync'
 
 initSentryRenderer()
 registerInternalPageThemeBootstrap()
 installRadiusCoreSurfaceBrowserShellShim()
-
-type SettingsUpdater = (previous: ProjectSettingsState) => ProjectSettingsState
 
 const NAV_ITEMS: Array<{
   id: ProjectSettingsSectionId
@@ -617,34 +612,19 @@ function ProjectSettingsPage() {
     ? payload.section
     : 'environment'
   const [activeSection, setActiveSection] = React.useState<ProjectSettingsSectionId>(initialSection)
-  const [settings, setSettings] = React.useState<ProjectSettingsState>(() => structuredClone(EMPTY_PROJECT_SETTINGS))
-  const [snapshot, setSnapshot] = React.useState<ProjectSettingsSnapshot | null>(null)
+  const settingsApi = React.useMemo(() => window.browserShell.projectSettings, [])
+  const {
+    applySnapshot,
+    error,
+    setError,
+    settings,
+    snapshot,
+    update: updateSettings,
+  } = useProjectSettingsSync(settingsApi, payload?.projectPath ?? null)
   const [baseRefOptions, setBaseRefOptions] = React.useState<string[]>([])
   const [defaultBranch, setDefaultBranch] = React.useState<string | null>(null)
-  const [error, setError] = React.useState<string | null>(null)
   const projectName = payload?.projectLabel || payload?.projectPath.split('/').filter(Boolean).pop() || 'Project'
   const sharedFilename = snapshot?.shared.path.split(/[\\/]/).filter(Boolean).pop() || 'settings.toml'
-
-  const loadSnapshot = React.useCallback(async () => {
-    if (!payload) return
-    const response = await window.browserShell.projectSettings.get({ projectPath: payload.projectPath })
-    if (!response.success) {
-      setError(response.error)
-      return
-    }
-    setSnapshot(response.snapshot)
-    setSettings(response.snapshot.effective)
-    setError(response.snapshot.diagnostics.map((diagnostic) => diagnostic.message).join('\n') || null)
-  }, [payload])
-
-  React.useEffect(() => {
-    void loadSnapshot()
-    if (!payload) return undefined
-    return window.browserShell.projectSettings.onChanged((event) => {
-      if (event.projectPath !== payload.projectPath && event.projectPath !== snapshot?.projectPath) return
-      void loadSnapshot()
-    })
-  }, [loadSnapshot, payload, snapshot?.projectPath])
 
   React.useEffect(() => {
     if (!payload) return undefined
@@ -670,25 +650,6 @@ function ProjectSettingsPage() {
     return <main className="project-settings__invalid">No project was provided for this settings page.</main>
   }
 
-  const updateSettings = (updater: SettingsUpdater) => {
-    setSettings((previous) => {
-      const next = updater(previous)
-      void window.browserShell.projectSettings.updateLocal({
-        projectPath: payload.projectPath,
-        settings: next,
-      }).then((response) => {
-        if (!response.success) {
-          setError(response.error)
-          void loadSnapshot()
-          return
-        }
-        setSnapshot(response.snapshot)
-        setSettings(response.snapshot.effective)
-        setError(response.snapshot.diagnostics.map((diagnostic) => diagnostic.message).join('\n') || null)
-      })
-      return next
-    })
-  }
   const openSharedSettings = async (app: ProjectGitOpenFileExternalApp) => {
     const response = await window.browserShell.projectSettings.openFile({
       app,
@@ -714,25 +675,28 @@ function ProjectSettingsPage() {
                   onOpen={openSharedSettings}
                   preferredEditor={preferredEditor}
                 />
-                {snapshot?.local.exists ? (
-                  <button
-                    className="project-settings__button"
-                    type="button"
-                    onClick={() => void window.browserShell.projectSettings.resetLocal({
+                {/* Always rendered so the header keeps its width when the first edit creates the local file. */}
+                <button
+                  className="project-settings__button"
+                  disabled={!snapshot?.local.exists}
+                  title={snapshot?.local.exists ? undefined : 'No local overrides yet'}
+                  type="button"
+                  onClick={() => {
+                    if (!snapshot?.local.exists) return
+                    void window.browserShell.projectSettings.resetLocal({
                       expectedRevision: snapshot.revision,
                       projectPath: payload.projectPath,
                     }).then((response) => {
                       if (response.success) {
-                        setSnapshot(response.snapshot)
-                        setSettings(response.snapshot.effective)
+                        applySnapshot(response.snapshot)
                       } else {
                         setError(response.error)
                       }
-                    })}
-                  >
-                    Reset local overrides
-                  </button>
-                ) : null}
+                    })
+                  }}
+                >
+                  Reset local overrides
+                </button>
               </div>
             </div>
             <nav aria-label="Project settings">

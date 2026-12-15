@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -39,10 +40,7 @@ test('chat branch controls prefer a resolved workflow status over a stale surfac
     resolve(repoRoot, 'src/renderer/features/project-git/hooks/use-project-git-branch-workflow.ts'),
     'utf8',
   )
-  const chatPageSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const chatPageSource = readChatPageSource('use-chat-project.tsx', 'use-chat-page-bridge.ts')
   const dropdownSource = readFileSync(
     resolve(repoRoot, 'src/renderer/features/chat/components/chat-branch-dropdown.tsx'),
     'utf8',
@@ -52,7 +50,7 @@ test('chat branch controls prefer a resolved workflow status over a stale surfac
   assert.match(workflowSource, /hasResolvedBranchStatus,[\s\S]*currentBranch,/)
   assert.match(
     chatPageSource,
-    /const composerBranchName = hasResolvedBranchStatus[\s\S]*\? currentBranch[\s\S]*: surfaceGit\?\.projectPath === composerProjectPath && surfaceGit\.status === 'ready'/,
+    /const composerBranchName = hasResolvedBranchStatus[\s\S]*\? currentBranch[\s\S]*: hasResolvedSurfaceBranch\s*\? surfaceGit\.currentBranch/,
   )
   assert.match(
     dropdownSource,
@@ -65,10 +63,7 @@ test('chat branch controls show the requested branch while checkout is pending',
     resolve(repoRoot, 'src/renderer/features/project-git/hooks/use-project-git-branch-workflow.ts'),
     'utf8',
   )
-  const chatPageSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const chatPageSource = readChatPageSource('use-chat-project.tsx', 'use-chat-page-bridge.ts')
   const dropdownSource = readFileSync(
     resolve(repoRoot, 'src/renderer/features/chat/components/chat-branch-dropdown.tsx'),
     'utf8',
@@ -86,14 +81,15 @@ test('chat branch controls show the requested branch while checkout is pending',
   )
   assert.match(
     chatPageSource,
-    /const branchTriggerLabel = pendingBranchName[\s\S]*\? `Switching to \$\{pendingBranchName\}…`[\s\S]*: composerBranchName \?\? BRANCH_TRIGGER_LABEL_FALLBACK/,
+    /const branchTriggerLabel = pendingBranchName[\s\S]*\? `Switching to \$\{pendingBranchName\}…`[\s\S]*: composerBranchName \?\? \(!hasResolvedBranchStatus && !hasResolvedSurfaceBranch && matchesCreationProject\s*\? creationBranchLabel\(chatCreationSeed\) : null\) \?\? BRANCH_TRIGGER_LABEL_FALLBACK/,
   )
-  assert.match(chatPageSource, /aria-busy=\{isSwitchingBranch \|\| undefined\}/)
-  assert.match(chatPageSource, /disabled=\{isSwitchingBranch\}/)
+  assert.match(chatPageSource, /aria-busy=\{\(isBranchControlLoading \|\| isSwitchingBranch\) \|\| undefined\}/)
+  assert.match(chatPageSource, /const isBranchControlDisabled = isWorktreeUnavailable \|\| isSwitchingBranch/)
+  assert.match(chatPageSource, /disabled=\{isBranchControlDisabled\}/)
   assert.match(chatPageSource, /className="newtab-branch-control-spinner"/)
   assert.match(
     dropdownSource,
-    /const triggerLabel = activePendingBranchName[\s\S]*\? `Switching to \$\{activePendingBranchName\}…`[\s\S]*: displayBranch \?\? BRANCH_TRIGGER_LABEL_FALLBACK/,
+    /const triggerLabel = lifecycleStatus === 'loading'[\s\S]*: activePendingBranchName[\s\S]*\? `Switching to \$\{activePendingBranchName\}…`[\s\S]*: displayBranch \?\? BRANCH_TRIGGER_LABEL_FALLBACK/,
   )
   assert.match(dropdownSource, /className="browser-shell-chat-branch-trigger-spinner"/)
   assert.match(dropdownSource, /'Unable to switch branches\.'/)
@@ -105,10 +101,7 @@ test('chat branch state cannot cross project boundaries before effects reset', (
     resolve(repoRoot, 'src/renderer/features/project-git/hooks/use-project-git-branch-workflow.ts'),
     'utf8',
   )
-  const chatPageSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const chatPageSource = readChatPageSource('use-chat-project.tsx', 'use-chat-page-bridge.ts')
   const dropdownSource = readFileSync(
     resolve(repoRoot, 'src/renderer/features/chat/components/chat-branch-dropdown.tsx'),
     'utf8',
@@ -136,7 +129,7 @@ test('chat branch state cannot cross project boundaries before effects reset', (
   )
   assert.match(
     chatPageSource,
-    /surfaceGit\?\.projectPath === composerProjectPath && surfaceGit\.status === 'ready'/,
+    /const hasResolvedSurfaceBranch = surfaceGit\?\.status === 'ready'[\s\S]*?composerProjectPath \? surfaceGit\.projectPath === composerProjectPath[\s\S]*?matchesCreationProject[\s\S]*?chatCreationScopeKey\(surfaceGit\.projectPath\) === chatCreationSeed\?\.project\?\.scopeKey/,
     'snapshot fallback status must belong to the currently attached project',
   )
 })

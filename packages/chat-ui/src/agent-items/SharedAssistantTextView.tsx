@@ -25,45 +25,6 @@ export interface SharedAssistantTextViewProps {
 
 const defaultAssistantMarkdownComponents = createAssistantMarkdownComponents()
 
-const StreamingAssistantMarkdown = React.memo(
-  function StreamingAssistantMarkdown({
-    text,
-    segmentId,
-    visualizationSourceId,
-    isStreaming,
-    components,
-    containerRef,
-  }: {
-    text: string
-    segmentId: string
-    visualizationSourceId?: string
-    isStreaming: boolean
-    components: Partial<Components>
-    containerRef?: React.RefObject<HTMLDivElement | null>
-  }) {
-    if (!text) return null
-
-    return (
-      <MemoizedMarkdownMessage
-        text={text}
-        id={segmentId}
-        visualizationSourceId={visualizationSourceId}
-        isStreaming={isStreaming}
-        className="text-neutral-900 dark:text-neutral-100"
-        components={components}
-        containerRef={containerRef}
-      />
-    )
-  },
-  (prev, next) =>
-    prev.text === next.text
-    && prev.segmentId === next.segmentId
-    && prev.visualizationSourceId === next.visualizationSourceId
-    && prev.isStreaming === next.isStreaming
-    && prev.components === next.components
-    && prev.containerRef === next.containerRef,
-)
-
 /**
  * Host-agnostic assistant text renderer.
  *
@@ -107,9 +68,10 @@ export function SharedAssistantTextView({
 
   return (
     <>
-      <StreamingAssistantMarkdown
+      <MemoizedMarkdownMessage
         text={displayText}
-        segmentId={segmentKey}
+        id={segmentKey}
+        className="text-neutral-900 dark:text-neutral-100"
         visualizationSourceId={runId ?? segmentIdProp}
         isStreaming={!isFinal}
         components={markdownComponents}

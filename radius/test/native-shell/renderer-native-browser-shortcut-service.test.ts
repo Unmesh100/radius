@@ -6,6 +6,8 @@ import { RendererBrowserShortcutRegistry } from '../../src/renderer/lib/shortcut
 import { RendererNativeBrowserShortcutService } from '../../src/renderer/lib/shortcuts/renderer-native-browser-shortcut-service.ts'
 import { RendererBrowserShortcutTransport } from '../../src/renderer/lib/shortcuts/renderer-browser-shortcut-transport.ts'
 import type { WebsiteKeybindingEventDetail } from '../../src/renderer/lib/shortcuts/keybindings-state.ts'
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
+import { hasInitialChatComposerFocus } from '../../src/shared/chat/chat-url'
 import { getShortcut, type BrowserShortcutSnapshotEntry, type BrowserShortcutTriggerEvent } from '../../src/shared/shortcuts/contracts.ts'
 
 test('native browser shortcuts resolve the latest exact tab target outside React', async () => {
@@ -127,6 +129,7 @@ function splitRightFixture() {
       { tabId: 7, url: 'radius://terminal/', highlighted: true },
     ],
     splitTabWithNewTab: async (...args: unknown[]) => { calls.push(args); return 21 },
+    splitTabWithUrl: async (...args: unknown[]) => { calls.push(args); return 21 },
     focusAdjacentSplitPane: async (...args: unknown[]) => { calls.push(args) },
   } as NativeBrowserShellTabsSourceSnapshot
   const service = new RendererNativeBrowserShortcutService(
@@ -146,6 +149,8 @@ function splitRightFixture() {
 }
 
 for (const [id, direction, accelerator] of [
+  ['tabs.focus-pane-above', 'up', 'Command+Alt+Up'],
+  ['tabs.focus-pane-below', 'down', 'Command+Alt+Down'],
   ['tabs.focus-previous-pane', 'previous', 'Control+Alt+Left'],
   ['tabs.focus-next-pane', 'next', 'Control+Alt+Right'],
 ] as const) {
@@ -188,7 +193,9 @@ for (const [shortcutId, direction, accelerator] of [
   ['tabs.split-right', 'right', 'Command+D'],
   ['tabs.split-down', 'down', 'Command+Shift+D'],
 ] as const) {
+  const destination = direction === 'right' ? [FOCUSED_NEWTAB_URL] : []
   test(`${direction} split uses the latest singular active pane`, async () => {
+    if (direction === 'right') assert.ok(hasInitialChatComposerFocus(FOCUSED_NEWTAB_URL))
     const fixture = splitRightFixture()
     const run = fixture.registry.get(shortcutId)!
     assert.equal(typeof run, 'function')
@@ -197,8 +204,8 @@ for (const [shortcutId, direction, accelerator] of [
     run()
     await Promise.resolve()
     assert.deepEqual(fixture.calls, [
-      [direction, { anchorTabId: 7 }],
-      [direction, { anchorTabId: 3 }],
+      [...destination, direction, { anchorTabId: 7 }],
+      [...destination, direction, { anchorTabId: 3 }],
     ])
     assert.deepEqual(fixture.failures, [])
     fixture.service.stop()
@@ -216,7 +223,7 @@ for (const [shortcutId, direction, accelerator] of [
     }
     assert.deepEqual(fixture.calls, [])
     const rejection = new Error('native rejected split')
-    fixture.update({ activeTabId: 7, splitTabWithNewTab: async () => { throw rejection } })
+    fixture.update({ activeTabId: 7, [direction === 'right' ? 'splitTabWithUrl' : 'splitTabWithNewTab']: async () => { throw rejection } })
     run()
     await Promise.resolve()
     assert.deepEqual(fixture.failures, [[shortcutId, rejection]])
@@ -228,6 +235,7 @@ for (const [shortcutId, direction, accelerator] of [
     let main: (event: BrowserShortcutTriggerEvent) => void = () => {}
     let page: (event: WebsiteKeybindingEventDetail) => void = () => {}
     const scheduled: Array<() => void> = []
+    let now = 100
     let legacyCalls = 0
     const release = fixture.registry.register(shortcutId, {}, () => { legacyCalls += 1 }, 'feature')
     const entry = {
@@ -237,7 +245,7 @@ for (const [shortcutId, direction, accelerator] of [
     const transport = new RendererBrowserShortcutTransport(fixture.registry, {
       addWebsiteKeybindingListener: listener => { page = listener; return () => {} },
       onBrowserShortcut: listener => { main = listener; return () => {} },
-      dispatchUnhandled: () => { throw new Error('unhandled shortcut') }, now: () => 100,
+      dispatchUnhandled: () => { throw new Error('unhandled shortcut') }, now: () => now,
       schedule: callback => { scheduled.push(callback) }, confirmWebsiteConflict: () => false,
       setKeybindingConflictPolicy: async () => {}, runBrowserShortcut: async () => { throw new Error('loop') },
     }, { ensureSubscription: () => {}, findWebsiteEntry: candidate => candidate === accelerator ? entry : null })
@@ -246,7 +254,12 @@ for (const [shortcutId, direction, accelerator] of [
     main({ id: shortcutId })
     scheduled.splice(0).forEach(callback => callback())
     await Promise.resolve()
-    assert.deepEqual(fixture.calls, [[direction, { anchorTabId: 7 }]])
+    assert.deepEqual(fixture.calls, [[...destination, direction, { anchorTabId: 7 }]])
+    now += 1000
+    page({ accelerator, defaultPrevented: true })
+    main({ id: shortcutId, handledByMain: true })
+    scheduled.splice(0).forEach(callback => callback())
+    assert.equal(fixture.calls.length, 1, 'a main-owned split must never create a second pane in the renderer')
     assert.equal(legacyCalls, 0)
     assert.deepEqual(fixture.failures, [])
     transport.dispose()

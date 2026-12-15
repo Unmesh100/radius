@@ -18,7 +18,7 @@ import {
   getTabHoverCardDisplayHost,
 } from '@renderer/features/tabs/lib/tab-hover-card-preview-items'
 import type { NativeBrowserShellIntent } from '@shared/native-shell/contracts'
-import { tabHoverPreviewLayout } from '@renderer/features/tabs/lib/tab-hover-preview-layout'
+import { splitPaneLayout } from '@shared/tabs/split-pane-layout'
 import type { TabHoverPreviewPane } from '@shared/tab-hover-card/contracts'
 import {
   ensureTabPreviewSource,
@@ -118,13 +118,13 @@ export class NativeBrowserShellHoverCardService {
     const stacked = previewTabs.length > 1
     const previewTab = { ...tab }
     const cachedPreview = getCachedTabPreviewSource(previewTab)
-    const layout = stacked && slot ? tabHoverPreviewLayout(slot.root) : null
+    const layout = stacked && slot ? splitPaneLayout(slot.root) : null
     const layoutKey = JSON.stringify(layout)
     const splitTabs = previewTabs.map(candidate => ({ ...candidate }))
     const isCurrentSplit = () => {
       const latest = this.getActions()
       const currentSlot = latest.tabSlots.find(candidate => candidate.slotId === slot?.slotId)
-      return Boolean(currentSlot && JSON.stringify(tabHoverPreviewLayout(currentSlot.root)) === layoutKey &&
+      return Boolean(currentSlot && JSON.stringify(splitPaneLayout(currentSlot.root)) === layoutKey &&
         splitTabs.every(saved => latest.tabs.some(current => current.tabId === saved.tabId && current.url === saved.url)))
     }
     const panes = (): TabHoverPreviewPane[] => (layout ?? []).map(pane => {

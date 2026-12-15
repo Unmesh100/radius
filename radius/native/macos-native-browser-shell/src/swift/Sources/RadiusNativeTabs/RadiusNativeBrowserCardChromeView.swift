@@ -40,7 +40,7 @@ final class RadiusNativeBrowserCardChromeView: NSView {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     guard let plan else {
-      for group in cards.values { group.layer.removeFromSuperlayer() }
+      for group in cards.values { group.removeFromSuperlayer() }
       cards.removeAll(); focusContainer.isHidden = true; isHidden = true
       return
     }
@@ -50,7 +50,7 @@ final class RadiusNativeBrowserCardChromeView: NSView {
         $0.header != nil || $0.separator != nil || ($0.borderWidth > 0 && $0.border.alpha > 0)
       }
       if !hasVisibleChrome {
-        for group in cards.values { group.layer.removeFromSuperlayer() }
+        for group in cards.values { group.removeFromSuperlayer() }
         cards.removeAll(); focusContainer.isHidden = true; isHidden = true
         return
       }
@@ -61,12 +61,15 @@ final class RadiusNativeBrowserCardChromeView: NSView {
       contentExclusionMask.contentsScale = scale
     }
     let keys = Set(plan.cards.map(\.key))
-    for key in cards.keys.filter({ !keys.contains($0) }) { cards.removeValue(forKey: key)?.layer.removeFromSuperlayer() }
+    for key in cards.keys.filter({ !keys.contains($0) }) { cards.removeValue(forKey: key)?.removeFromSuperlayer() }
     for (index, card) in plan.cards.enumerated() {
       let group = cards[card.key] ?? RadiusNativeBrowserCardLayerGroup(lowGraphics: lowGraphics)
-      if cards[card.key] == nil { cards[card.key] = group; layer?.addSublayer(group.layer) }
+      if cards[card.key] == nil {
+        cards[card.key] = group
+        if let layer { group.attach(to: layer) }
+      }
       group.layer.zPosition = CGFloat(index)
-      group.update(card, bounds: bounds, outerFrame: plan.frame, scale: scale)
+      group.update(card, bounds: bounds, scale: scale)
       group.updateHeaderAppearance(headerAppearances[card.key], animated: false)
     }
     focusContainer.frame = bounds; focusContainer.zPosition = CGFloat(plan.cards.count)
@@ -116,7 +119,6 @@ final class RadiusNativeBrowserCardChromeView: NSView {
 private final class RadiusNativeBrowserCardLayerGroup {
   private let lowGraphics: Bool
   let layer = CALayer()
-  private let outerClip = CAShapeLayer()
   private let body = CALayer()
   private let bodyClip = CAShapeLayer()
   private let fill = CAShapeLayer()
@@ -130,7 +132,6 @@ private final class RadiusNativeBrowserCardLayerGroup {
   private let shadows = RadiusNativeCardShadowLayers()
   private var current: RadiusNativeBrowserCardPaint?
   private var currentBounds: CGRect?
-  private var currentOuter: CGRect?
   private var currentScale: CGFloat?
   var debugHeaderColor: CGColor? { headerFill.fillColor }
 
@@ -152,19 +153,29 @@ private final class RadiusNativeBrowserCardLayerGroup {
       header.addSublayer(headerFill)
       border.fillColor = nil; layer.addSublayer(body)
     } else {
-      for mask in [outerClip, bodyClip, headerClip] { mask.fillColor = NSColor.black.cgColor }
+      for mask in [bodyClip, headerClip] { mask.fillColor = NSColor.black.cgColor }
       body.mask = bodyClip; header.mask = headerClip
       body.addSublayer(fill); body.addSublayer(header); body.addSublayer(separator); body.addSublayer(border)
       header.addSublayer(headerFill); header.addSublayer(topEdge); header.addSublayer(bottomEdge)
       topEdge.fillRule = .evenOdd; bottomEdge.fillRule = .evenOdd
       border.fillColor = nil; layer.addSublayer(body)
-      layer.insertSublayer(shadows.layer, below: body)
+      shadows.layer.zPosition = -1
     }
   }
 
-  func update(_ card: RadiusNativeBrowserCardPaint, bounds: CGRect, outerFrame: CGRect, scale: CGFloat) {
-    guard current != card || currentBounds != bounds || currentOuter != outerFrame || currentScale != scale else { return }
-    current = card; currentBounds = bounds; currentOuter = outerFrame; currentScale = scale
+  func attach(to parent: CALayer) {
+    if !lowGraphics { parent.addSublayer(shadows.layer) }
+    parent.addSublayer(layer)
+  }
+
+  func removeFromSuperlayer() {
+    layer.removeFromSuperlayer()
+    shadows.layer.removeFromSuperlayer()
+  }
+
+  func update(_ card: RadiusNativeBrowserCardPaint, bounds: CGRect, scale: CGFloat) {
+    guard current != card || currentBounds != bounds || currentScale != scale else { return }
+    current = card; currentBounds = bounds; currentScale = scale
     layer.frame = bounds; body.frame = bounds; header.frame = bounds
     if lowGraphics {
       for shape in [border, headerFill, separator] {
@@ -184,11 +195,9 @@ private final class RadiusNativeBrowserCardLayerGroup {
       }
       return
     }
-    for shape in [outerClip, bodyClip, fill, border, headerClip, headerFill, topEdge, bottomEdge, separator] {
+    for shape in [bodyClip, fill, border, headerClip, headerFill, topEdge, bottomEdge, separator] {
       shape.frame = bounds; shape.contentsScale = scale
     }
-    outerClip.path = RadiusNativeBrowserCardPath.rounded(outerFrame, radius: RadiusNativePageCorners.radius)
-    layer.mask = card.clipToFrame ? outerClip : nil
     let path = RadiusNativeBrowserCardPath.rounded(card.frame, radius: card.radius)
     bodyClip.path = path; fill.path = path; fill.fillColor = card.fill.chromeCGColor
     border.isHidden = card.borderWidth <= 0 || card.border.alpha == 0
@@ -239,7 +248,6 @@ private final class RadiusNativeBrowserCardLayerGroup {
   private let outer: CGRect
   private let mask = CAShapeLayer()
   private var groups: [String: RadiusNativeCardShadowLayers] = [:]
-  private var clips: [String: CAShapeLayer] = [:]
   private var lastFrames: [String: CGRect] = [:]
   private var lastScale: CGFloat = 0
   override var isFlipped: Bool { true }
@@ -254,10 +262,6 @@ private final class RadiusNativeBrowserCardLayerGroup {
     for (id, style) in styles where !style.shadows.isEmpty {
       let group = RadiusNativeCardShadowLayers()
       groups[id] = group; layer?.addSublayer(group.layer)
-      if style.clipToFrame {
-        let clip = CAShapeLayer(); clip.fillColor = NSColor.black.cgColor
-        clips[id] = clip; group.layer.mask = clip
-      }
     }
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -283,10 +287,6 @@ private final class RadiusNativeBrowserCardLayerGroup {
       }
       group.layer.isHidden = false
       group.update(styles: style.shadows, frame: rect, radius: style.shadowRadius, bounds: bounds, scale: scale)
-      if let clip = clips[id] {
-        clip.frame = bounds; clip.contentsScale = scale
-        clip.path = RadiusNativeBrowserCardPath.rounded(outer, radius: RadiusNativePageCorners.radius)
-      }
     }
   }
 }

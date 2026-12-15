@@ -4,7 +4,7 @@ import { openPageChatSplit, openSelectionSideChat } from '../../src/renderer/fea
 import { withPageContextAttachment } from '../../src/renderer/features/chat/input/chat-page-context-attachment.ts'
 import { normalizeChatPageContextSeed, pageContextForChat, readChatPageContextSeedFromUrl, stripChatPageContextSeedFromUrl, withChatPageContextSeed, withPageContextMention } from '../../src/shared/chat/chat-page-context.ts'
 import { createChatPageContextBootstrap } from '../../src/renderer/internal-pages/chat/page-context-bootstrap.ts'
-import { parseChatPageUrl } from '../../src/shared/chat/chat-url.ts'
+import { hasInitialChatComposerFocus, parseChatPageUrl } from '../../src/shared/chat/chat-url.ts'
 import { buildNewtabTabSnapshot } from '../../src/renderer/features/tabs/runtime/renderer-newtab-snapshot-service.ts'
 import { applyBoundNewtabTabSnapshot } from '../../src/renderer/internal-pages/newtab/newtab-tab-snapshot.ts'
 import { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata, type BrowserShellTabExtras } from '../../src/renderer/features/tabs/state/tab-extras-store.ts'
@@ -65,6 +65,7 @@ test('page chat creates one native right split and binds a fresh conversation on
     assert.equal(parseChatPageUrl(String(url)), `new-chat-${index + 1}`)
     assert.equal(new URL(String(url)).searchParams.get('projectAttached'), '1')
     assert.equal(new URL(String(url)).searchParams.get('projectLabel'), sourceExtras.projectLabel)
+    assert.ok(hasInitialChatComposerFocus(String(url)))
     assert.equal(direction, 'right')
     assert.equal((options as { anchorTabId: number }).anchorTabId, 7)
     assert.equal(typeof (options as { onTabCreated: unknown }).onTabCreated, 'function')

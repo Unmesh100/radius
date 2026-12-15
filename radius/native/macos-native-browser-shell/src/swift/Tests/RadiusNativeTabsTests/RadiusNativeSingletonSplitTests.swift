@@ -30,12 +30,7 @@ import XCTest
       XCTAssertEqual(split.zone, zone)
       XCTAssertEqual(split.layoutRevision, 7)
       XCTAssertFalse(split.sourceFrame.intersects(split.companionFrame))
-      // The sidebar-facing pane includes the existing outer-edge inset. Its
-      // allocation is equal, but its painted width is three points wider.
-      let leftExtra = RadiusNativeSplitPaneGeometryEngine.childInset
-      let sourceExtra = split.sourceFrame.minX == bounds.minX ? leftExtra : 0
-      let companionExtra = split.companionFrame.minX == bounds.minX ? leftExtra : 0
-      XCTAssertEqual(split.sourceFrame.width - sourceExtra, split.companionFrame.width - companionExtra)
+      XCTAssertEqual(split.sourceFrame.width, split.companionFrame.width)
       XCTAssertEqual(split.sourceFrame.height, split.companionFrame.height)
       XCTAssertTrue(bounds.contains(split.sourceFrame)); XCTAssertTrue(bounds.contains(split.companionFrame))
       XCTAssertEqual(placement.state, original, "Hover cannot create a tab or change native order")

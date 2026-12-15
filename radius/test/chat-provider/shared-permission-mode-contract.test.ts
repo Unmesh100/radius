@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -107,7 +108,10 @@ test('new tab permission choices persist through the shared Settings default', a
     settingsRouterSource,
   ] = await Promise.all([
     readSource('src/renderer/internal-pages/newtab/NewTab.tsx'),
-    readSource('src/renderer/internal-pages/chat/main.tsx'),
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-runtime-selection.ts', 'use-chat-history.ts',
+      'use-chat-page-bridge.ts',
+    ),
     readSource('src/renderer/features/tabs/hooks/use-contentview-runtime.ts'),
     readSource('src/renderer/features/settings/state/settings-preferences-store.ts'),
     readSource('src/preload/lib/browser-shell.ts'),
@@ -139,7 +143,7 @@ test('new tab permission choices persist through the shared Settings default', a
     settingsStoreSource,
     /mutationId < latestDeclaredChatDefaultMutationId[\s\S]*return/,
   )
-  assert.match(preloadSource, /browser-shell:settings:set-default-chat-permissions/)
+  assert.match(preloadSource, /ipcRenderer\.invoke\(\s*SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL,/)
   assert.match(
     mainSource,
     /agentPermissionSettingFromPermissionMode\(permissionMode\)[\s\S]*setNativeDefaultChatPermissions\(setting\)/,
@@ -171,7 +175,10 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
     settingsRouterSource,
   ] = await Promise.all([
     readSource('src/renderer/internal-pages/newtab/NewTab.tsx'),
-    readSource('src/renderer/internal-pages/chat/main.tsx'),
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-runtime-selection.ts', 'use-chat-history.ts',
+      'use-chat-page-bridge.ts',
+    ),
     readSource('src/shared/internal-pages/newtab-commands.ts'),
     readSource('src/shared/radius-core-surfaces/capabilities.json'),
     readSource('src/renderer/features/tabs/hooks/use-contentview-runtime.ts'),
@@ -198,7 +205,7 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
     /applyOptimisticNewtabRuntimePatch[\s\S]*staleKeeper\.dispose\(\)[\s\S]*ready: false/,
   )
   assert.match(settingsStoreSource, /optimisticallySetDefaultChatEffort/)
-  assert.match(preloadSource, /browser-shell:settings:set-default-chat-effort/)
+  assert.match(preloadSource, /ipcRenderer\.invoke\(\s*SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL,/)
   assert.match(
     mainSource,
     /isPiCodexIntelligenceLevel\(effort\)[\s\S]*setNativeDefaultChatEffort\(effort\)/,
@@ -212,15 +219,16 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
 })
 
 test('start-surface permission choices update defaults while conversation choices stay scoped', async () => {
-  const [hostSurfaceSource, internalPageSource, commandBridgeSource, routingSource, sendHookSource] = await Promise.all([
-    readSource('src/renderer/features/chat/components/chat-surface.tsx'),
-    readSource('src/renderer/internal-pages/chat/main.tsx'),
+  const [internalPageSource, commandBridgeSource, routingSource] = await Promise.all([
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-runtime-selection.ts', 'use-chat-history.ts',
+      'use-chat-page-bridge.ts',
+    ),
     readSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts'),
     readSource('src/renderer/features/tabs/runtime/renderer-chat-tab-routing-service.ts'),
-    readSource('src/renderer/features/chat/host/hooks/use-chat-send.ts'),
   ])
 
-  assert.doesNotMatch(hostSurfaceSource, /handlePermissionModeChange[\s\S]{0,700}setDefaultChatPermissions/)
+  assert.doesNotMatch(internalPageSource, /handlePermissionModeChange[\s\S]{0,700}setDefaultChatPermissions/)
   assert.match(
     internalPageSource,
     /if \(shouldUpdateSharedRuntimeDefaults\) \{[\s\S]*type: 'set-default-chat-permissions'[\s\S]*if \(!resolvedChatId\) return[\s\S]*type: 'select-runtime'/,
@@ -229,23 +237,18 @@ test('start-surface permission choices update defaults while conversation choice
     commandBridgeSource,
     /'set-default-chat-permissions': \(command\)[\s\S]*getDeps\(\)\.setDefaultChatPermissions\(command\.permissionMode\)/,
   )
-  assert.match(hostSurfaceSource, /beginConversationTurn: hostActions\.beginConversationTurn/)
   assert.match(commandBridgeSource, /beginConversationTurn\([\s\S]*session\.context\.runtime/)
   assert.match(routingSource, /this\.runtime\.beginConversationTurn\([\s\S]*await this\.effects\.enqueueMessage\(context, initialMessage\)/)
-  assert.match(sendHookSource, /beginConversationTurn\([\s\S]*await sendMessage/)
-  for (const source of [hostSurfaceSource, commandBridgeSource, routingSource, sendHookSource]) {
+  for (const source of [internalPageSource, commandBridgeSource, routingSource]) {
     assert.doesNotMatch(source, /scopeConversationRuntime/)
   }
 })
 
 test('full-screen and side-chat model switches do not rewrite the shared permission mode', async () => {
-  const sources = await Promise.all([
-    readSource('src/renderer/internal-pages/chat/main.tsx'),
-    readSource('src/renderer/features/chat/components/chat-surface.tsx'),
-  ])
-
-  for (const source of sources) {
-    assert.doesNotMatch(source, /permissionModeForProviderSwitch/)
-    assert.doesNotMatch(source, /permissionModeByProvider/)
-  }
+  const source = readChatPageSource(
+    'use-chat-model-controls.ts', 'use-chat-runtime-selection.ts', 'use-chat-history.ts',
+    'use-chat-page-bridge.ts',
+  )
+  assert.doesNotMatch(source, /permissionModeForProviderSwitch/)
+  assert.doesNotMatch(source, /permissionModeByProvider/)
 })

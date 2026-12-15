@@ -65,8 +65,9 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
       XCTAssertNil(preview.hitTest(.init(x: 400, y: 200)))
       let groups = try XCTUnwrap(preview.layer?.sublayers)
       XCTAssertEqual(groups.count, plan.cards.filter { !$0.shadows.isEmpty }.count)
-      let group = try XCTUnwrap(groups.first)
-      let source = try XCTUnwrap(plan.cards.first { !$0.shadows.isEmpty })
+      let source = try XCTUnwrap(plan.cards.first)
+      let path = RadiusNativeBrowserCardPath.rounded(source.frame, radius: source.shadowRadius)
+      let group = try XCTUnwrap(groups.first { $0.sublayers?.first?.shadowPath == path })
       let shadows = try XCTUnwrap(group.sublayers)
       XCTAssertEqual(shadows.count, source.shadows.count)
       for (layer, style) in zip(shadows, source.shadows) {
@@ -81,7 +82,7 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
       frames = Dictionary(uniqueKeysWithValues: plan.cards.map { ($0.key, source.frame) })
       preview.present(frames, in: root)
       XCTAssertFalse(mask.path!.contains(.init(x: source.frame.midX, y: source.frame.midY)))
-      XCTAssertTrue(preview.layer?.sublayers?.first === group, "Reuse shadow layers while tracking")
+      XCTAssertTrue(preview.layer?.sublayers?.contains(group) == true, "Reuse shadow layers while tracking")
       preview.present([:], in: root)
       XCTAssertTrue(group.isHidden, "Extracted/parked cards leave no stale shadow")
       preview.removeFromSuperview()
@@ -135,9 +136,6 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
     XCTAssertEqual(light.outerShadows.map { $0.color.alpha }, [0.07, 0.08])
     XCTAssertEqual(dark.outerShadows.map(\.blur), [3, 16])
     XCTAssertEqual(dark.outerShadows.map { $0.color.alpha }, [0.28, 0.24])
-    XCTAssertEqual(light.cellShadows.map(\.blur), [2, 10])
-    XCTAssertEqual(dark.cellShadows.map(\.offsetX), [1, 0, 0])
-    XCTAssertEqual(dark.cellShadows.map { $0.color.alpha }, [0.10, 0.12, 0.08])
   }
 
   func testSingleCardUsesNativeFrameAndThirtyEightPointHeader() throws {
@@ -163,7 +161,6 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
       let card = try XCTUnwrap(plan.cards.first)
       XCTAssertEqual(card.shadows, try XCTUnwrap(single(dark: dark)?.cards.first).shadows)
       XCTAssertEqual(card.shadowRadius, 8)
-      XCTAssertFalse(card.clipToFrame)
       XCTAssertFalse(plan.paintPath.contains(.init(x: card.frame.midX, y: card.frame.midY)))
       XCTAssertTrue(plan.paintPath.contains(.init(x: card.frame.minX - 2, y: card.frame.midY)))
       XCTAssertFalse(plan.paintPath.contains(.init(x: 247, y: card.frame.midY)))
@@ -230,14 +227,17 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
     XCTAssertEqual(plan.cards[1].border, .clear)
     XCTAssertEqual(plan.cards[0].header?.height, 38); XCTAssertEqual(plan.cards[1].header?.height, 37)
     XCTAssertEqual(plan.cards[1].headerFill, .rgb255(17, 16, 25, alpha: 0.54))
-    XCTAssertEqual(plan.cards[0].shadows.count, 3); XCTAssertTrue(plan.cards[1].shadows.isEmpty)
-    XCTAssertTrue(plan.cards.allSatisfy(\.clipToFrame))
   }
 
   func testSplitsHaveOnlyIndependentOpaqueCardsInBothAxesAndAppearances() throws {
     for axis in [RadiusNativeSplitAxis.horizontal, .vertical] {
       for dark in [false, true] {
         let input = splitInput(axis: axis), plan = try XCTUnwrap(split(input, dark: dark))
+        let singleCard = try XCTUnwrap(single(dark: dark)?.cards.first)
+        for card in plan.cards {
+          XCTAssertEqual(card.shadows, singleCard.shadows)
+          XCTAssertEqual(card.shadowRadius, singleCard.shadowRadius)
+        }
         XCTAssertEqual(plan.cards.map(\.frame), input.1.map(\.frame))
         XCTAssertFalse(plan.cards.contains { $0.key == "split-frame" })
         XCTAssertTrue(plan.cards.allSatisfy { $0.fill.alpha == 1 })
@@ -245,6 +245,22 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
         XCTAssertEqual(plan.cards[1].fill, RadiusNativeBrowserCardTheme(dark: dark, privateBrowsing: true).pane)
       }
     }
+  }
+
+  @MainActor func testSplitShadowsPaintBehindEveryCardWithoutClippingAtItsEdge() throws {
+    let plan = try XCTUnwrap(split(splitInput()))
+    let view = RadiusNativeBrowserCardChromeView(frame: plan.bounds, lowGraphics: false)
+    view.update(plan)
+    let layers = try XCTUnwrap(view.layer?.sublayers)
+    let shadowGroups = layers.filter { $0.sublayers?.first?.shadowPath != nil }
+    XCTAssertEqual(shadowGroups.count, plan.cards.count)
+    let frontLayers = layers.filter { !shadowGroups.contains($0) }
+    for group in shadowGroups {
+      XCTAssertNil(group.mask)
+      XCTAssertTrue(frontLayers.allSatisfy { $0.zPosition > group.zPosition })
+    }
+    view.update(try XCTUnwrap(single()))
+    XCTAssertTrue(shadowGroups.allSatisfy { $0.superlayer == nil })
   }
 
   func testFocusRingUsesOnlyAuthoritativeActivePane() throws {
@@ -527,7 +543,16 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
     let token = RadiusNativeBrowserCardPresentationGate.Token(shellID: "owned",layoutRevision: 1,nativeLayoutRevision: 2,sequence: 1)
     var gate = RadiusNativeBrowserCardPresentationGate(); gate.prepare(token)
     XCTAssertTrue(gate.acknowledge(token,succeeded: false)); XCTAssertFalse(gate.mayPaint)
+    XCTAssertTrue(gate.pendingRejected)
     XCTAssertFalse(gate.acknowledge(token,succeeded: true)); XCTAssertFalse(gate.mayPaint)
+    let newer = RadiusNativeBrowserCardPresentationGate.Token(shellID: "owned",layoutRevision: 2,nativeLayoutRevision: 3,sequence: 2)
+    gate.prepare(newer)
+    XCTAssertFalse(gate.pendingRejected)
+    XCTAssertFalse(gate.acknowledge(token, succeeded: false))
+    XCTAssertFalse(gate.pendingRejected, "A stale rejection must not cancel a newer handoff")
+    XCTAssertTrue(gate.acknowledge(newer, succeeded: true))
+    XCTAssertFalse(gate.pendingRejected)
+    XCTAssertFalse(gate.acknowledge(token,succeeded: true)); XCTAssertTrue(gate.mayPaint)
     gate.clear(); XCTAssertFalse(gate.acknowledge(token,succeeded: true)); XCTAssertFalse(gate.mayPaint)
   }
 
@@ -599,8 +624,7 @@ final class RadiusNativeBrowserCardChromeTests: XCTestCase {
           separator: nil,
           separatorColor: card.separatorColor,
           topEdge: card.topEdge,
-          bottomEdge: card.bottomEdge,
-          clipToFrame: false)
+          bottomEdge: card.bottomEdge)
       },
       focusRing: nil,
       protectedContent: singlePlan.protectedContent,

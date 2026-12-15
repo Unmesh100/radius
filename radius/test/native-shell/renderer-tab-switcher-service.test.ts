@@ -238,7 +238,12 @@ function createDependencies(): {
     ensureFavicon: async () => null,
     ensurePreview: async () => null,
     getCachedFavicon: () => undefined,
-    getCachedPreview: () => undefined,
+    getCachedPreview: (tab) => ({
+      capturedAt: 1,
+      identity: { tabId: typeof tab === 'number' ? tab : tab.tabId, webContentsId: 1, url: '' },
+      previewSource: 'native',
+      previewDataUri: 'data:image/png;base64,preview',
+    }),
     now: () => ++clock,
     prefetch: (urls) => {
       prefetchCalls.push([...urls])
@@ -608,4 +613,62 @@ test('source removal prunes old activity before a tab is reintroduced', async ()
   assert.deepEqual(request.tabs.map((tab) => tab.tabId), [1, 3, 2])
   assert.equal(request.tabs[request.selectedIndex]?.tabId, 3)
   assert.equal(service.getHighlightedTabId(), 3)
+})
+
+test('Ctrl-Tab skips missing and synthetic previews before limiting the MRU list', async () => {
+  const { dependencies } = createDependencies()
+  const realPreview = dependencies.getCachedPreview
+  dependencies.getCachedPreview = (tab) => {
+    const id = typeof tab === 'number' ? tab : tab.tabId
+    if (id === 1) return undefined
+    const source = realPreview(tab)!
+    return id === 3 ? { ...source, previewSource: 'synthetic' } : source
+  }
+  const activations: ActivationCall[] = []
+  const source = new FakeSource(sourceSnapshot({
+    activeTabId: 1, activations, tabIds: [1, 2, 3, 4, 5, 6, 7, 8],
+  }))
+  const transport = new FakeTransport()
+  new RendererTabSwitcherService(dependencies).bind({}, binding(source, transport))
+
+  transport.emit({ kind: 'advance' })
+  await flushAsync()
+  const request = transport.startRequests[0]
+  assert.deepEqual(request.tabs.map((tab) => tab.tabId), [2, 4, 5, 6, 7])
+  assert.equal(request.selectedIndex, 0)
+  transport.emit({ kind: 'advance', shiftKey: true })
+  transport.emit({ kind: 'commit' })
+  await flushAsync()
+  assert.equal(activations[0].tabId, 7)
+})
+
+test('a split with one captured pane is selectable from a tab without a preview', async () => {
+  const { dependencies } = createDependencies()
+  const realPreview = dependencies.getCachedPreview
+  dependencies.getCachedPreview = (tab) => {
+    if (typeof tab === 'number' || tab.tabId === 1) return undefined
+    const source = realPreview(tab)!
+    return tab.tabId === 2 ? { ...source, previewSource: 'synthetic' } : source
+  }
+  const activations: ActivationCall[] = []
+  const source = new FakeSource(sourceSnapshot({
+    activeTabId: 1, activations, tabIds: [1, 2, 3],
+    slots: [singleSlot(1, 1), splitSlot('split', [2, 3], 1)],
+  }))
+  const transport = new FakeTransport()
+  new RendererTabSwitcherService(dependencies).bind({}, binding(source, transport))
+  transport.emit({ kind: 'advance', shiftKey: true })
+  await flushAsync()
+  const request = transport.startRequests[0]
+  assert.deepEqual(request.tabs.map((tab) => tab.slotId), ['split'])
+  const layout = request.tabs[0].previewLayout
+  assert.equal(layout?.kind, 'split')
+  assert.deepEqual(layout.children.map((pane) => pane.kind === 'leaf' && pane.preview), [
+    undefined,
+    'data:image/png;base64,preview',
+  ])
+  assert.equal(request.selectedIndex, 0)
+  transport.emit({ kind: 'commit' })
+  await flushAsync()
+  assert.equal(activations[0].options?.focusedCellId, 'cell-2')
 })

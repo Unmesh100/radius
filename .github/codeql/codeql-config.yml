@@ -1,0 +1,24 @@
+# CodeQL configuration for .github/workflows/codeql.yml.
+#
+# paths-ignore only affects languages CodeQL extracts straight from source
+# (JavaScript/TypeScript, Python, Actions, and C/C++ in build-mode none).
+# Swift is extracted from a traced compile, so its coverage is decided by
+# what the workflow builds, not by this list.
+name: Radius CodeQL config
+
+paths-ignore:
+  # Agent skill scripts: developer tooling, never shipped.
+  - .agents/**
+  # Tests and their fixtures, including vendored upstream import fixtures.
+  - radius/test/**
+  - "**/tests/**"
+  - "**/__tests__/**"
+  - "**/fixtures/**"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.test.mjs"
+  - "**/*.spec.ts"
+  # Design prototypes and previews, not built into the app.
+  - radius/native/macos-settings/import-prototype/**
+  - radius/native/macos-settings/preview/**
+  - docs/**

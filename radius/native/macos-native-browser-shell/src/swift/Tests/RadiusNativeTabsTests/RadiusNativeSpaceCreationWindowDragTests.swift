@@ -15,7 +15,7 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
   private func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
 
   private func withDraft(height: CGFloat = 780, sidebarWidth: Double = 320, collapsed: Bool = false,
-    presented: Bool = false,
+    presented: Bool = false, sidebarOnRight: Bool = false,
     _ body: (RadiusNativeBrowserShellController, DragWindow, NSView,
       RadiusNativeSpaceCreationView, RadiusNativeSpaceCreationCanvasView, () -> [[String: Any]]) throws -> Void
   ) throws {
@@ -41,7 +41,7 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     let state = RadiusNativeBrowserShellState(shellId: suite,
       spaces: [.init(id: "work", name: "Work", color: "#7DAFEF", active: true)],
-      spaceCreation: .init(profileId: "work", profiles: [.init(id: "work", name: "Default")]),
+      sidebarOnRight: sidebarOnRight, spaceCreation: .init(profileId: "work", profiles: [.init(id: "work", name: "Default")]),
       sidebarCollapsed: collapsed, activeTabId: 11, sidebarWidth: sidebarWidth,
       singlePaneLayout: .init(enabled: true, targetWebContentsId: 11),
       tabs: [.init(tabId: 11, title: "Retained page", url: "https://page.test", active: true)])
@@ -82,6 +82,26 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
   private func hit(_ content: NSView, _ event: NSEvent) -> NSView? {
     content.hitTest(content.superview.map { $0.convert(event.locationInWindow, from: nil) }
       ?? content.convert(event.locationInWindow, from: nil))
+  }
+
+  func testRightSidebarDraftCentersOnVisibleEdges() throws {
+    for width in [220.0, 320.0] {
+      for floating in [false, true] {
+        try withDraft(sidebarWidth: width, collapsed: floating, sidebarOnRight: true) { controller, _, content, form, canvas, _ in
+          let card = controller.debugSidebarFrameInRoot
+          let left = floating ? card.minX : canvas.convert(canvas.bounds, to: content).maxX
+          let right = floating ? card.maxX : content.bounds.maxX
+          let heading = try XCTUnwrap(descendants(form).compactMap { $0 as? NSTextField }.first { $0.stringValue == "Create a Space" })
+          let name = try XCTUnwrap(form.nameField.superview)
+          let profile = try XCTUnwrap(form.profilePicker.superview)
+          for view in [heading, name, profile, form.themePicker, form.createButton, form.cancelButton] {
+            let frame = view.convert(view.bounds, to: content)
+            XCTAssertEqual(frame.minX - left, RadiusNativeSpaceCreationLayout.inset, accuracy: 0.5)
+            XCTAssertEqual(right - frame.maxX, RadiusNativeSpaceCreationLayout.inset, accuracy: 0.5)
+          }
+        }
+      }
+    }
   }
 
   func testDraftBackgroundAndLabelsHandOriginalPressToAppKit() throws {

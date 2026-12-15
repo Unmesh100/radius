@@ -6,6 +6,7 @@ import { Folders, RefreshCw } from 'lucide-react'
 
 import { useColResizeCursor } from '@renderer/shared/hooks/use-col-resize-cursor'
 import { useDragHandle } from '@renderer/shared/hooks/use-drag-handle'
+import { formatProjectGitDiffTitle } from '@shared/internal-pages/project-git-diff-title'
 import type { ProjectGitDiffMode } from '@shared/project-git/contracts'
 import {
   PROJECT_GIT_DIFF_STATS_CHANGED_CHANNEL,
@@ -139,6 +140,7 @@ export function ProjectGitDiffPanel({
   turnFiles,
   onInitialContentReady,
   onSelectionChange,
+  onTitleChange,
 }: ProjectGitDiffPanelProps) {
   React.useEffect(() => {
     traceProjectGit('mount', { projectPath })
@@ -446,6 +448,18 @@ export function ProjectGitDiffPanel({
   const displayedBaseBranch = selectedBaseBranch
     ?? (showSelectedTargetContent ? state.baseBranch : null)
     ?? branchOptionsState.defaultBranch
+  const tabTitle = formatProjectGitDiffTitle(
+    isTurnDiff ? 'last-turn' : selectedDiffMode,
+    displayedCurrentBranch || (hasLoadedSelectedTarget && !selectedTargetError)
+      ? { current: displayedCurrentBranch, base: displayedBaseBranch }
+      : null,
+    hasLoadedSelectedTarget && !selectedTargetError ? totals : null,
+    partialTotals,
+  )
+  React.useEffect(() => {
+    onTitleChange?.(tabTitle)
+  }, [onTitleChange, tabTitle])
+
   React.useEffect(() => {
     if (!onSelectionChange) return
     if (isTurnDiff) {
@@ -683,25 +697,26 @@ function DiffPanelStatusMessage({
   subtitle,
 }: {
   title: string
-  subtitle: string
+  subtitle?: string
 }) {
   return (
     <div className="absolute inset-0 flex min-h-0 flex-col items-center justify-center px-6 text-center">
       <div className="text-[13px] font-medium leading-5 text-neutral-700 dark:text-neutral-200">
         {title}
       </div>
-      <div className="mt-1 text-[12px] leading-5 text-neutral-400 dark:text-neutral-500">
-        {subtitle}
-      </div>
+      {subtitle && (
+        <div className="mt-1 text-[12px] leading-5 text-neutral-400 dark:text-neutral-500">
+          {subtitle}
+        </div>
+      )}
     </div>
   )
 }
 
-function getEmptyDiffCopy(mode: ProjectGitDiffMode, turnActive?: boolean): { title: string; subtitle: string } {
+function getEmptyDiffCopy(mode: ProjectGitDiffMode, turnActive?: boolean): { title: string; subtitle?: string } {
   if (turnActive) {
     return {
       title: 'No edits in this turn',
-      subtitle: 'Pi did not report file edits',
     }
   }
   if (mode === 'staged') {

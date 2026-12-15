@@ -1,6 +1,6 @@
 {
   "name": "RadiusNativeBrowserShell",
-  "protocolVersion": 57,
+  "protocolVersion": 58,
   "channels": {
     "show": "native-browser-shell:show",
     "update": "native-browser-shell:update",
@@ -81,6 +81,7 @@
       "profileName",
       "spaces",
       "spaceSwipeHaptics",
+      "sidebarOnRight",
       "stackSplitTabFavicons",
       "spaceCreation",
       "spaceLook",
@@ -331,12 +332,13 @@
     ]
   },
   "stateFixture": {
-    "protocolVersion": 57,
+    "protocolVersion": 58,
     "revision": 17,
     "nativeRevision": 13,
     "nativeLayoutRevision": 5,
     "shellId": "shell-contract-fixture",
     "profileName": "Contract Profile",
+    "sidebarOnRight": true,
     "stackSplitTabFavicons": true,
     "spaces": [{"id": "work", "name": "Work", "icon": "🧪", "color": "#7c5cff", "active": true}],
     "spaceLook": {"appearance":"inherit","colors":[{"hex":"#7C5CFF","x":0.38,"y":0.25}],"glass":true,"transparency":1,"grain":0.05,"shiftWithTabs":false,"takeSiteColor":false,"drawings":"none"},
@@ -1176,6 +1178,11 @@
       "action": "reorder-spaces",
       "fields": ["spaceIds"],
       "example": {"spaceIds": ["work", "personal"]}
+    },
+    {
+      "action": "warm-space",
+      "fields": ["spaceId"],
+      "example": {"spaceId": "work"}
     },
     {
       "action": "select-space",

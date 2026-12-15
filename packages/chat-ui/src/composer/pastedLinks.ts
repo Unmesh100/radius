@@ -2,7 +2,8 @@ import type { Editor } from '@tiptap/react'
 
 const PASTED_LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi
 const EXPLICIT_WEB_LINK_PREFIX_PATTERN = /^(?:https?:\/\/|www\.)/i
-const TRAILING_LINK_PUNCTUATION_PATTERN = /[),.;:!?]$/
+const TRAILING_LINK_PUNCTUATION_PATTERN = /[)\]}`,.;:!?]$/
+const OPENING_BRACKET_BY_CLOSING: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
 
 /**
  * Only autolink typed tokens with an explicit web prefix so bare filenames
@@ -132,16 +133,25 @@ function countCharacter(value: string, character: string): number {
   return count
 }
 
-// Strips sentence punctuation that trails a pasted URL, but keeps a closing
-// paren that balances one inside the URL, so `https://en.wikipedia.org/wiki/Rust_(programming_language)`
+// Strips sentence punctuation and wrappers that trail a pasted URL, but keeps
+// a closing bracket that balances one inside the URL, so `https://en.wikipedia.org/wiki/Rust_(programming_language)`
 // stays intact while `(see https://radius.dev)` still drops the outer paren.
+// A trailing backtick is always dropped: the opening one is never part of the
+// match, so `` `https://radius.dev` `` links to https://radius.dev.
 function trimPastedLinkText(value: string): string {
   let text = value
-  let unmatchedClosingParens = countCharacter(text, ')') - countCharacter(text, '(')
+  const unmatchedClosingBrackets = new Map(
+    Object.entries(OPENING_BRACKET_BY_CLOSING).map(([closing, opening]) => [
+      closing,
+      countCharacter(text, closing) - countCharacter(text, opening),
+    ]),
+  )
   while (TRAILING_LINK_PUNCTUATION_PATTERN.test(text)) {
-    if (text.at(-1) === ')') {
-      if (unmatchedClosingParens <= 0) break
-      unmatchedClosingParens -= 1
+    const last = text.at(-1) ?? ''
+    const unmatched = unmatchedClosingBrackets.get(last)
+    if (unmatched !== undefined) {
+      if (unmatched <= 0) break
+      unmatchedClosingBrackets.set(last, unmatched - 1)
     }
     text = text.slice(0, -1)
   }

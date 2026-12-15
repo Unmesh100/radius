@@ -13,7 +13,6 @@ export const RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL = 'browser-shell:tabs:rec
 export const RECENTLY_CLOSED_TABS_LIST_CHANNEL = 'browser-shell:tabs:recently-closed:list'
 export const RECENTLY_CLOSED_TABS_CLEAR_CHANNEL = 'browser-shell:tabs:recently-closed:clear'
 export const RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL = 'browser-shell:tabs:recently-closed:remove'
-export const RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT = 'browser-shell:tabs:recently-closed:restore-entry'
 export const RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL = 'browser-shell:tabs:recently-closed:restore-window'
 
 const DEFAULT_MAX_RECENTLY_CLOSED_TABS = 100
@@ -111,11 +110,6 @@ export type BrowserShellRecentlyClosedEntryType = 'tab' | 'tabGroup' | 'window'
 export type BrowserShellRecentlyClosedEntryRemoveRequest = {
   id: string
   type?: BrowserShellRecentlyClosedEntryType
-}
-
-export type BrowserShellRecentlyClosedEntryRestoreEvent = {
-  id: string
-  type: Exclude<BrowserShellRecentlyClosedEntryType, 'window'>
 }
 
 export type BrowserShellRecentlyClosedEntry =

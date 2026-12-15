@@ -1,23 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 
 import { HELPER_INSTALL_SOURCE, RADIUS_HELPER_KEY } from '../../../src/main/features/browser-harness/page-session/helper-source.ts'
 
-// Resolve Playwright the way the agent-harness does (radius-launcher.mjs): prefer a
-// direct dependency, otherwise fall back to the vendored replay-tests install.
-async function loadChromium() {
-  try {
-    const mod = await import('@playwright/test')
-    if (mod?.chromium) return mod.chromium
-  } catch {
-    // fall through to the vendored copy
-  }
-  const requireFromReplay = createRequire(
-    new URL('../../../../vendor/electron-dev/browser-shell-replay-tests/package.json', import.meta.url),
-  )
-  const mod = requireFromReplay('@playwright/test')
-  return mod.chromium
+// Drives the installed Google Chrome, which GitHub's runners ship with, so CI
+// downloads no browser. playwright-core is a devDependency for this test only.
+async function launchChrome() {
+  const { chromium } = await import('playwright-core')
+  return chromium.launch({ channel: 'chrome' })
 }
 
 // The test compiler (tsx/esbuild keepNames) wraps the stringified factory's inner
@@ -67,8 +57,7 @@ const FIXTURES: Fixture[] = [
 const divergences: string[] = []
 
 test('semantics parity vs Playwright (real Chromium)', async (t) => {
-  const chromium = await loadChromium()
-  const browser = await chromium.launch()
+  const browser = await launchChrome()
   const context = await browser.newContext()
   const page = await context.newPage()
   await page.addInitScript(INSTALL_IN_PAGE)

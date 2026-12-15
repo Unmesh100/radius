@@ -1,7 +1,9 @@
 import { canUseTabPreview, tabPreviewPolicy, subscribeTabPreviewPolicy } from './tab-preview-policy'
 type CapturableElement = {
-  capturePage: (rect?: { x: number; y: number; width: number; height: number }) =>
-    Promise<Uint8Array | null>
+  readonly webContents?: {
+    readonly id: number
+    capturePage: (rect: undefined, options: { thumbnailSize: { width: number; height: number } }) => Promise<Uint8Array | null>
+  }
 }
 
 const THUMBNAIL_WIDTH = 264
@@ -100,6 +102,8 @@ export async function captureActiveTabThumbnail(
   tabId: number,
 ): Promise<string | null> {
   if (!cv || !tabId || !canUseTabPreview()) return null
+  const contents = cv.webContents
+  if (!contents || contents.id !== tabId) return null
   const generation = tabPreviewPolicy().generation
 
   const existing = inflight.get(tabId)
@@ -107,10 +111,12 @@ export async function captureActiveTabThumbnail(
 
   const task = (async () => {
     try {
-      const bytes = await cv.capturePage()
+      const bytes = await contents.capturePage(undefined, {
+        thumbnailSize: { width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT },
+      })
       if (!bytes || bytes.length === 0) return null
       const dataUri = await downscaleToDataUri(bytes)
-      if (!canUseTabPreview(generation)) return null
+      if (!canUseTabPreview(generation) || cv.webContents !== contents) return null
       if (dataUri) {
         cache.set(tabId, dataUri)
       }

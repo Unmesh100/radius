@@ -228,8 +228,24 @@ public struct RadiusNativeOmniboxSelection: Codable, Equatable, Sendable {
   }
 }
 
+public struct RadiusAddressFieldSite: Codable, Equatable, Sendable {
+  public let id: String
+  public let name: String
+  public let keywords: [String]
+  public var minimumPrefixLength: Int? = nil
+  public var faviconDataUri: String? = nil
+  public let color: String
+  public let recent: [String]
+}
+
+public struct RadiusSiteSearchCatalog: Codable, Equatable, Sendable {
+  public let space: Bool
+  public let sites: [RadiusAddressFieldSite]
+}
+
 public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
   public let promptId: String
+  public let siteSearch: RadiusSiteSearchCatalog?
   public let targetTabId: Int?
   public let targetCellId: String?
   public let sourceNativeLayoutRevision: Int?
@@ -250,6 +266,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
 
   public init(
     promptId: String,
+    siteSearch: RadiusSiteSearchCatalog? = nil,
     targetTabId: Int? = nil,
     targetCellId: String? = nil,
     sourceNativeLayoutRevision: Int? = nil,
@@ -269,6 +286,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
     initialSubaction: RadiusNativeOmniboxSubaction? = nil
   ) {
     self.promptId = promptId
+    self.siteSearch = siteSearch
     self.targetTabId = targetTabId
     self.targetCellId = targetCellId
     self.sourceNativeLayoutRevision = sourceNativeLayoutRevision
@@ -361,6 +379,7 @@ public struct RadiusNativeOmniboxSelectedSuggestion: Codable, Equatable, Sendabl
 }
 
 public struct RadiusNativeOmniboxResponse: Codable, Equatable, Sendable {
+  public let siteId: String?
   public let commandHeld: Bool?
   public let action: String
   public let value: String?
@@ -372,12 +391,14 @@ public struct RadiusNativeOmniboxResponse: Codable, Equatable, Sendable {
     value: String?,
     commandHeld: Bool? = nil,
     selectedSuggestion: RadiusNativeOmniboxSelectedSuggestion? = nil,
-    restorePageFocus: Bool? = nil
+    restorePageFocus: Bool? = nil,
+    siteId: String? = nil
   ) {
     self.action = action
     self.commandHeld = commandHeld
     self.value = value
     self.selectedSuggestion = selectedSuggestion
+    self.siteId = siteId
     self.restorePageFocus = restorePageFocus
   }
 }
@@ -438,6 +459,54 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   public private(set) var keywordModeEntryMethod: String?
   public private(set) var resultGate = RadiusNativeOmniboxResultSequenceGate()
 
+  private let siteSearch: RadiusSiteSearchCatalog?
+  private(set) var activeSite: RadiusAddressFieldSite?
+  private var siteTrigger = ""
+  var matchingSite: RadiusAddressFieldSite? {
+    guard scope == nil, hasUserEditedInput, !previewingSelection, let sites = siteSearch?.sites else { return nil }
+    let key = userTypedRawValue.lowercased()
+    guard !key.isEmpty, !key.contains("/") else { return nil }
+    if suggestions.contains(where: { $0.keywordHint == true && $0.keyword?.lowercased() == key
+      && ($0.provider == "extension-omnibox" || $0.type == "extension-keyword" || $0.type == "extension-keyword-suggestion") }) { return nil }
+    if let exact = sites.first(where: { $0.keywords.contains(key) }) { return exact }
+    guard !key.contains(where: { $0.isWhitespace }) else { return nil }
+    let suffix = inlineCompletionSuffix
+    if !suffix.isEmpty {
+      let completion = (key + suffix).lowercased()
+      if let host = completion.split(separator: "/").first.map(String.init),
+        let site = sites.first(where: { $0.keywords.contains(host) }) {
+        return site
+      }
+    }
+    return sites.first { site in
+      key.count >= (site.minimumPrefixLength ?? 2) && (site.name.lowercased().filter { !$0.isWhitespace }.hasPrefix(key)
+        || site.keywords.contains { $0.hasPrefix(key) })
+    }
+  }
+
+  mutating func enterSite(_ site: RadiusAddressFieldSite, method: String = "tab") -> RadiusNativeOmniboxInputEvent {
+    siteTrigger = userTypedRawValue
+    activeSite = site
+    scope = .init(keyword: "site:" + site.id, label: "Search " + site.name, placeholder: "Search " + site.name)
+    keywordModeEntryMethod = method
+    return editSite(query: "", scopeChanged: true)
+  }
+
+  private mutating func editSite(query: String, scopeChanged: Bool) -> RadiusNativeOmniboxInputEvent {
+    rawValue = rawValue(forDisplayValue: query)
+    userTypedRawValue = rawValue
+    inlineCompletionValue = nil
+    confirmedTabSwitchIdentity = nil
+    previewingSelection = false
+    suggestions = (activeSite?.recent ?? []).filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+      .enumerated().map { .init(id: "site-recent:" + String($0.offset), title: $0.element,
+        fillIntoEdit: $0.element, type: "site-search-recent") }
+    selectedIndex = nil
+    selectionHighlightVisible = false
+    return .init(promptId: promptId, value: rawValue, type: "input", scopeActive: true, scope: scope,
+      keywordModeEntryMethod: keywordModeEntryMethod, scopeChanged: scopeChanged)
+  }
+
   private let allowsZeroPrefixResults: Bool
   private let defaultActions: [RadiusNativeOmniboxSuggestion]
   private var suggestedSites: [RadiusNativeOmniboxSuggestion] = []
@@ -467,6 +536,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   private var inlineCompletionValue: String?
 
   public init(request: RadiusNativeOmniboxShowRequest, allowsZeroPrefixResults: Bool = false) {
+    siteSearch = request.siteSearch
     actionsAvailable = request.actions != nil
     actions = Array((request.actions ?? []).filter(\.isCommandAction).prefix(Self.maximumActions))
     actionsTabEnabled = request.actionsTabEnabled == true
@@ -523,6 +593,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
 
   @discardableResult
   public mutating func apply(_ update: RadiusNativeOmniboxUpdateRequest) -> Bool {
+    if activeSite != nil { return false }
     if let child = update.subaction {
       guard isActionsMode, !subactionPath.isEmpty, child == subactionRequest else { return false }
       let selectedId = selectedSuggestion?.id
@@ -593,6 +664,10 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     displayValue: String,
     preventInlineAutocomplete: Bool = false
   ) -> RadiusNativeOmniboxInputEvent {
+    if activeSite != nil { return editSite(query: displayValue, scopeChanged: false) }
+    if siteSearch?.space == true, !preventInlineAutocomplete, displayValue == userTypedRawValue + " ", let site = matchingSite, site.keywords.contains(userTypedRawValue.lowercased()) {
+      return enterSite(site, method: "space-at-end")
+    }
     if isActionsMode {
       rawValue = "> " + displayValue
       userTypedRawValue = rawValue
@@ -793,7 +868,9 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     let previousDisplay = displayValue
     scope = nil
     keywordModeEntryMethod = nil
-    let nextRaw = preservingDisplayValue ? previousDisplay : ""
+    let nextRaw = preservingDisplayValue ? previousDisplay : (activeSite == nil ? "" : siteTrigger)
+    if activeSite != nil { suggestions = []; activeSite = nil }
+    siteTrigger = ""
     rawValue = nextRaw
     userTypedRawValue = nextRaw
     selectedIndex = nil
@@ -865,6 +942,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   }
 
   public func submitResponse(commandHeld: Bool = false) -> RadiusNativeOmniboxResponse? {
+    if let site = activeSite { return .init(action: "submit", value: displayValue, siteId: site.id) }
     let selected = selectedSuggestion
     if selected?.subaction != nil { return nil }
     if isActionsMode && (selected?.isCommandAction != true || selected?.actionDisabledReason != nil) { return nil }

@@ -3,25 +3,28 @@ import CoreGraphics
 /// Sidebar-first browser presentation. Committed tabs and viewports remain
 /// engine-owned; this contract supplies only native chrome rectangles.
 enum RadiusNativeSidebarBrowserGeometry {
+  static let navigationCenterY: CGFloat = 24
   static let headerHeight: CGFloat = 88
   static let footerHeight: CGFloat = 44
 
-  static func address(sidebarWidth: CGFloat) -> CGRect {
+  static func address(sidebarWidth: CGFloat, sidebarOnRight: Bool = false, floating: Bool = false) -> CGRect {
     // Use the same asymmetric content margins as pinned tiles and ordinary
     // rows. The floating card's window inset is applied separately to the
     // entire sidebar; it must not become extra trailing padding here.
-    let metrics = RadiusNativeTabMetrics.radiusDefaults
+    let metrics = RadiusNativeTabStyle.radius.metrics(sidebarWidth: sidebarWidth, sidebarOnRight: sidebarOnRight, floating: floating)
     let left = CGFloat(metrics.normalLeftInset)
     let right = CGFloat(metrics.normalRightInset)
     return CGRect(x: left, y: 46, width: max(0, sidebarWidth - left - right), height: 36)
   }
 
-  static func navigation(sidebarWidth: CGFloat) -> CGRect {
-    // Lower the controls slightly toward the traffic-light centerline without
-    // moving the address field or changing the native button hit targets.
-    let left: CGFloat = 82
-    return CGRect(x: left, y: 12,
-      width: max(0, address(sidebarWidth: sidebarWidth).maxX - left), height: 28)
+  static func navigation(sidebarWidth: CGFloat, sidebarOnRight: Bool = false, floating: Bool = false,
+    hasWindowButtons: Bool = false) -> CGRect {
+    let field = address(sidebarWidth: sidebarWidth, sidebarOnRight: sidebarOnRight, floating: floating)
+    // The left titlebar buttons end at 76pt. Leave a gap before Back.
+    let withLights = hasWindowButtons && !sidebarOnRight
+    let left = withLights ? 82 : field.minX
+    let height: CGFloat = 32
+    return CGRect(x: left, y: navigationCenterY - height / 2, width: max(0, field.maxX - left), height: height)
   }
 
   static func splitToolbar(address: CGRect, close: Bool) -> RadiusNativeToolbarGeometryLayout {
@@ -39,8 +42,8 @@ enum RadiusNativeSidebarBrowserGeometry {
       diffControlFrame: nil, closeSplitControlFrame: closeFrame)
   }
 
-  static func toolbar(sidebarWidth: CGFloat, origin: CGPoint = .zero) -> RadiusNativeToolbarGeometryLayout {
-    let field = address(sidebarWidth: sidebarWidth).offsetBy(dx: origin.x, dy: origin.y)
+  static func toolbar(sidebarWidth: CGFloat, sidebarOnRight: Bool = false, floating: Bool = false, origin: CGPoint = .zero) -> RadiusNativeToolbarGeometryLayout {
+    let field = address(sidebarWidth: sidebarWidth, sidebarOnRight: sidebarOnRight, floating: floating).offsetBy(dx: origin.x, dy: origin.y)
     return .init(omniboxSurfaceFrame: field,
       omniboxActivationFrame: CGRect(x: field.minX, y: field.minY,
         width: max(0, field.width - 60), height: field.height),

@@ -139,8 +139,19 @@ const cachedFontFamilies = new Map<string, string>()
 let turnLayoutPlanCache = new WeakMap<object, Map<string, ChatTurnLayoutPlan>>()
 const structuralTurnLayoutPlanCache = new Map<string, ChatTurnLayoutPlan>()
 const STRUCTURAL_TURN_LAYOUT_PLAN_CACHE_MAX_ENTRIES = 256
-const structuralUserMessageHeightCache = new Map<string, number>()
-const STRUCTURAL_USER_MESSAGE_HEIGHT_CACHE_MAX_ENTRIES = 2_048
+// A sequential pass over a long transcript evicts the next entry from a
+// bounded string-keyed LRU. Keep just the latest measurement per live entry.
+type UserHeightMeasurement = {
+  width: number
+  text: string
+  html: boolean
+  attachments: number
+  intraTurn: boolean
+  measurer: ChatTextMeasurer
+  fontFamily: string
+  height: number
+}
+let userHeights = new WeakMap<ChatUserMessageLayoutInput, UserHeightMeasurement>()
 let textMeasurerIds = new WeakMap<ChatTextMeasurer, number>()
 let nextTextMeasurerId = 1
 
@@ -151,7 +162,7 @@ export function invalidateChatTurnLayoutCaches(): void {
   cachedFontFamilies.clear()
   turnLayoutPlanCache = new WeakMap()
   structuralTurnLayoutPlanCache.clear()
-  structuralUserMessageHeightCache.clear()
+  userHeights = new WeakMap()
   textMeasurerIds = new WeakMap()
   nextTextMeasurerId = 1
 }
@@ -322,6 +333,15 @@ function userAttachmentCount(input: ChatUserMessageLayoutInput): number {
     + (input.pageReferences?.length ?? 0)
 }
 
+function userTextWidth(viewportWidth: number): number {
+  const rowWidth = resolveInlineChatTranscriptRowWidth(viewportWidth)
+  const bubbleWidth = Math.min(
+    CHAT_INLINE_USER_BUBBLE_MAX_WIDTH_PX,
+    Math.max(1, rowWidth - 10),
+  )
+  return Math.max(1, bubbleWidth - CHAT_INLINE_USER_BUBBLE_HORIZONTAL_PADDING_PX)
+}
+
 /**
  * Deterministic height of the inline read-only user bubble, including the
  * always-present timestamp/copy/edit action row. This mirrors UserMessage's
@@ -332,12 +352,7 @@ export function layoutChatUserMessageHeight(
   viewportWidth: number,
   options: BuildChatUserMessageLayoutOptions = {},
 ): number {
-  const rowWidth = resolveInlineChatTranscriptRowWidth(viewportWidth)
-  const bubbleWidth = Math.min(
-    CHAT_INLINE_USER_BUBBLE_MAX_WIDTH_PX,
-    Math.max(1, rowWidth - 10),
-  )
-  const textWidth = Math.max(1, bubbleWidth - CHAT_INLINE_USER_BUBBLE_HORIZONTAL_PADDING_PX)
+  const textWidth = userTextWidth(viewportWidth)
   const measurer = options.measurer ?? getBrowserChatTextMeasurer()
   const fontFamily = options.fontFamily ?? cssFontFamily('--radius-font-sans', 'Arial, sans-serif')
   const text = visibleUserText(input).trim() || ' '
@@ -373,30 +388,18 @@ export function getCachedChatUserMessageHeight(
 ): number {
   const measurer = options.measurer ?? getBrowserChatTextMeasurer()
   const fontFamily = options.fontFamily ?? cssFontFamily('--radius-font-sans', 'Arial, sans-serif')
-  const key = [
-    Math.max(1, Math.round(viewportWidth)),
-    options.intraTurn === true ? 1 : 0,
-    textMeasurerId(measurer),
-    fontFamily,
-    visibleUserText(input),
-    userAttachmentCount(input),
-  ].join('\u0000')
-  const cached = structuralUserMessageHeightCache.get(key)
-  if (cached !== undefined) {
-    structuralUserMessageHeightCache.delete(key)
-    structuralUserMessageHeightCache.set(key, cached)
-    return cached
+  const width = userTextWidth(viewportWidth)
+  const attachments = userAttachmentCount(input)
+  const intraTurn = options.intraTurn === true
+  const html = input.contentAsHTML === true
+  const previous = userHeights.get(input)
+  if (previous && previous.width === width && previous.text === input.text && previous.html === html
+    && previous.attachments === attachments && previous.intraTurn === intraTurn
+    && previous.fontFamily === fontFamily && previous.measurer === measurer) {
+    return previous.height
   }
-  const height = layoutChatUserMessageHeight(input, viewportWidth, {
-    ...options,
-    measurer,
-    fontFamily,
-  })
-  structuralUserMessageHeightCache.set(key, height)
-  if (structuralUserMessageHeightCache.size > STRUCTURAL_USER_MESSAGE_HEIGHT_CACHE_MAX_ENTRIES) {
-    const oldest = structuralUserMessageHeightCache.keys().next().value
-    if (oldest !== undefined) structuralUserMessageHeightCache.delete(oldest)
-  }
+  const height = layoutChatUserMessageHeight(input, viewportWidth, { intraTurn, measurer, fontFamily })
+  userHeights.set(input, { width, text: input.text, html, attachments, intraTurn, measurer, fontFamily, height })
   return height
 }
 
@@ -532,6 +535,9 @@ function splitMarkdownBlocks(markdown: string): MarkdownBlock[] {
 
 function splitWrapUnits(text: string): string[] {
   if (!text) return []
+  // For plain alphanumeric words and spaces these are the same wrap units
+  // as the word segmenter. Keep Unicode and punctuation on its full path.
+  if (!/[^a-zA-Z0-9 ]/.test(text)) return text.match(/[a-zA-Z0-9]+| +/g) ?? []
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
     cachedWordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' })
     return Array.from(cachedWordSegmenter.segment(text), (part) => part.segment)

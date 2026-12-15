@@ -100,7 +100,7 @@ test('presentation does not release a live burst hold or allocate after disposal
   assert.equal(f.guests.size, 1)
 })
 
-test('production refill scheduler yields after presentation without waiting two seconds', async t => {
+test('production refill scheduler waits briefly after presentation without waiting two seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture(true)
   f.port.schedule = undefined
@@ -113,8 +113,33 @@ test('production refill scheduler yields after presentation without waiting two 
   assert.equal(f.guests.size, 1)
   f.events.emit('presented')
   assert.equal(f.guests.size, 1, 'allocation must not happen in the frame callback')
-  await new Promise<void>(resolve => setImmediate(resolve))
+  t.mock.timers.tick(49)
+  assert.equal(f.guests.size, 1, 'allocation stays out of the immediate post-creation busy window')
+  t.mock.timers.tick(1)
   assert.equal(f.guests.size, 2)
+  f.service.dispose()
+})
+
+test('burst hold cancelling a queued 50 ms refill creates no surface and still refills after 50 ms on release', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(true)
+  f.port.schedule = undefined
+  f.service.refresh()
+  t.mock.timers.tick(250)
+  const id = [...f.guests.keys()][0]
+  assert(id)
+  f.ready(id)
+  assert.equal(f.service.promote({}), true)
+  f.events.emit('presented')
+  t.mock.timers.tick(20)
+  f.service.hold('burst')
+  t.mock.timers.tick(200)
+  assert.equal(f.guests.size, 1, 'cancelling the 50 ms timer must not allocate a surface')
+  f.service.release('burst')
+  t.mock.timers.tick(49)
+  assert.equal(f.guests.size, 1)
+  t.mock.timers.tick(1)
+  assert.equal(f.guests.size, 2, 'releasing the burst hold must still use the 50 ms refill timer, not 2,000 ms')
   f.service.dispose()
 })
 

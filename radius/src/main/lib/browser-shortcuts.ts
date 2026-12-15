@@ -88,7 +88,7 @@ let resolveMainHandler: RegisterBrowserShortcutsOptions['resolveMainHandler']
 let extensionCommandShortcutProvider: ExtensionCommandShortcutProvider | null = null
 let unsubscribeKeybindingsChanged: (() => void) | null = null
 let unsubscribeSplitPaneScope: (() => void) | null = null
-const registeredAccelerators = new Map<string, BrowserShortcutId>()
+const registeredAccelerators = new Map<string, { id: BrowserShortcutId }>()
 const registeredExtensionAccelerators = new Set<string>()
 const SIDEBAR_DRAG_DEBUG_MARKER_ACCELERATOR = 'CommandOrControl+A'
 let sidebarDragDebugMarkerShortcutRegistered = false
@@ -239,10 +239,11 @@ function unregisterAll(): void {
   unsubscribeKeybindingsChanged = null
   unregisterSidebarDragDebugMarkerShortcut()
   unregisterExtensionCommandShortcuts()
-  for (const accelerator of registeredAccelerators.keys()) {
+  const accelerators = [...registeredAccelerators.keys()]
+  registeredAccelerators.clear()
+  for (const accelerator of accelerators) {
     safeUnregister(accelerator)
   }
-  registeredAccelerators.clear()
   clearShortcutRegistrationStatuses()
 }
 
@@ -372,13 +373,13 @@ function updateRegistration(): void {
         registration: entry.registration ?? null,
       })),
     registeredZoomAccelerators: [...registeredAccelerators.entries()]
-      .filter(([, id]) => shouldLogShortcutDebug(id))
-      .map(([accelerator, id]) => ({ accelerator, id })),
+      .filter(([, registration]) => shouldLogShortcutDebug(registration.id))
+      .map(([accelerator, registration]) => ({ accelerator, id: registration.id })),
   })
-  for (const [accelerator, id] of [...registeredAccelerators.entries()]) {
+  for (const [accelerator, { id }] of [...registeredAccelerators.entries()]) {
     if (!focusedIsBrowserShell || desired.get(accelerator) !== id) {
-      safeUnregister(accelerator)
       registeredAccelerators.delete(accelerator)
+      safeUnregister(accelerator)
       setShortcutRegistrationStatus(id, { registered: false })
     }
   }
@@ -391,7 +392,7 @@ function updateRegistration(): void {
     ShortcutRegistrationAttemptStatus
   >()
   for (const [accelerator, id] of desired.entries()) {
-    if (registeredAccelerators.get(accelerator) === id) {
+    if (registeredAccelerators.get(accelerator)?.id === id) {
       noteShortcutRegistrationStatus(registrationStatuses, id, { registered: true })
       continue
     }
@@ -410,17 +411,25 @@ function updateRegistration(): void {
       if (shouldLogShortcutDebug(id)) {
         logShortcutDebug('registration.attempt', { id, accelerator })
       }
+      const registration = { id }
       const registered = globalShortcut.register(accelerator, () => {
+        // A queued callback may outlive unregister, even if the same command
+        // and accelerator have since been registered again.
+        if (registeredAccelerators.get(accelerator) !== registration) return
+        // Focus may already be gone before the blur notification retires us.
+        // Capture the current owner before dispatch can preempt a native popup.
+        const targetWindow = getBrowserShortcutKeyboardScopeWindow()
+        if (!targetWindow) return
         if (shouldLogShortcutDebug(id)) {
           logShortcutDebug('globalShortcut.fire', { id, accelerator })
         }
-        dispatchShortcut(id)
+        dispatchShortcut(id, { targetWindow })
       })
       if (shouldLogShortcutDebug(id)) {
         logShortcutDebug('registration.result', { id, accelerator, registered })
       }
       if (registered) {
-        registeredAccelerators.set(accelerator, id)
+        registeredAccelerators.set(accelerator, registration)
         noteShortcutRegistrationStatus(registrationStatuses, id, { registered: true })
       } else {
         noteShortcutRegistrationStatus(registrationStatuses, id, {

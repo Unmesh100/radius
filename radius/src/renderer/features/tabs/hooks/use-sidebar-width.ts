@@ -16,6 +16,7 @@ import {
 } from '@renderer/features/tabs/lib/sidebar-width'
 
 type SidebarResizeSession = {
+  direction: number
   latestWidth: number
   pointerId: number
   rafId: number | null
@@ -23,7 +24,7 @@ type SidebarResizeSession = {
   startWidth: number
 }
 
-export function useSidebarWidth(): {
+export function useSidebarWidth(sidebarOnRight = false): {
   handleResizePointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
   isResizingSidebar: boolean
   setSidebarWidth: Dispatch<SetStateAction<number>>
@@ -72,7 +73,7 @@ export function useSidebarWidth(): {
     const session = resizeStateRef.current
     if (!session || event.pointerId !== session.pointerId) return
     const delta = event.clientX - session.startClientX
-    session.latestWidth = clampSidebarWidth(session.startWidth + delta, sidebarMinimumWidth)
+    session.latestWidth = clampSidebarWidth(session.startWidth + session.direction * delta, sidebarMinimumWidth)
     if (session.rafId !== null) return
     session.rafId = window.requestAnimationFrame(() => {
       session.rafId = null
@@ -101,6 +102,7 @@ export function useSidebarWidth(): {
       if (event.button !== 0) return
       event.preventDefault()
       resizeStateRef.current = {
+        direction: sidebarOnRight ? -1 : 1,
         latestWidth: sidebarWidth,
         pointerId: event.pointerId,
         rafId: null,
@@ -114,7 +116,7 @@ export function useSidebarWidth(): {
       document.body.style.cursor = 'col-resize'
       document.body.style.userSelect = 'none'
     },
-    [handleResizePointerEnd, handleResizePointerMove, sidebarWidth],
+    [handleResizePointerEnd, handleResizePointerMove, sidebarWidth, sidebarOnRight],
   )
 
   useEffect(() => {

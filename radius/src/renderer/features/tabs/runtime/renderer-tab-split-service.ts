@@ -1,3 +1,4 @@
+import { splitPaneFocusTarget, type SplitPaneFocusDirection } from '@shared/tabs/split-pane-layout'
 import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
 import { rendererContentFullscreenStore } from '@renderer/features/native-shell/renderer-content-fullscreen-store'
 import { isChatCreationUrl } from '@shared/chat/chat-creation-seed'
@@ -13,7 +14,6 @@ import {
   findLeaf,
   findSlotContainingCell,
   findSlotContainingTab,
-  flattenLeaves,
   focusedLeaf,
   visibleTabIds,
   type SplitDirection,
@@ -627,25 +627,23 @@ export class RendererTabSplitService {
     return await binding.closeTab(tabId, nativeSnapshot.layoutRevision)
   }
 
-  readonly focusAdjacentSplitPane = async (direction: 'previous' | 'next'): Promise<void> => {
-    const binding = this.binding
-    if (!binding || !this.owner) return
+  readonly focusAdjacentSplitPane = async (direction: SplitPaneFocusDirection): Promise<void> => {
     // Main registration is not the only entry point: pages can forward keys
     // (including delayed fallbacks), and menus/legacy handlers call us too.
     // Check live semantic fullscreen before preparing or activating a guest.
     if (rendererContentFullscreenStore.getSnapshot()) return
     // Resolve on every key press, not from a React render closure: repeated
     // commands can arrive before the previous activation has rendered.
-    const snapshot = binding.workspaceModel.getLatest()
-    if (snapshot.activeTabId === null) return
-    const slot = findSlotContainingTab(snapshot.splits, snapshot.activeTabId)
-    if (!slot || slot.id !== snapshot.splits.activeSlotId) return
-    // Native tree order is left-to-right, then top-to-bottom for nested splits.
-    // Never use tab-strip order or leave the current split at either edge.
-    const leaves = flattenLeaves(slot.root)
-    const index = leaves.findIndex(leaf => leaf.tabId === snapshot.activeTabId)
-    const target = leaves[index + (direction === 'previous' ? -1 : 1)]
-    if (index < 0 || !target) return
+    if (isMainOwnedWindow()) {
+      await getMainWindowClient().execute({ type: 'capability', capability: 'splits', command: 'focus-adjacent', argument: direction })
+      return
+    }
+    const binding = this.binding
+    if (!binding || !this.owner) return
+    const { splits, activeTabId } = binding.workspaceModel.getLatest()
+    const slot = splits.slots.find(slot => slot.id === splits.activeSlotId)
+    const target = slot && splitPaneFocusTarget(slot.root, activeTabId, direction)
+    if (!target) return
     await this.focusSplitCell(target.id)
   }
 

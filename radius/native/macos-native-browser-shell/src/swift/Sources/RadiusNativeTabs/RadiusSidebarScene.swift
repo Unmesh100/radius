@@ -53,7 +53,7 @@ public enum RadiusSidebarSceneBuilder {
     previewEmptyGroupIds: Set<String> = [],
     clearTabsPending: Bool = false
   ) -> RadiusSidebarScene {
-    let metrics = style.metrics(sidebarWidth: state.sidebarWidth)
+    let metrics = style.metrics(sidebarWidth: state.sidebarWidth, sidebarOnRight: state.sidebarOnRight, floating: state.sidebarCollapsed)
     let contentWidth = CGFloat(metrics.sidebarWidth)
     // The sidebar supplies its own section geometry and group surfaces. Avoid
     // constructing the intermediate scene's unused primitives and surfaces.
@@ -110,12 +110,10 @@ public enum RadiusSidebarSceneBuilder {
       title: String = "",
       sectionId: String? = nil,
       collapsed: Bool = false,
-      enabled: Bool = true,
-      leftInset: Double? = nil,
-      rightInset: Double? = nil
+      enabled: Bool = true
     ) {
-      let left = CGFloat(leftInset ?? metrics.normalLeftInset)
-      let right = CGFloat(rightInset ?? metrics.normalRightInset)
+      let left = CGFloat(metrics.normalLeftInset)
+      let right = CGFloat(metrics.normalRightInset)
       chromeItems.append(
         RadiusSidebarChromeItem(
           id: id,
@@ -184,9 +182,7 @@ public enum RadiusSidebarSceneBuilder {
       kind: .tabsHeader,
       height: metrics.tabsHeaderHeight,
       title: "Tabs",
-      enabled: !clearTabsPending && hasClearableTabs(in: state),
-      leftInset: 0,
-      rightInset: 0
+      enabled: !clearTabsPending && hasClearableTabs(in: state)
     )
     y += CGFloat(metrics.rowSpacing)
 

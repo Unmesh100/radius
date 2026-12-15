@@ -79,6 +79,8 @@ export interface StreamingSessionTtftMetrics {
 
 export interface StreamingSessionState<TMessage = ChatMessageLike> {
   messages: TMessage[]
+  /** Local publication only. The prefix is valid against exactly one prior revision. */
+  messageChange?: { revision: number; previous?: number; start: number }
   isStreaming: boolean
   error: Error | null
   status: StreamingSessionStatus
@@ -235,13 +237,8 @@ class StreamingSessionServiceImpl<
   private titleGenerator: TitleGenerator
   private syncBus: ChatSyncBusImpl
 
-  // Batching state
-  private pendingUpdates = new Map<string, {
-    messages?: TMessage[]
-    timer: ReturnType<typeof setTimeout> | null
-    batchCount: number
-    runToken?: AbortController
-  }>()
+  // Unique across sessions, including a cleared and re-created session.
+  private nextMessageRevision = 1
 
   constructor(options: StreamingSessionServiceOptions<TMessage, TMetadata>) {
     this.transport = options.transport
@@ -387,6 +384,7 @@ class StreamingSessionServiceImpl<
 
       if (payload.messages !== undefined) {
         newState.messages = payload.messages as unknown as TMessage[]
+        newState.messageChange = { revision: this.nextMessageRevision++, start: 0 }
         stateChanged = true
       }
 
@@ -466,9 +464,20 @@ class StreamingSessionServiceImpl<
     })
   }
 
-  private updateState(session: StreamingSession<TMessage>, update: Partial<StreamingSessionState<TMessage>>): void {
+  private updateState(
+    session: StreamingSession<TMessage>,
+    update: Partial<StreamingSessionState<TMessage>>,
+    start = 0,
+  ): void {
+    if (update.messages) {
+      update.messageChange = {
+        revision: this.nextMessageRevision++,
+        previous: session.state.messageChange?.revision,
+        start,
+      }
+    }
     session.state = { ...session.state, ...update }
-    this.telemetry.onTtftUpdate?.(session.state.ttftMetrics)
+    if (update.ttftMetrics !== undefined) this.telemetry.onTtftUpdate?.(session.state.ttftMetrics)
     this.notifyListeners(session)
     this.broadcastState(session, update)
   }
@@ -480,82 +489,6 @@ class StreamingSessionServiceImpl<
    */
   private playCompletionSoundIfEnabled(): void {
     this.telemetry.playCompletionSound?.()
-  }
-
-  /**
-   * Batched update for high-frequency streaming updates (messages only)
-   * Collects updates and flushes them at ~60fps to reduce React re-renders
-   */
-  private updateMessagesBatched(
-    session: StreamingSession<TMessage>,
-    messages: TMessage[],
-    runToken?: AbortController,
-  ): void {
-    const key = this.getKey(session.scopeId, session.id)
-    let pending = this.pendingUpdates.get(key)
-    
-    if (!pending) {
-      pending = { messages: undefined, timer: null, batchCount: 0, runToken: undefined }
-      this.pendingUpdates.set(key, pending)
-    }
-    
-    // Store latest messages
-    pending.messages = messages
-    pending.runToken = runToken
-    pending.batchCount++
-    
-    // Force flush if batch is too large
-    if (pending.batchCount >= MAX_BATCH_SIZE) {
-      this.flushBatchedUpdates(session, key, runToken)
-      return
-    }
-    
-    // Schedule flush if not already scheduled
-    if (!pending.timer) {
-      pending.timer = setTimeout(() => {
-        this.flushBatchedUpdates(session, key)
-      }, BATCH_INTERVAL_MS)
-    }
-  }
-
-  private flushBatchedUpdates(
-    session: StreamingSession<TMessage>,
-    key: string,
-    runToken?: AbortController,
-  ): void {
-    const pending = this.pendingUpdates.get(key)
-    if (!pending || !pending.messages) return
-
-    const pendingRunToken = runToken ?? pending.runToken
-    if (pendingRunToken && session.abortController !== pendingRunToken) {
-      if (pending.timer) {
-        clearTimeout(pending.timer)
-      }
-      pending.messages = undefined
-      pending.timer = null
-      pending.batchCount = 0
-      pending.runToken = undefined
-      return
-    }
-    
-    // Clear timer
-    if (pending.timer) {
-      clearTimeout(pending.timer)
-    }
-    
-    // Apply the batched update, preserving any mid-turn injected user messages
-    // (the streaming rebuild works from a frozen snapshot and would otherwise
-    // drop them). No-op when nothing was injected.
-    const messages = this.withInjectedMessages(session, pending.messages)
-    session.state = { ...session.state, messages }
-    this.notifyListeners(session)
-    this.broadcastState(session, { messages })
-    
-    // Reset batch state
-    pending.messages = undefined
-    pending.timer = null
-    pending.batchCount = 0
-    pending.runToken = undefined
   }
 
   /**
@@ -573,32 +506,9 @@ class StreamingSessionServiceImpl<
   }
 
   /**
-   * Merge mid-turn injected user messages into a message list, skipping any
-   * already present by id, appending the rest at the end. No-op when none.
-   */
-  private withInjectedMessages(session: StreamingSession<TMessage>, messages: TMessage[]): TMessage[] {
-    const injected = session.injectedUserMessages
-    if (!injected || injected.length === 0) return messages
-    // Dedup by id, but only consider defined ids — otherwise an undefined id in
-    // `messages` would land in the Set and cause any injected message that also
-    // lacks an id to be dropped as a false "already present". An injected message
-    // without an id is always kept.
-    const present = new Set(
-      messages
-        .map((message) => (message as { id?: string }).id)
-        .filter((id): id is string => id !== undefined),
-    )
-    const missing = injected.filter((message) => {
-      const id = (message as { id?: string }).id
-      return id === undefined || !present.has(id)
-    })
-    return missing.length === 0 ? messages : [...messages, ...missing]
-  }
-
-  /**
    * Inject a user message into a conversation while a turn is streaming (e.g. a
    * steer). Unlike setMessages, the message is tracked so the streaming rebuild
-   * cannot clobber it (see withInjectedMessages / flushBatchedUpdates) and it
+   * cannot clobber it (see processChunkStream) and it
    * persists with the conversation on stream end. This is the durable, service-
    * owned home for a mid-turn user message — parallel to sendMessage's optimistic
    * user-message add, but for an already-running turn.
@@ -611,7 +521,7 @@ class StreamingSessionServiceImpl<
       metadata: input.metadata as TMetadata | undefined,
     })
     session.injectedUserMessages = [...(session.injectedUserMessages ?? []), userMessage]
-    this.updateState(session, { messages: [...session.state.messages, userMessage] })
+    this.updateState(session, { messages: [...session.state.messages, userMessage] }, session.state.messages.length)
     return userMessage
   }
 
@@ -1003,7 +913,7 @@ class StreamingSessionServiceImpl<
       }
     }
     let messagesWithUser = [...baseMessages, userMessage]
-    const activeTurnIndex = this.getUserTurnIndex(messagesWithUser)
+    let activeTurnIndex = this.getUserTurnIndex(messagesWithUser)
     session.providerContextState = null
     this.updateContextState(session, messagesWithUser, { skipCompaction: true })
     const setLifecyclePhase = (phase: Exclude<StreamingSessionLifecyclePhase, 'idle'>) => {
@@ -1063,7 +973,7 @@ class StreamingSessionServiceImpl<
         firstChunkTimestamp: null,
         ttftMs: null,
       },
-    })
+    }, baseMessages === session.state.messages ? baseMessages.length : 0)
 
     // Generate title immediately when first user message is sent (don't wait for response)
     this.maybeGenerateTitleAsync(session, messagesWithUser)
@@ -1147,7 +1057,25 @@ class StreamingSessionServiceImpl<
       setLifecyclePhase('streaming')
 
       if (typeof this.transport.sendEvents === 'function') {
-        const chunks = await this.transport.sendEvents(request, { signal: abortController.signal })
+        const chunks = await this.transport.sendEvents(request, {
+          signal: abortController.signal,
+          onTurnAssigned: (id, turnId, index) => {
+            if (session.abortController !== abortController || userMessage.id !== id) return
+            const position = session.state.messages.findIndex(message => message.id === id)
+            if (position < 0) return
+            activeTurnIndex = index
+            const messages = session.state.messages.slice()
+            const current = messages[position]
+            messages[position] = { ...current, metadata: { ...current.metadata, turnId, activeTurnIndex } }
+            // Injected steers belong to the published state, but are reconciled
+            // separately when the provider starts streaming.
+            messagesWithUser = session.state.messages === messagesWithUser
+              ? messages : [...baseMessages, messages[position]]
+            this.updateState(session, {
+              messages, lifecycle: { ...session.state.lifecycle, activeTurnIndex },
+            }, position)
+          },
+        })
         options?.onAccepted?.()
         await this.processChunkStream(
           session,
@@ -1273,8 +1201,15 @@ class StreamingSessionServiceImpl<
     initialMessages: TMessage[],
     isCurrentRun: () => boolean = () => true,
   ): Promise<void> {
-    const runToken = session.abortController ?? undefined
-    let currentMessages = [...initialMessages]
+    // Only this run writes the working array. Publish once per batch, so
+    // neither a superseded timer nor another turn can flush this run's edits.
+    const currentMessages = initialMessages.slice()
+    let published = initialMessages
+    let injected: TMessage[] | undefined
+    let missing: TMessage[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let firstChanged = Infinity
+    let batchSize = 0
     let assistantMessage: TMessage | null = null
     let currentTextSegment: { id: string; text: string } | null = null
     let messageMetadata: TMetadata | undefined
@@ -1290,26 +1225,48 @@ class StreamingSessionServiceImpl<
       return assistantMessage
     }
 
-    // Helper to update messages array with current assistant message
-    // Uses batched updates during streaming for better performance
+    const flush = () => {
+      clearTimeout(timer)
+      timer = undefined
+      if (!batchSize || !isCurrentRun()) return
+      // A restore, replacement or injected message can change the base
+      // between chunks. Fall back to a complete publication in that case.
+      const start = session.state.messages === published ? firstChanged : 0
+      const messages = currentMessages.slice()
+      for (let i = firstChanged; i < messages.length; i++) {
+        const message = messages[i]
+        if (assistantMessage && message.parts === assistantMessage.parts) {
+          // Keep the working prefix detached too. An appended message can
+          // move the writer past this row before the next publication.
+          messages[i] = { ...message, parts: message.parts.slice() }
+          currentMessages[i] = messages[i]
+        }
+      }
+      // Steers are appended outside the provider stream. Their identities
+      // only need reconciling when a steer or a provider message is added.
+      if (injected !== session.injectedUserMessages) {
+        injected = session.injectedUserMessages
+        missing = injected?.filter(entry => entry.id === undefined || !currentMessages.some(m => m.id === entry.id)) ?? []
+      }
+      for (const message of missing) messages.push(message)
+      published = messages
+      batchSize = 0
+      firstChanged = Infinity
+      this.updateState(session, { messages: published }, start)
+    }
+    const schedule = (index: number) => {
+      firstChanged = Math.min(firstChanged, index)
+      if (++batchSize >= MAX_BATCH_SIZE) flush()
+      else timer ??= setTimeout(flush, BATCH_INTERVAL_MS)
+    }
     const updateMessagesWithAssistant = () => {
       if (!assistantMessage) return
-      
-      const lastIsAssistant = currentMessages[currentMessages.length - 1]?.role === 'assistant'
-      if (lastIsAssistant) {
-        currentMessages = [
-          ...currentMessages.slice(0, -1),
-          { ...assistantMessage },
-        ]
-      } else {
-        currentMessages = [...currentMessages, { ...assistantMessage }]
-      }
-      // Use batched updates during streaming for better performance
-      if (isCurrentRun()) {
-        this.updateMessagesBatched(session, currentMessages, runToken)
-      }
+      const index = currentMessages.at(-1)?.role === 'assistant' ? currentMessages.length - 1 : currentMessages.length
+      currentMessages[index] = { ...assistantMessage }
+      schedule(index)
     }
 
+    try {
       for await (const chunk of chunks) {
         if (!isCurrentRun()) {
           return
@@ -1450,12 +1407,14 @@ class StreamingSessionServiceImpl<
 
           case 'append-message': {
             const appendChunk = chunk as unknown as { message: TMessage }
+            flush()
             if (appendChunk.message.role === 'user') {
               assistantMessage = null
               currentTextSegment = null
             }
-            currentMessages = [...currentMessages, appendChunk.message]
-            this.updateMessagesBatched(session, currentMessages, runToken)
+            currentMessages.push(appendChunk.message)
+            injected = undefined
+            schedule(currentMessages.length - 1)
             break
           }
 
@@ -1464,12 +1423,11 @@ class StreamingSessionServiceImpl<
             const msgIndex = currentMessages.findIndex(m => m.id === updateChunk.message.id)
             if (msgIndex >= 0) {
               TokenCounterService.invalidateCache(updateChunk.message.id)
-              currentMessages = [
-                ...currentMessages.slice(0, msgIndex),
-                { ...currentMessages[msgIndex], ...updateChunk.message },
-                ...currentMessages.slice(msgIndex + 1),
-              ]
-              this.updateMessagesBatched(session, currentMessages, runToken)
+              currentMessages[msgIndex] = { ...currentMessages[msgIndex], ...updateChunk.message }
+              schedule(msgIndex)
+              // An authoritative turn assignment has to survive a stop or
+              // transport error before the next batched text publication.
+              if (typeof updateChunk.message.metadata?.activeTurnIndex === 'number') flush()
             }
             break
           }
@@ -1498,9 +1456,7 @@ class StreamingSessionServiceImpl<
         }
       }
 
-      // Flush any pending batched updates before completing
-      const key = this.getKey(session.scopeId, session.id)
-      this.flushBatchedUpdates(session, key, runToken)
+      flush()
       if (!isCurrentRun()) {
         return
       }
@@ -1582,6 +1538,11 @@ class StreamingSessionServiceImpl<
         status: 'ready',
         lifecycle: createIdleLifecycle(),
       })
+    } finally {
+      // An error can skip the final publication above. flush() clears the
+      // timer and checks ownership before publishing the pending batch.
+      if (timer !== undefined) flush()
+    }
   }
 
   /**
@@ -1697,16 +1658,9 @@ class StreamingSessionServiceImpl<
     for (const session of this.sessions.values()) {
       if (session.abortController) {
         session.abortController.abort()
+        session.abortController = null
       }
     }
-
-    // Clear pending batch timers
-    for (const pending of this.pendingUpdates.values()) {
-      if (pending.timer) {
-        clearTimeout(pending.timer)
-      }
-    }
-    this.pendingUpdates.clear()
 
     // Cleanup sync subscriptions
     for (const unsubscribe of this.syncUnsubscribers.values()) {

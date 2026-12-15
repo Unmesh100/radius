@@ -76,11 +76,11 @@ final class RadiusNativeSidebarHeaderWindowDragTests: XCTestCase {
     let toggle = try XCTUnwrap(navigation.subviews.first {
       $0.accessibilityIdentifier() == "radius.toolbar.toggle-sidebar"
     })
-    let back = try XCTUnwrap(navigation.subviews.first {
-      $0.accessibilityIdentifier() == "radius.toolbar.navigate-back"
+    let reload = try XCTUnwrap(navigation.subviews.first {
+      $0.accessibilityIdentifier() == "radius.toolbar.reload"
     })
-    XCTAssertGreaterThan(back.frame.minX, toggle.frame.maxX)
-    return CGPoint(x: (toggle.frame.maxX + back.frame.minX) / 2, y: navigation.bounds.midY)
+    XCTAssertGreaterThan(toggle.frame.minX, reload.frame.maxX)
+    return CGPoint(x: (reload.frame.maxX + toggle.frame.minX) / 2, y: navigation.bounds.midY)
   }
 
   func testEmptyNavigationSpaceHandsOriginalPressToSidebarWindowDrag() throws {

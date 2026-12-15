@@ -10,6 +10,7 @@
     "test/chat-streaming/worked-disclosure-layout-radius-e2e.test.mjs",
     "test/chat/application-icons-native.test.mjs",
     "test/chat/chat-restoration-radius-e2e.test.mjs",
+    "test/claude-code-bridge/claude-code-remote-host.test.ts",
     "test/codex-bridge/codex-remote-move.test.ts",
     "test/codex-bridge/codex-remote-spawn.test.ts",
     "test/codex-bridge/sqlite-startup-diagnostics.test.ts",

@@ -178,7 +178,7 @@
   // Detail pages and unsupported row layouts follow the normal rebuild path.
   for (NSString* identifier in selections) if (!controls[identifier]) return NO;
   for (NSString* identifier in selections) {
-    RadiusSettingsSegmentedControl* control = controls[identifier];
+    NSSegmentedControl* control = controls[identifier];
     NSInteger selected = [selections[identifier] integerValue];
     if (control.selectedSegment != selected) control.selectedSegment = selected;
   }
@@ -238,12 +238,15 @@
     [self applyAppearanceFromSnapshot];
     [self rebuildToolbar];
     NSDictionary* pane = SnapshotPane(self.snapshot, self.selectedPaneId ?: @"account");
-    if (retainShortcuts) {
+    if (pane[@"siteSearch"] && self.searchSitesView.superview && [self.searchSitesView.catalog[@"profileId"] isEqual:pane[@"siteSearch"][@"profileId"]]) {
+      [self.searchSitesView updateCatalog:pane[@"siteSearch"]];
+    } else if (retainShortcuts) {
       // Background settings/auth refreshes must not tear down the live filter.
     } else if (retainAppIcons) {
       self.appIconPicker.options=nextIcons;
     } else if (retainAppearance) {
       [self selectAppearancePreference:NativeString(snapshot[@"appearance"],@"system")];
+      [self updateSegmentedRowsInPlace:pane];
       [self updateCheckboxRowsInPlace:pane];
     } else if (retainSegments) {
       BOOL segmentsUpdated = [self updateSegmentedRowsInPlace:pane];
@@ -254,6 +257,7 @@
     } else if (![self applyChatPaneSnapshotIfPossible:pane]) {
       [self rebuildPaneContent];
     }
+    if ([snapshot[@"showUpToDateToast"] boolValue]) [self showUpToDateToast];
     if (!retainShortcuts && restoreShortcutSearch) {
       [self.window makeFirstResponder:self.shortcutSearchField];
       NSUInteger length = self.shortcutSearchField.stringValue.length;

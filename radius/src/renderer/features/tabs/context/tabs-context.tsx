@@ -78,6 +78,7 @@ import type {
 import type { BrowserShellRecentlyClosedEntryType } from '@shared/tabs/recently-closed'
 import {
   CHROME_HISTORY_URL,
+  FOCUSED_NEWTAB_URL,
   isNewtabUrl,
   NEWTAB_URL,
 } from '@shared/internal-pages/urls'
@@ -755,7 +756,7 @@ export function TabsContextProvider({
   })
   useBrowserShortcut('tabs.split-right', () => {
     if (!activeTab) return
-    void runtime.splitTabWithNewTab('right', { anchorTabId: activeTab.tabId })
+    void runtime.splitTabWithUrl(FOCUSED_NEWTAB_URL, 'right', { anchorTabId: activeTab.tabId })
       .catch(error => console.error('[browser-shortcuts] tabs.split-right failed', error))
   })
   useBrowserShortcut('tabs.split-down', () => {
@@ -770,6 +771,14 @@ export function TabsContextProvider({
   useBrowserShortcut('tabs.focus-next-pane', () => {
     void rendererTabContentRuntimeService.focusAdjacentSplitPane('next')
       .catch(error => console.error('[browser-shortcuts] tabs.focus-next-pane failed', error))
+  })
+  useBrowserShortcut('tabs.focus-pane-above', () => {
+    void rendererTabContentRuntimeService.focusAdjacentSplitPane('up')
+      .catch(error => console.error('[browser-shortcuts] tabs.focus-pane-above failed', error))
+  })
+  useBrowserShortcut('tabs.focus-pane-below', () => {
+    void rendererTabContentRuntimeService.focusAdjacentSplitPane('down')
+      .catch(error => console.error('[browser-shortcuts] tabs.focus-pane-below failed', error))
   })
   useBrowserShortcut('terminal.split-down', () => {
     void openTerminalSplitDown({

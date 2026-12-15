@@ -1,19 +1,17 @@
+import { childFileChanges } from '../chat/subagent-file-changes.ts'
 import { randomUUID } from 'node:crypto'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentRunEntry, SubagentDetail, SubagentStatus } from '@inspector/chat-core'
 import * as chatCoreModule from '@inspector/chat-core'
 import * as canonicalEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
 import type { RuntimeAgentCanonicalEventInput } from '../agent-runtime/extensions/types.ts'
+import { unwrapModuleNamespace } from '../module-interop.ts'
 import { SubagentStore } from '../chat/subagent-store.ts'
 import { ClaudeCodeCanonicalEventNormalizer } from './claude-code-canonical-events.ts'
 import { ClaudeTaskRuns } from './task-runs.ts'
 
-function unwrap<T extends object>(module: T): T {
-  const value = Reflect.get(module, 'default')
-  return value && typeof value === 'object' ? value as T : module
-}
-const { RadiusAgentEventReducer } = unwrap(chatCoreModule)
-const { createCanonicalRadiusAgentEvent } = unwrap(canonicalEventsModule)
+const { RadiusAgentEventReducer } = unwrapModuleNamespace(chatCoreModule)
+const { createCanonicalRadiusAgentEvent } = unwrapModuleNamespace(canonicalEventsModule)
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value : undefined
 
@@ -31,6 +29,7 @@ export function createClaudeSubagentProjection(threadId: string, runId: string, 
   const reducer = new RadiusAgentEventReducer()
   let seq = 0
   let running = true
+  let initialPrompt: string | null | undefined
   const apply = (events: RuntimeAgentCanonicalEventInput[]) => {
     reducer.applyRetained(events.map(event => createCanonicalRadiusAgentEvent({
       ...event, raw: undefined, conversationId: threadId, turnId: runId, runId, seq: ++seq, createdAt: Date.now(),
@@ -38,10 +37,23 @@ export function createClaudeSubagentProjection(threadId: string, runId: string, 
   }
   return {
     apply,
+    get initialPrompt() { return initialPrompt },
     ingest(message: SDKMessage, transform = (events: RuntimeAgentCanonicalEventInput[]) => events) {
       // forwardSubagentText forwards completed blocks, not token deltas. The
       // aggregate path also preserves thinking when no stream_event is sent.
       if (message.type === 'stream_event') return
+      if (initialPrompt === undefined && (message.type === 'user' || message.type === 'assistant')) {
+        // Only the opening user message can be the assignment. Later user
+        // frames also carry tool results and follow-ups.
+        initialPrompt = null
+        if (message.type === 'user') {
+          const content = message.message.content
+          if (typeof content === 'string') initialPrompt = text(content) ?? null
+          else if (Array.isArray(content)) {
+            initialPrompt = text(content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')) ?? null
+          }
+        }
+      }
       const child = { ...message, parent_tool_use_id: null } as SDKMessage
       apply(transform(normalizer.normalize(child)))
     },
@@ -50,7 +62,8 @@ export function createClaudeSubagentProjection(threadId: string, runId: string, 
       apply([{ kind: 'turn.completed', source: 'claude-code', status: status === 'failed' ? 'failed' : status === 'interrupted' ? 'cancelled' : 'completed', payload: {} }])
     },
     run(index: number, nativeIdentity?: string): AgentRunEntry {
-      return { key: runId, runId, turnId: nativeIdentity ?? runId, turnIndex: index, items: reducer.getState().agentItems }
+      const { fileChanges, agentItems } = reducer.getState()
+      return { key: runId, runId, turnId: nativeIdentity ?? runId, turnIndex: index, items: agentItems, ...childFileChanges(fileChanges, cwd) }
     },
   }
 }
@@ -273,6 +286,9 @@ export class ClaudeSubagentTracker {
   }
 
   private save(child: Child): void {
+    if (!child.priorRuns.length) {
+      child.detail.initialPrompt = text(this.calls.get(child.toolUseId ?? '')?.prompt) ?? child.projection.initialPrompt ?? child.detail.initialPrompt
+    }
     child.detail.updatedAt = Date.now()
     const projected = child.projection.run(child.priorRuns.length, claudeSubagentRunIdentity(child.nativeRunId, child.toolUseId))
     const prior = child.priorRuns.filter(run => run.turnId !== projected.turnId)

@@ -63,7 +63,7 @@ export function steerServiceFixture(options: {
   const activeByRequestId = new Map([['request', active]])
   const instance = Object.assign(new exports.Service(), {
     activeByTurnId, activeByRequestId,
-    journal: { completeTurn() {} }, precomputeViewportProjection: async () => {}, finishTurnTelemetry() {}, sendEnd() {},
+    journal: { completeTurn() {} }, hydration: { precomputeViewportProjection: async () => {} }, finishTurnTelemetry() {}, sendEnd() {},
     async releaseAgentControlledTabsAtTurnEnd() {}, stopDetachedBrowserControlHold() {},
     cancelPendingPermissions() {}, finalizeTurn() {},
     dispatchSteerToHarness: async (_active: unknown, message: string, images: BrowserShellChatTurnSteerRequest['images']) => {

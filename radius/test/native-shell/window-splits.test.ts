@@ -19,6 +19,12 @@ function fixture(options: { create?: boolean; failPicker?: boolean } = {}) {
     observe: listener => { changed = listener; return () => { changed = () => {} } },
     execute: async command => {
       calls.push(command)
+      if (command.type === 'select' && command.target.kind === 'tab') {
+        await Promise.resolve() // Let a second key arrive before native selection completes.
+        assert.equal(command.expectedRevision, model.revision)
+        model = { ...model, revision: model.revision + 1, activeTabId: command.target.tabId,
+          layout: { ...model.layout, focusedCellId: command.target.cellId ?? null } }
+      }
       if (options.create && command.type === 'open') {
         model = { ...model, revision: 4, layoutRevision: 3, activeTabId: 4, ids: [...model.ids, 4],
           states: [...model.states, { id: 4, url: command.url }],
@@ -39,6 +45,19 @@ function fixture(options: { create?: boolean; failPicker?: boolean } = {}) {
   return { service, calls, shown, hidden, replies, revoke: () => { allowed = false },
     change: (patch: Partial<BrowserWindowModel>) => { model = { ...model, ...patch }; changed() } }
 }
+
+test('rapid pane moves resolve each neighbor from the committed native selection', async () => {
+  const f = fixture()
+  f.change({ layout: { activeSlotId: 'stack', focusedCellId: 'cell-1', slots: [
+    { id: 'stack', root: { kind: 'split', id: 'rows', axis: 'vertical',
+      children: [1, 2, 3].map(tabId => ({ kind: 'leaf', tabId, id: `cell-${tabId}` })) } },
+  ] } })
+  await Promise.all(['down', 'down', 'next', 'up', 'previous', 'up'].map(direction =>
+    f.service.execute('focus-adjacent', direction)))
+  assert.deepEqual(f.calls, [2, 3, 2, 1].map((tabId, index) => ({
+    type: 'select', target: { kind: 'tab', tabId, cellId: `cell-${tabId}` }, expectedRevision: 3 + index,
+  })))
+})
 
 for (const direction of ['left', 'right', 'up', 'down']) test(`native new split opens the blank-pane picker: ${direction}`, async () => {
   const f = fixture({ create: true })

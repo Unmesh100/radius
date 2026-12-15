@@ -2,7 +2,8 @@ import { getSettingsImportFlow, setSettingsImportRefresh } from './import-data/r
 import { handleSavedDataAction, leaveSavedDataLibrary } from './saved-data-runtime'
 import { isSettingsActionAvailable } from '@shared/settings/availability'
 import { settingsImportSection } from '@shared/settings/import-presentation'
-import { setGeneralDownloadSettings } from './general-download-settings'
+import { siteSearchStore } from '../navigation/site-search-store'
+import { generalDownloadSession, setGeneralDownloadSettings } from './general-download-settings'
 import { getSpaceDownloadSettings } from './space-download-settings'
 import { applySpaceSettingsAction } from './space-settings-actions'
 import { claudeOtherMacsSignIn } from './claude-other-macs-sign-in'
@@ -374,6 +375,16 @@ function getMacPresenter(): MacNativeSettingsPresenter {
       notifyNoElectronSettingsWindow()
     },
     onAction: (action) => {
+      if (action.type === 'save-search-site') {
+        try {
+          const store = searchSitesForProfile(action.profileId)
+          store.edit(action.id, action.name, action.alias, action.template, action.enabled)
+        } catch (error) {
+          return { success: false, error: error instanceof Error ? error.message : 'Unable to save this site.' }
+        }
+        scheduleMacPresenterRefresh({ harnessAuthMode: 'cached', preserveFocus: true })
+        return { success: true }
+      }
       void handleMacNativeAction(action).catch((error) => {
         void handleMacNativeActionFailure(action, error)
       })
@@ -557,6 +568,8 @@ function shouldPreserveSettingsFocusAfterAction(action: NativeSettingsAction): b
 }
 
 function redactNativeSettingsActionForLog(action: NativeSettingsAction): NativeSettingsAction {
+  if (action.type === 'set-site-alias') return { ...action, alias: '[redacted]' }
+  if (action.type === 'save-search-site') return { ...action, name: '[redacted]', alias: '[redacted]', template: '[redacted]' }
   if (
     action.type !== 'save-agent-api-key' &&
     action.type !== 'submit-harness-settings'
@@ -760,6 +773,12 @@ async function handleMacNativeAction(action: NativeSettingsAction): Promise<void
   }
 }
 
+function searchSitesForProfile(profileId: string) {
+  const profile = getProfileRegistry().getProfile(profileId)
+  if (!profile || profile.offTheRecord) throw Error('Choose a browsing profile.')
+  return siteSearchStore(generalDownloadSession(profile.id).storagePath)
+}
+
 async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<void | { preserveSettingsFocus: false }> {
   if (!isSettingsActionAvailable(action)) return
   if (latestMacOptions?.section === 'saved-data' && (
@@ -798,6 +817,22 @@ async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<
       try { await operation } finally { scheduleMacPresenterRefresh({ harnessAuthMode: 'cached' }) }
       return
     }
+    case 'remove-search-site':
+    case 'set-site-alias':
+    case 'set-site-enabled':
+    case 'set-site-search-space': {
+      const store = searchSitesForProfile(action.profileId)
+      if (action.type === 'remove-search-site') store.remove(action.id)
+      else if (action.type === 'set-site-search-space') store.setSpace(action.value)
+      else {
+        const site = store.sites.find(item => item.id === action.id)
+        if (!site) throw Error('This search site no longer exists.')
+        store.edit(site.id, site.name, action.type === 'set-site-alias' ? action.alias : site.alias, site.template,
+          action.type === 'set-site-enabled' ? action.enabled : site.enabled)
+      }
+      scheduleMacPresenterRefresh({ harnessAuthMode: 'cached' })
+      return
+    }
     case 'set-default-download-directory':
       setGeneralDownloadSettings({ defaultDirectory: action.directory })
       scheduleMacPresenterRefresh()
@@ -815,10 +850,12 @@ async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<
     }
     case 'check-for-updates':
     case 'download-update':
-    case 'install-update':
-      await runBrowserShellNativeUpdateAction({ expectedAction: action.type, showNativePrompt: false })
-      macPresenter?.refreshUpdateState(getBrowserShellUpdateState())
+    case 'install-update': {
+      const result = await runBrowserShellNativeUpdateAction({ expectedAction: action.type, showNativePrompt: false })
+      const confirmed = action.type === 'check-for-updates' && result.ok && result.state.status === 'no-update'
+      macPresenter?.refreshUpdateState(getBrowserShellUpdateState(), confirmed)
       return
+    }
     case 'set-update-channel':
       // AppKit has already moved the segment. Republish even when the switch is
       // refused, so the control returns to the channel actually in use.

@@ -4,6 +4,7 @@ interface CloseFocusWindow {
   isDestroyed(): boolean
   on(event: 'closed', listener: () => void): unknown
   removeListener(event: 'closed', listener: () => void): unknown
+  getActiveBrowserTabId(): number | null
   getBrowserTab(id: number): { focused?: boolean; webContentsHandleId?: number; webContents?: {
     on(event: 'blur', listener: () => void): unknown
     removeListener(event: 'blur', listener: () => void): unknown
@@ -16,12 +17,12 @@ export function observeCloseSelectionFocus(
   session: BrowserWindowSession, window: CloseFocusWindow, closingIds: readonly number[],
   authorized: () => boolean, focus: (id: number, removedHandleId: number) => void,
 ): (closedIds?: readonly number[]) => void {
-  // The cached observer snapshot can lag a just-issued selection. Read only
-  // the actual close targets, never enumerate unrelated resident tabs.
-  const id = closingIds.find(id => window.getBrowserTab(id)?.focused === true)
-  if (id === undefined) return () => {}
+  // Native selection can be newer than the observer snapshot. Only its
+  // active tab can own page focus, and chrome may hold focus instead.
+  const id = window.getActiveBrowserTabId()
+  if (id === null || !closingIds.includes(id)) return () => {}
   const tab = window.getBrowserTab(id), removedHandleId = tab?.webContentsHandleId
-  if (!tab || removedHandleId === undefined) return () => {}
+  if (!tab?.focused || removedHandleId === undefined) return () => {}
   let live = true
   let watchedId = id, watchedPage = tab.webContents
   let removedActive = false

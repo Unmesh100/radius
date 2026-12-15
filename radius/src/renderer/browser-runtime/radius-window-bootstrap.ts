@@ -34,7 +34,8 @@ export function startRadiusWindowBootstrap(
       return
     }
     const profile = rendererProfilesStore.getSnapshot().currentProfile
-    if (!contextReady || !profile || !rendererAuthSessionStore.getSnapshot().session.authenticated
+    const { session } = rendererAuthSessionStore.getSnapshot()
+    if (!contextReady || !profile || !(session.authenticated || session.authDisabled)
       || rendererNativeBrowserShellModeStore.getSnapshot().mode !== 'native') {
       adapter?.dispose()
       adapter = null

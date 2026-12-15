@@ -296,6 +296,11 @@ export function useTerminalViews({
         }
 
         if (!setTerminalSessionTerminalId(sessionKey, response.snapshot.id, view.ownerId)) {
+          window.browserShell.terminal.retireReplayCursor?.(
+            response.snapshot.id,
+            response.replayCursorToken,
+            view.ownerId,
+          )
           void window.browserShell.terminal.stop({ terminalId: response.snapshot.id, ownerId: view.ownerId }).catch((err) => {
             console.warn('[terminal] superseded stop failed', err)
           })
@@ -303,7 +308,14 @@ export function useTerminalViews({
         }
 
         const currentView = getRetainedTerminalView(buildTerminalViewRetainKey(sessionKey, retentionScope))
-        if (!currentView || currentView.startToken !== token) return
+        if (!currentView || currentView.startToken !== token) {
+          window.browserShell.terminal.retireReplayCursor?.(
+            response.snapshot.id,
+            response.replayCursorToken,
+            view.ownerId,
+          )
+          return
+        }
 
         currentView.startedSessionKey = sessionKey
         applyRetainedViewSnapshot(currentView, response.snapshot)

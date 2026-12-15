@@ -278,3 +278,32 @@ for (const command of ['paste', 'interrupt', 'resize']) {
     assert.deepEqual(errors, ['\r\ncurrent failure'])
   }))
 }
+
+test('a superseded start retires its replay cursor and stops without subscribing to onData', async () => fixture(async f => {
+  const retired = []
+  const stopped = []
+  const subscribed = []
+  f.bridge.retireReplayCursor = (terminalId, token, ownerId) => retired.push({ terminalId, token, ownerId })
+  f.bridge.stop = async request => { stopped.push(request); return { success: true } }
+  f.bridge.onData = (terminalId) => { subscribed.push(terminalId); return () => {} }
+
+  await act(async () => f.api().stopTerminalInstance('one'))
+  await act(async () => f.starts[0].done({
+    success: true,
+    replayData: 'stale',
+    replayCursor: 5,
+    replayCursorToken: 42,
+    snapshot: f.snapshot(0),
+  }))
+
+  assert.deepEqual(subscribed, [])
+  assert.deepEqual(retired, [{
+    terminalId: 'session-0',
+    token: 42,
+    ownerId: f.starts[0].request.ownerId,
+  }])
+  assert.deepEqual(stopped, [{
+    terminalId: 'session-0',
+    ownerId: f.starts[0].request.ownerId,
+  }])
+}))

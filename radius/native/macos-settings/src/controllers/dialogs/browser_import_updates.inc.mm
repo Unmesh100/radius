@@ -115,6 +115,8 @@
 }
 
 - (void)windowWillClose:(NSNotification*)notification {
+  [self.updateToast removeFromSuperview];
+  self.updateToast = nil;
   NSWindow* returnWindow = self.shortcutReturnWindow;
   NSResponder* returnResponder = self.shortcutReturnResponder;
   BOOL restoreFocus = self.shortcutReference && returnWindow.visible;

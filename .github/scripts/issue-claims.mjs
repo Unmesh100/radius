@@ -14,12 +14,24 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 export const CONFIG = {
   maxActiveClaims: 2,
+  // Contributors in .github/trusted-contributors.json (the `trusted` rung of the ladder in CONTRIBUTING.md).
+  trustedMaxActiveClaims: 4,
   staleAfterDays: 14,
   graceAfterWarningDays: 3,
   coreTeam: ['mklikushin', 'QuentinRomeroLauro'],
   blockedLabels: ['needs-discussion', 'wontfix', 'invalid', 'duplicate'],
   botLogin: 'github-actions[bot]',
 }
+
+export const TRUSTED_CONTRIBUTORS = JSON.parse(
+  readFileSync(new URL('../trusted-contributors.json', import.meta.url), 'utf8'),
+).authors
+
+export function isTrustedContributor(login, trusted = TRUSTED_CONTRIBUTORS) {
+  return trusted.some((t) => sameLogin(t, login))
+}
+
+const claimLimit = (isTrusted, config) => (isTrusted ? config.trustedMaxActiveClaims : config.maxActiveClaims)
 
 const MAINTAINER_PERMISSIONS = new Set(['admin', 'maintain', 'write'])
 const WARNING_MARKER = (login) => `<!-- issue-claims:stale-warning:${login.toLowerCase()} -->`
@@ -57,7 +69,7 @@ function reservedReply(login) {
  * @param {boolean} input.isMaintainer
  * @param {number[]} input.activeClaims open issues (other than this one) assigned to the commenter
  */
-export function decideAssign({ issue, commenter, isMaintainer, activeClaims, config = CONFIG }) {
+export function decideAssign({ issue, commenter, isMaintainer, isTrusted = false, activeClaims, config = CONFIG }) {
   if (issue.state !== 'open') {
     return { action: 'reply', message: `@${commenter} this issue is closed, so it can't be claimed.` }
   }
@@ -81,7 +93,7 @@ export function decideAssign({ issue, commenter, isMaintainer, activeClaims, con
       message: `@${commenter} this issue is labeled \`${blocked[0]}\`, so it isn't open for claims yet. Please discuss the approach on the thread first.`,
     }
   }
-  if (!isMaintainer && activeClaims.length >= config.maxActiveClaims) {
+  if (!isMaintainer && activeClaims.length >= claimLimit(isTrusted, config)) {
     const list = activeClaims.map((n) => `#${n}`).join(', ')
     return {
       action: 'reply',
@@ -166,7 +178,7 @@ export function decideStale({ assignee, timeline, now, config = CONFIG }) {
  * @param {boolean} input.isMaintainer
  * @returns {{keep: boolean, message?: string}}
  */
-export function resolveClaimRace({ commenter, labels = [], assignees, assignedEvents, activeClaimCount, isMaintainer, config = CONFIG }) {
+export function resolveClaimRace({ commenter, labels = [], assignees, assignedEvents, activeClaimCount, isMaintainer, isTrusted = false, config = CONFIG }) {
   if (reservedForCoreTeam(labels, commenter)) {
     return { keep: false, message: reservedReply(commenter) }
   }
@@ -193,10 +205,10 @@ export function resolveClaimRace({ commenter, labels = [], assignees, assignedEv
       return { keep: false, message: `@${commenter} ${earlier.map((o) => `@${o}`).join(', ')} claimed this issue moments before you, so it stays with them.` }
     }
   }
-  if (!isMaintainer && activeClaimCount > config.maxActiveClaims) {
+  if (!isMaintainer && activeClaimCount > claimLimit(isTrusted, config)) {
     return {
       keep: false,
-      message: `@${commenter} you already have ${config.maxActiveClaims} open claimed issues, so this claim was undone. Finish or \`/unassign\` one of them before claiming another.`,
+      message: `@${commenter} you already have ${claimLimit(isTrusted, config)} open claimed issues, so this claim was undone. Finish or \`/unassign\` one of them before claiming another.`,
     }
   }
   return { keep: true }
@@ -397,7 +409,8 @@ async function runCommand() {
       .map((i) => i.number)
   const activeClaims = (await listClaims()).filter((n) => n !== number)
 
-  const decision = decideAssign({ issue, commenter, isMaintainer: maintainer, activeClaims })
+  const trusted = isTrustedContributor(commenter)
+  const decision = decideAssign({ issue, commenter, isMaintainer: maintainer, isTrusted: trusted, activeClaims })
   if (decision.action === 'assign') {
     const { data } = await gh.request('POST', `/repos/${gh.repo}/issues/${number}/assignees`, { assignees: [commenter] })
     // GitHub silently skips users it can't assign; confirm before announcing.
@@ -422,6 +435,7 @@ async function runCommand() {
       assignedEvents,
       activeClaimCount: (await listClaims()).length,
       isMaintainer: maintainer,
+      isTrusted: trusted,
     })
     if (!race.keep) {
       await gh.request('DELETE', `/repos/${gh.repo}/issues/${number}/assignees`, { assignees: [commenter] })

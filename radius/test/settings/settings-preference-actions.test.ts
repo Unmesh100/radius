@@ -3,6 +3,7 @@ import test from 'node:test'
 import { loadSourceDeclarations } from '../helpers/source-declarations'
 import { recordChatLastUsedRuntime, type ChatLastUsedRuntimeMemory } from '../../src/shared/chat/last-used-runtime'
 import { isAgentPermissionSetting } from '../../src/shared/chat/agent-permission-settings'
+import { SETTINGS_PREFERENCES_UPDATED_EVENT } from '../../src/shared/settings/channels'
 import { isPiCodexIntelligenceLevel } from '../../src/shared/pi/codex-runtime-settings'
 
 function fixture() {
@@ -16,7 +17,7 @@ function fixture() {
     'broadcastSettingsPreferences', 'recordNativeChatRuntimeUse', 'alignLastUsedRuntimeWithDeclaredDefault',
     'setNativeDefaultChatModel', 'setNativeDefaultChatEffort', 'setNativeDefaultChatPermissions',
   ], {
-    recordChatLastUsedRuntime, isAgentPermissionSetting, isPiCodexIntelligenceLevel,
+    recordChatLastUsedRuntime, isAgentPermissionSetting, isPiCodexIntelligenceLevel, SETTINGS_PREFERENCES_UPDATED_EVENT,
     getNativeSettingsPreferences: () => ({ chatLastUsedRuntime: memory }),
     updateNativeSettingsPreferences: (update: { chatLastUsedRuntime: ChatLastUsedRuntimeMemory }) => {
       memory = update.chatLastUsedRuntime; effects.push(['remember', memory])

@@ -65,7 +65,7 @@ function chatPage(f: ReturnType<typeof fixture>, chatId: string | null, isStartS
   let runtime = f.service.getRuntimeSelection(chatId)
   const commands: ChatPageCommand[] = []
   const stagedDefaults: Partial<BrowserShellRuntimeSelection>[] = []
-  const select = pickerCallback('internal-pages/chat/main.tsx', 'handleIntelligenceChange', {
+  const select = pickerCallback('internal-pages/chat/use-chat-model-controls.ts', 'handleIntelligenceChange', {
     runtime,
     resolvedChatId: chatId,
     shouldUpdateSharedRuntimeDefaults: !chatId || isStartSurface,
@@ -152,25 +152,14 @@ test('legacy new-tab thinking controls do not broadcast settings to other split 
   assert.equal(f.service.getRuntimeSelection('other-pane').intelligenceLevel, 'medium')
 })
 
-test('host-rendered split chats and sidechat keep their existing conversation-local thinking behavior', () => {
+test('two surfaces bound to the same conversation see the selection on remount', () => {
   const f = fixture()
-  const picks: Array<{ conversationId: string; effort: unknown }> = []
-  const select = pickerCallback('features/chat/components/chat-surface.tsx', 'handleIntelligenceChange', {
-    activeConversation: { conversation: { id: 'left' } },
-    runtime: f.service.getRuntimeSelection('left'),
-    hostActions: f.service,
-    isPiCodexIntelligenceLevel,
-    clampRuntimeIntelligenceLevelForRuntimeModel,
-    // The pick is remembered as the seed for the next new chat only.
-    recordComposerRuntimePick: (conversationId: string, _runtime: unknown, patch: { intelligenceLevel?: unknown }) => {
-      picks.push({ conversationId, effort: patch.intelligenceLevel })
-    },
-  })
-  select('high')
-  assert.equal(f.service.getRuntimeSelection('left').intelligenceLevel, 'high')
-  assert.equal(f.service.getRuntimeSelection('right').intelligenceLevel, 'medium')
+  const page = chatPage(f, 'left', false)
+  page.select('high')
+  page.flushHost()
+  assert.equal(chatPage(f, 'left', false).runtime().intelligenceLevel, 'high')
+  assert.equal(chatPage(f, 'right', false).runtime().intelligenceLevel, 'medium')
   assert.deepEqual(f.defaultWrites, [])
-  assert.deepEqual(picks, [{ conversationId: 'left', effort: 'high' }])
 })
 
 test('invalid thinking changes send no commands and do not change the page', () => {

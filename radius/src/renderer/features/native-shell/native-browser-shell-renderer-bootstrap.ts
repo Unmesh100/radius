@@ -13,7 +13,6 @@ import {
   rendererWindowFullscreenStore,
   type RendererWindowFullscreenStore,
 } from './renderer-window-fullscreen-store'
-import { rendererSidebarPresentationStore } from './renderer-sidebar-presentation-store'
 import {
   RendererWindowTrafficLightController,
 } from './renderer-window-traffic-light-controller'
@@ -129,7 +128,6 @@ function ensureWindowTrafficLightController(): void {
     },
     rendererWindowContextStore,
     rendererNativeBrowserShellModeStore,
-    rendererSidebarPresentationStore,
     rendererTabLayoutPreferenceStore,
   )
 }

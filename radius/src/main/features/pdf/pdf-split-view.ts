@@ -18,7 +18,8 @@ function liveFrames(page: WebContents): WebFrameMain[] {
   // WebContents can outlive its RenderFrameHost. In particular, a loading
   // notification can arrive while the old document is being torn down.
   try {
-    return page.mainFrame.framesInSubtree
+    // Electron can include null entries for child frames during teardown.
+    return page.mainFrame.framesInSubtree.filter(frame => frame != null)
   } catch (error) {
     if (!isDisposedFrameError(error)) throw error
     return []

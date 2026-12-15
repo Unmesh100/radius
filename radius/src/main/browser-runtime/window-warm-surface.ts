@@ -41,7 +41,7 @@ export interface WindowWarmSurfacePort {
   /** Observes the existing native frame fence; must not replace its waiter. */
   observePresentation?(presented: () => void): () => void
 }
-type Handle = WarmNewtabSurfaceHandle & { release(): void; receive(message: NativeMessage): void }
+type Handle = WarmNewtabSurfaceHandle & { metadata: unknown; release(): void; receive(message: NativeMessage): void }
 
 // Boot removes one-shot presentation parameters with replaceState. Accept
 // only those exact removals, never a changed seed, route, scope or fragment.
@@ -93,14 +93,17 @@ export class WindowWarmSurface {
     this.generation = generation
     const schedule = (callback: () => void, initial: boolean) => {
       if (this.port.schedule) return this.port.schedule(callback, initial)
-      // A consumed surface replenishes after native presentation, not after a
-      // two-second quiet window. Yield out of the frame callback before doing
-      // allocation. Failures still use the bounded recovery backoff below.
+      // A consumed surface replenishes shortly after native presentation, once
+      // the main thread has finished the sidebar update and AppKit commit for
+      // the new tab, instead of right inside that busy window (or after a full
+      // two-second quiet window). Failures still use the bounded recovery backoff.
       if (!initial && this.refillPresented) {
-        this.refillPresented = false
-        const task = setImmediate(callback)
-        task.unref()
-        return () => clearImmediate(task)
+        const timer = setTimeout(() => {
+          this.refillPresented = false
+          callback()
+        }, 50)
+        timer.unref()
+        return () => clearTimeout(timer)
       }
       const timer = setTimeout(callback, initial ? 250 : 2000)
       timer.unref()
@@ -122,13 +125,22 @@ export class WindowWarmSurface {
     return this.promoteTab(options) !== null
   }
   promoteTab(options: Record<string, unknown>): number | null {
+    return this.promoteTabWith(id => this.port.window.promoteDetachedWebContents(id, options).promoted === true)
+  }
+  /**
+   * Promote the prepared page through a caller-built native commit, such as
+   * one transaction that also places it in a folder. `commit` returns whether
+   * native accepted it; a refused commit retires the page like a refused
+   * promotion, and the caller falls back to its ordinary path.
+   */
+  promoteTabWith(commit: (id: number, metadata: unknown) => boolean): number | null {
     this.refresh()
     const id = this.availableId, keeper = this.keeper
     if (!id || !keeper || !this.port.authorized()) return null
     const handle = keeper.preparedSurfaceHandle(id)
     if (!handle) return null
     let promoted = false
-    try { promoted = this.port.window.promoteDetachedWebContents(id, options).promoted === true }
+    try { promoted = commit(id, handle.metadata) }
     catch (error) { console.warn('[warm-newtab] native promotion failed', error) }
     if (!promoted) { keeper.rejectPromotedSurface(id); return null }
     if (this.port.observePresentation) {
@@ -155,8 +167,8 @@ export class WindowWarmSurface {
     const options = this.port.options(requestedUrl)
     const url = typeof options.url === 'string' ? options.url : requestedUrl
     const acceptedUrls = bootUrls(url)
-    const created = this.port.window.createDetachedBrowserSurface({ ...options, url,
-      metadata: metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(options.metadata, url) })
+    const metadata = metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(options.metadata, url)
+    const created = this.port.window.createDetachedBrowserSurface({ ...options, url, metadata })
     if (!created || !Number.isSafeInteger(created.webContentsHandleId) || created.webContentsHandleId <= 0
       || !created.webContents || created.webContents.isDestroyed()) throw Error('Native detached surface unavailable')
     const id = created.webContentsHandleId, wc = created.webContents
@@ -171,7 +183,7 @@ export class WindowWarmSurface {
       if (mainFrame && (!acceptedUrls.has(nextUrl) || (documentId && !inPlace))) retired()
     }
     const handle: Handle = {
-      id, url, get isDestroyed() { return wc.isDestroyed() },
+      id, url, metadata, get isDestroyed() { return wc.isDestroyed() },
       destroy: () => { handle.release(); if (!this.port.window.isDestroyed()) this.port.window.destroyDetachedBrowserSurface(id) },
       addEventListener: (event, callback) => { if (event === 'render-process-gone') gone.add(callback) },
       removeEventListener: (event, callback) => { if (event === 'render-process-gone') gone.delete(callback) },

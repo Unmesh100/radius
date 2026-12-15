@@ -108,14 +108,10 @@ test('sidebar profile selector aligns vertically with tab search', () => {
   assert.match(trailingOffsetRule, /transform:\s*translateY\(2px\);/)
 })
 
-test('fullscreen sidebar profile selector aligns with the pinned-tab left edge', () => {
-  const stylesSource = readBrowserShellSource('src/renderer/shared/styles/browser-shell.css')
-  const fullscreenRule = stylesSource.match(
-    /\.window-frame\[data-window-fullscreen='true'\]\[data-tab-layout='sidebar'\]\s*\{[^}]*\}/s,
-  )?.[0] ?? ''
-
-  assert.match(fullscreenRule, /--tabs-sidebar-traffic-light-inset:\s*8px;/)
-  assert.match(fullscreenRule, /--tabs-sidebar-profile-control-margin-left:\s*0px;/)
+test('sidebar header aligns with the tab rows on either side of the window', () => {
+  const css = readBrowserShellSource('src/renderer/shared/styles/browser-shell.css')
+  const header = css.match(/\.tabs-sidebar__header\s*\{[^}]*\}/s)?.[0] ?? ''
+  assert.match(header, /padding-left: var\(--tabs-sidebar-row-left-inset\)/)
 })
 
 test('sidebar profile icon shares the tab-search hover wash', () => {

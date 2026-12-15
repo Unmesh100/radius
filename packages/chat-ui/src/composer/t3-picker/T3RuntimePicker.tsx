@@ -185,7 +185,7 @@ export function T3RuntimePicker({ value, groups, effort, defaultModel, keybindin
   const visibleKeys = visibleEntries.map(entry => entry.key)
   const jumpEntries = visibleEntries.filter(entry => !entry.group.disabled && !entry.option.disabled).slice(0, 9)
   const side = openDirection === 'up' ? 'top' : 'bottom'
-  const showEffort = effort && effort.options.filter(option => !option.disabled).length > 1
+  const showEffort = effort && (effort.options.filter(option => !option.disabled).length > 1 || (disabled && selectedEffort))
   if (open && (disabled || (open === 'effort' && !showEffort))) setOpen(null)
 
   React.useLayoutEffect(() => {

@@ -93,6 +93,8 @@ export type BrowserShellTerminalStartResponse =
       snapshot: BrowserShellTerminalSnapshot
       replayData: string
       replayCursor: number
+      /** Preload-scoped token identifying this start's pending replay cursor. */
+      replayCursorToken?: number
     }
   | { success: false; error: string }
 
@@ -168,4 +170,6 @@ export interface BrowserShellTerminalApi {
     terminalId: string,
     callback: (snapshot: BrowserShellTerminalSnapshot) => void,
   ) => () => void
+  /** Retire a pending replay cursor when a start is abandoned before onData attaches. */
+  retireReplayCursor?: (terminalId: string, token?: number, ownerId?: string) => void
 }

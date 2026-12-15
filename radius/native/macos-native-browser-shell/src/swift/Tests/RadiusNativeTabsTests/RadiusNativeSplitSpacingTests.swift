@@ -59,11 +59,11 @@ final class RadiusNativeSplitSpacingTests: XCTestCase {
         XCTAssertEqual(geometry.panes.count, depth + 1)
         for pane in geometry.panes {
           if axis == .horizontal {
-            XCTAssertEqual(pane.frame.minY, card.minY + 3)
-            XCTAssertEqual(pane.frame.maxY, card.maxY - 3)
+            XCTAssertEqual(pane.frame.minY, card.minY)
+            XCTAssertEqual(pane.frame.maxY, card.maxY)
           } else {
             XCTAssertEqual(pane.frame.minX, card.minX)
-            XCTAssertEqual(pane.frame.maxX, card.maxX - 3)
+            XCTAssertEqual(pane.frame.maxX, card.maxX)
           }
         }
         for pair in zip(geometry.panes, geometry.panes.dropFirst()) {
@@ -72,8 +72,8 @@ final class RadiusNativeSplitSpacingTests: XCTestCase {
           XCTAssertEqual(gap, 14, accuracy: 0.000_001)
         }
         let last = try XCTUnwrap(geometry.panes.last)
-        XCTAssertEqual(last.frame.maxX, card.maxX - 3)
-        XCTAssertEqual(last.frame.maxY, card.maxY - 3)
+        XCTAssertEqual(last.frame.maxX, card.maxX)
+        XCTAssertEqual(last.frame.maxY, card.maxY)
       }
     }
   }

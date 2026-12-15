@@ -5,7 +5,6 @@ import {
 import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type {
   BrowserShellRecentlyClosedEntryRemoveRequest,
-  BrowserShellRecentlyClosedEntryRestoreEvent,
   BrowserShellRecentlyClosedEntryType,
   BrowserShellRecentlyClosedTabGroupRecordRequest,
   BrowserShellRecentlyClosedTabRecordRequest,
@@ -69,9 +68,6 @@ export interface RendererRecentlyClosedRuntimeBinding {
   restoreTabSessionSnapshot: (
     snapshot: BrowserShellTabSessionSnapshot,
   ) => Promise<readonly number[]>
-  subscribeRestoreRequested: (
-    listener: (event: BrowserShellRecentlyClosedEntryRestoreEvent) => void,
-  ) => (() => void) | null
 }
 
 export type PrepareRecentlyClosedTabOptions = {
@@ -155,26 +151,16 @@ function liveRestoreSkipReason(
 export class RendererRecentlyClosedService {
   private owner: object | null = null
   private binding: RendererRecentlyClosedRuntimeBinding | null = null
-  private restoreEventCleanup: (() => void) | null = null
   private restoreInFlight = false
 
   bind(owner: object, binding: RendererRecentlyClosedRuntimeBinding): () => boolean {
-    if (this.owner !== owner) {
-      this.restoreEventCleanup?.()
-      this.restoreEventCleanup = null
-    }
     this.owner = owner
     this.binding = binding
-    this.restoreEventCleanup ??= binding.subscribeRestoreRequested((event) => {
-      void this.restoreEntry(event)
-    })
     return () => this.release(owner)
   }
 
   release(owner: object): boolean {
     if (this.owner !== owner) return false
-    this.restoreEventCleanup?.()
-    this.restoreEventCleanup = null
     this.owner = null
     this.binding = null
     return true

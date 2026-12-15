@@ -6,8 +6,7 @@
  *   2. OCR fallback (slow, only when native yields < N tokens or
  *      extractPDFContentOverride is set)
  *
- * Gated by `tab-context-parse-pdf-with-ocr` (Phase 5 will plumb the flag
- * via ContentFetchOptions).
+ * Gated by `PDFExtractionOptions.enableOCR` (defaults to true).
  */
 
 import { ContentFetchError } from '../../../../shared/content-fetch/content-fetch-models.ts'

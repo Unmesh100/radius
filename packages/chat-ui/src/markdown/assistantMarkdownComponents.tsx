@@ -39,6 +39,8 @@ function formatCodeBytes(bytes: number): string {
 
 const SHELL_CODE_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'terminal', 'console'])
 const FILE_TREE_LANGUAGES = new Set(['tree', 'directory', 'structure'])
+// `#` is left out on purpose: in shell blocks it starts a comment
+const SHELL_PROMPT_PATTERN = /^(\s*)[$>%❯]\s+/
 
 export interface AssistantMarkdownFileLink {
   resolveIsWorktree?: (filePath: string) => Promise<boolean>
@@ -66,13 +68,14 @@ export function formatShellCommandSnippet(code: string): string {
   if (!trimmed) return ''
 
   const lines = trimmed.split('\n')
-  if (lines.some((line) => /^\s*(?:[$>%#❯])\s+/.test(line))) {
+  if (lines.some((line) => SHELL_PROMPT_PATTERN.test(line))) {
     return trimmed
   }
 
   return lines.map((line) => {
     const command = line.trim()
-    return command ? `$ ${command}` : ''
+    if (!command) return ''
+    return command.startsWith('#') ? command : `$ ${command}`
   }).join('\n')
 }
 
@@ -80,7 +83,7 @@ export function formatShellCommandCopyText(code: string): string {
   return code
     .replace(/\s+$/g, '')
     .split('\n')
-    .map((line) => line.replace(/^(\s*)(?:[$>%#❯])\s+/, '$1'))
+    .map((line) => line.replace(SHELL_PROMPT_PATTERN, '$1'))
     .join('\n')
 }
 

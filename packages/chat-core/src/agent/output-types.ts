@@ -240,6 +240,8 @@ export type AgentEventItem =
  * Represents a single agent run (a group of related events)
  */
 export type AgentRunEntry = {
+  /** File edits reported by a local child, retaining its execution paths. */
+  changedFiles?: Array<{ path: string; additions: number; deletions: number; kind?: string; patch?: string }>
   key: string
   turnIndex: number
   runId: string

@@ -24,12 +24,18 @@ for (index, status) in statuses.enumerated() {
   content.addSubview(badge)
   title.frame = badge.layoutBadge(title: title.frame)
   precondition(title.frame.maxX < badge.frame.minX, "Title and badge overlap")
-  precondition(badge.frame.width == 36)
+  precondition(badge.frame.width == 18, "The PR uses one icon slot")
   var clicked = false
   badge.onOpen = { clicked = true }
   badge.performClick(nil)
   precondition(clicked, "Inspector command not dispatched")
 }
+let localBadge = RadiusNativeChatIndicatorsView()
+let localTitle = CGRect(x: 24, y: 0, width: 370, height: 24)
+localBadge.apply(.init(worktree: true, pullRequest: "ready"))
+localBadge.apply(.init(worktree: true))
+precondition(localBadge.isHidden && localBadge.layoutBadge(title: localTitle) == localTitle,
+             "Local branches must leave the full title width available")
 // Old snapshots decode without annotations; newly annotated snapshots round-trip.
 let decoded = try JSONDecoder().decode(RadiusNativeTab.self, from: Data("{\"tabId\":1,\"title\":\"Chat\"}".utf8))
 precondition(decoded.chatIndicators == nil)

@@ -91,6 +91,46 @@ function liveEditTool(linesAdded: number, linesRemoved: number, status: ToolItem
 }
 
 describe('SharedInterleavedExploreView', () => {
+  it.each(['Write', 'Edit'])('hides an older pathless %s start until its filename arrives', async toolName => {
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    const tool = commandTool({
+      toolName, label: toolName, payload: {},
+      tool: { kind: toolName === 'Write' ? 'write' : 'edit', protocol: 'native', isExploreLike: false },
+    })
+    try {
+      await act(async () => root.render(<SharedInterleavedExploreView item={activeExploreItem(tool)} isStreaming />))
+      expect(container.childNodes).toHaveLength(0)
+      const named = { ...tool, payload: { args: { file_path: 'preview.ts' } } }
+      await act(async () => root.render(<SharedInterleavedExploreView item={activeExploreItem(named)} isStreaming />))
+      expect(container.textContent).toContain('preview.ts')
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
+  it.each(['cancelled', 'skipped', 'completed'] as const)('does not report an unsuccessful write as an edit (%s)', async status => {
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    const tool = commandTool({
+      toolName: 'Write', label: 'Writing', status,
+      tool: { kind: 'write', protocol: 'native', isExploreLike: false },
+      payload: {
+        args: { file_path: 'preview.ts', content: 'proposed' },
+        ...(status === 'completed' ? { result: { error: { message: 'Write failed' } } } : {}),
+      },
+    })
+    try {
+      await act(async () => root.render(<SharedInterleavedExploreView item={completedExploreItem([tool])} isStreaming={false} />))
+      expect(container.textContent).toContain(status === 'completed' ? 'Failed file write' : 'Stopped file write')
+      expect(container.textContent).toContain('preview.ts')
+      expect(container.textContent).not.toMatch(/Created|Edited/)
+      expect(collectChatFileChanges([completedExploreItem([tool])])).toEqual([])
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
   it('shows a Claude fetch as soon as its URL is known and constrains the text itself', async () => {
     const container = document.createElement('div')
     const root = createRoot(container)

@@ -1,5 +1,5 @@
 import type { BrowserShortcutId } from '@shared/shortcuts/contracts'
-import { CHROME_HISTORY_URL } from '@shared/internal-pages/urls'
+import { CHROME_HISTORY_URL, FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import {
   rendererFindInPageService,
   type RendererFindInPageService,
@@ -28,6 +28,8 @@ const OWNED_SHORTCUTS = [
   'tabs.reopen-closed',
   'tabs.split-right',
   'tabs.split-down',
+  'tabs.focus-pane-above',
+  'tabs.focus-pane-below',
   'tabs.focus-previous-pane',
   'tabs.focus-next-pane',
 ] as const satisfies readonly BrowserShortcutId[]
@@ -108,6 +110,12 @@ export class RendererNativeBrowserShortcutService {
       case 'tabs.reopen-closed':
         this.runAsync(id, snapshot.restoreLastRecentlyClosedEntry())
         return
+      case 'tabs.focus-pane-above':
+        this.runAsync(id, snapshot.focusAdjacentSplitPane('up'))
+        return
+      case 'tabs.focus-pane-below':
+        this.runAsync(id, snapshot.focusAdjacentSplitPane('down'))
+        return
       case 'tabs.focus-previous-pane':
       case 'tabs.focus-next-pane':
         this.runAsync(id, snapshot.focusAdjacentSplitPane(id === 'tabs.focus-previous-pane' ? 'previous' : 'next'))
@@ -115,7 +123,9 @@ export class RendererNativeBrowserShortcutService {
       case 'tabs.split-right':
       case 'tabs.split-down':
         if (activeTabId === null || !snapshot.tabs.some((tab) => tab.tabId === activeTabId)) return
-        this.runAsync(id, snapshot.splitTabWithNewTab(id === 'tabs.split-down' ? 'down' : 'right', { anchorTabId: activeTabId }))
+        this.runAsync(id, id === 'tabs.split-down'
+          ? snapshot.splitTabWithNewTab('down', { anchorTabId: activeTabId })
+          : snapshot.splitTabWithUrl(FOCUSED_NEWTAB_URL, 'right', { anchorTabId: activeTabId }))
     }
   }
 

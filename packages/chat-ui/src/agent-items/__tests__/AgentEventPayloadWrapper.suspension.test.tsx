@@ -78,8 +78,6 @@ describe('AgentEventPayloadWrapper', () => {
           isAwaitingAgentEvent: false,
           isCompacting: false,
           lastAgentRunKey: null,
-          userMessageEntries: [],
-          agentRunEntries: [],
           itemAnimations,
         }}>
           <AgentEventPayloadWrapper key={key} item={{ ...item, key }}>
@@ -105,8 +103,6 @@ describe('AgentEventPayloadWrapper', () => {
         isAwaitingAgentEvent: false,
         isCompacting: false,
         lastAgentRunKey: null,
-        userMessageEntries: [],
-        agentRunEntries: [],
       }}>
         <AgentEventPayloadWrapper item={{ kind: 'tool', key: 'fresh-tool' }}>
           <p>Ran one command</p>

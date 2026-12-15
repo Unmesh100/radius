@@ -94,8 +94,12 @@ app.whenReady().then(async () => {
           document.documentElement.removeAttribute('data-contentview-html-fullscreen');
           const nested = {axis:axis === 'horizontal' ? 'vertical' : 'horizontal', children:[leaf('b'),leaf('c')], weights};
           const root = make({axis, children:nestedFirst ? [nested,leaf('a')] : [leaf('a'),nested], weights:[1,1]});
-          root.style.cssText = 'position:fixed;left:0;top:0;width:' + size[0] + 'px;height:' + size[1] + 'px';
-          document.body.replaceChildren(root);
+          const frame = document.createElement('div');
+          frame.className = 'browser-frame';
+          frame.dataset.splitActive = 'true';
+          frame.style.cssText = 'display:flex;flex-direction:column;position:fixed;left:0;top:0;width:' + size[0] + 'px;height:' + size[1] + 'px';
+          frame.append(root);
+          document.body.replaceChildren(frame);
           const cell = id => root.querySelector('[data-cell-id="' + id + '"]');
           const entry = {axis,nestedFirst,weights,size,a:rect(cell('a')),b:rect(cell('b')),c:rect(cell('c'))};
           cell('c').dataset.htmlFullscreen = 'true';
@@ -113,6 +117,8 @@ app.whenReady().then(async () => {
       `${actual} != ${expected}: ${JSON.stringify(entry)}`)
     for (const entry of spacingCases) {
       const { a, b, c, axis, nestedFirst, size, fullscreen } = entry
+      near(Math.min(a.top, b.top, c.top), 0, entry)
+      near(Math.max(a.bottom, b.bottom, c.bottom), size[1], entry)
       if (axis === 'horizontal') {
         near(b.top, a.top, entry); near(c.bottom, a.bottom, entry)
         near(b.left, c.left, entry); near(b.right, c.right, entry)

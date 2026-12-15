@@ -102,6 +102,7 @@ export interface OmnibarOverlaySelection {
 }
 
 export interface OmnibarOverlayShowRequest {
+  siteSearch?: { space: boolean; sites: import('../navigation/site-search').AddressFieldSite[] }
   actions?: OmnibarOverlaySuggestion[]
   actionsTabEnabled?: boolean
   initialActionsMode?: boolean
@@ -149,6 +150,7 @@ export interface OmnibarOverlaySelectedSuggestion {
 }
 
 export interface OmnibarOverlayShowResponse {
+  siteId?: string
   commandHeld?: boolean
   action: 'submit' | 'chat' | 'dismiss' | 'fallback'
   value: string | null

@@ -25,15 +25,6 @@ export type NativeTabLayoutDecision = {
   gapDetected: boolean
 }
 
-export type NativeWebContentsNamespace = Pick<
-  ElectronWebContentsNamespace,
-  'getTabLayoutSnapshot' | 'setTabLayoutSnapshot' | 'setTabLayoutSnapshotAsync'
->
-
-function toElectronTabLayoutState(layout: TabSlotsState): BrowserShellElectronWebContentsTabLayoutState {
-  return layout as BrowserShellElectronWebContentsTabLayoutState
-}
-
 export function normalizeNativeTabLayoutRevision(value: unknown): number {
   const revision = typeof value === 'number'
     ? value
@@ -50,48 +41,6 @@ export function cloneNativeTabLayoutSnapshot(
     layout: cloneTabSlotsState(snapshot?.layout as TabSlotsState | null | undefined),
     revision: normalizeNativeTabLayoutRevision(snapshot?.revision),
   }
-}
-
-export function getNativeTabLayoutSnapshot(
-  namespace: NativeWebContentsNamespace,
-  anchor?: BrowserShellElectronWebContentsRef | null,
-): NativeTabLayoutSnapshot {
-  return cloneNativeTabLayoutSnapshot(namespace.getTabLayoutSnapshot(anchor ?? undefined))
-}
-
-export function getNativeTabLayout(
-  namespace: NativeWebContentsNamespace,
-  anchor?: BrowserShellElectronWebContentsRef | null,
-): TabSlotsState {
-  return getNativeTabLayoutSnapshot(namespace, anchor).layout
-}
-
-export function setNativeTabLayoutSnapshot(
-  namespace: NativeWebContentsNamespace,
-  layout: TabSlotsState,
-  anchor?: BrowserShellElectronWebContentsRef | null,
-): NativeTabLayoutSnapshot {
-  return cloneNativeTabLayoutSnapshot(namespace.setTabLayoutSnapshot(
-    toElectronTabLayoutState(layout),
-    anchor ?? undefined,
-  ))
-}
-
-/**
- * Fire the native layout write without blocking the caller. Returns null when
- * the fork binary does not expose the async write (callers fall back to the
- * sync call). The resolved snapshot carries the authoritative revision used
- * to anchor the renderer's accepted-layout fence.
- */
-export function setNativeTabLayoutSnapshotAsync(
-  namespace: NativeWebContentsNamespace,
-  layout: TabSlotsState,
-  anchor?: BrowserShellElectronWebContentsRef | null,
-): Promise<NativeTabLayoutSnapshot> | null {
-  if (typeof namespace.setTabLayoutSnapshotAsync !== 'function') return null
-  return namespace
-    .setTabLayoutSnapshotAsync(toElectronTabLayoutState(layout), anchor ?? undefined)
-    .then((snapshot) => cloneNativeTabLayoutSnapshot(snapshot))
 }
 
 export function evaluateNativeTabLayoutEvent(options: {

@@ -11,6 +11,8 @@ struct RadiusSidebarSceneCache {
     let splitLayout: RadiusNativeTabLayout
     let activeTabId: Int?
     let sidebarWidth: Double
+    let floatingOnRight: Bool
+    let sidebarOnRight: Bool
     let projectsCollapsed: Bool
     let style: RadiusNativeTabStyle
     let previewEmptyGroupIds: Set<String>
@@ -27,6 +29,8 @@ struct RadiusSidebarSceneCache {
       splitLayout = state.splitLayout
       activeTabId = state.activeTabId
       sidebarWidth = state.sidebarWidth
+      floatingOnRight = state.sidebarOnRight && state.sidebarCollapsed
+      sidebarOnRight = state.sidebarOnRight
       projectsCollapsed = state.projectsCollapsed
       self.style = style
       self.previewEmptyGroupIds = previewEmptyGroupIds

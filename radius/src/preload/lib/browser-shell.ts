@@ -162,6 +162,17 @@ import {
   type FindInPageShowRequest,
   type FindInPageUpdateRequest,
 } from '@shared/find-in-page/contracts'
+import {
+  SETTINGS_OPEN_CHANNEL,
+  SETTINGS_GET_PREFERENCES_CHANNEL,
+  SETTINGS_GET_PREFERENCES_SYNC_CHANNEL,
+  SETTINGS_UPDATE_PREFERENCES_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_MODEL_CHANNEL,
+  SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL,
+  SETTINGS_PREFERENCES_UPDATED_EVENT,
+} from '@shared/settings/channels'
 import type { SettingsWindowShowOptions } from '@shared/settings/contracts'
 import {
   PRODUCT_ANALYTICS_CAPTURE_CHANNEL,
@@ -231,6 +242,8 @@ import {
 } from '@shared/security/contracts'
 import {
   TRANSLATION_SHOW_OFFER_CHANNEL,
+  TRANSLATION_SELECTION_RESULT_CHANNEL,
+  type TranslationSelectionResult,
   type TranslationShowOfferRequest,
   type TranslationShowOfferResponse,
 } from '@shared/translation/contracts'
@@ -395,6 +408,7 @@ import {
 import type { DownloadRecord } from '@shared/downloads/types'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
+  BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
   CHAT_PERMISSION_REPLY_CHANNEL,
@@ -403,7 +417,6 @@ import {
   CHAT_QUESTION_RESOLVE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
-  CHAT_PREWARM_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
   CHAT_TURN_CANCEL_CHANNEL,
   CHAT_CONVERSATION_CANCEL_CHANNEL,
@@ -443,8 +456,6 @@ import {
   type BrowserShellSaveTextFileRequest,
   type BrowserShellSaveTextFileResponse,
   type BrowserShellPickFilesResponse,
-  type BrowserShellChatPrewarmRequest,
-  type BrowserShellChatPrewarmResponse,
   type BrowserShellPickProjectDirectoryResponse,
   type BrowserShellChatConversationCancelRequest,
   type BrowserShellChatTurnCancelRequest,
@@ -840,13 +851,11 @@ import {
 import {
   RECENTLY_CLOSED_TABS_CLEAR_CHANNEL,
   RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL,
-  RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT,
   RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL,
   RECENTLY_CLOSED_TABS_LIST_CHANNEL,
   RECENTLY_CLOSED_TABS_RECORD_CHANNEL,
   RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL,
   type BrowserShellRecentlyClosedEntryRemoveRequest,
-  type BrowserShellRecentlyClosedEntryRestoreEvent,
   type BrowserShellRecentlyClosedTabGroupRecordRequest,
   type BrowserShellRecentlyClosedTabRecordRequest,
   type BrowserShellRecentlyClosedTabsListRequest,
@@ -974,8 +983,29 @@ function onOpenChatFromHistory(callback: (request: ChatConversationOpenFromHisto
   }
 }
 
+interface TerminalReplayCursorEntry {
+  generation: number
+  ownerId?: string
+}
+
 const terminalEventSubscriptionCounts = new Map<string, number>()
 const terminalReplayCursors = new Map<string, number>()
+const terminalReplayCursorEntries = new Map<string, TerminalReplayCursorEntry>()
+let nextTerminalReplayCursorGeneration = 0
+
+function retireTerminalReplayCursor(
+  terminalId: string,
+  options: { generation?: number; maxGeneration?: number; ownerId?: string } = {},
+): boolean {
+  const entry = terminalReplayCursorEntries.get(terminalId)
+  if (!entry) return false
+  if (options.generation !== undefined && entry.generation !== options.generation) return false
+  if (options.maxGeneration !== undefined && entry.generation > options.maxGeneration) return false
+  if (options.ownerId !== undefined && entry.ownerId !== options.ownerId) return false
+  terminalReplayCursors.delete(terminalId)
+  terminalReplayCursorEntries.delete(terminalId)
+  return true
+}
 
 function retainTerminalEventSubscription(channel: string, replayCursor?: number): () => void {
   let released = false
@@ -998,6 +1028,118 @@ function retainTerminalEventSubscription(channel: string, replayCursor?: number)
       return
     }
     terminalEventSubscriptionCounts.set(channel, current - 1)
+  }
+}
+
+function createBrowserShellTerminalApi(): BrowserShellTerminalApi {
+  return {
+    start: async (request: BrowserShellTerminalStartRequest) => {
+      const generation = ++nextTerminalReplayCursorGeneration
+      const response = await ipcRenderer.invoke(
+        TERMINAL_START_CHANNEL,
+        request,
+      ) as BrowserShellTerminalStartResponse
+      if (response.success) {
+        const existing = terminalReplayCursorEntries.get(response.snapshot.id)
+        if (!existing || existing.generation <= generation) {
+          terminalReplayCursors.set(response.snapshot.id, response.replayCursor)
+          terminalReplayCursorEntries.set(response.snapshot.id, {
+            generation,
+            ownerId: request.ownerId,
+          })
+        }
+        return { ...response, replayCursorToken: generation }
+      }
+      return response
+    },
+    write: (request: BrowserShellTerminalWriteRequest) => {
+      return ipcRenderer.invoke(TERMINAL_WRITE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
+    },
+    resize: (request: BrowserShellTerminalResizeRequest) => {
+      return ipcRenderer.invoke(TERMINAL_RESIZE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
+    },
+    setOutputPaused: (request: BrowserShellTerminalOutputPausedRequest) =>
+      ipcRenderer.invoke(TERMINAL_OUTPUT_PAUSED_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>,
+    runProjectScript: (request: BrowserShellTerminalRunProjectScriptRequest) => {
+      return ipcRenderer.invoke(
+        TERMINAL_RUN_PROJECT_SCRIPT_CHANNEL,
+        request,
+      ) as Promise<BrowserShellTerminalActionResponse>
+    },
+    stop: async (request: BrowserShellTerminalStopRequest) => {
+      const stopGeneration = nextTerminalReplayCursorGeneration
+      retireTerminalReplayCursor(request.terminalId, {
+        maxGeneration: stopGeneration,
+        ownerId: request.ownerId,
+      })
+      const response = await ipcRenderer.invoke(
+        TERMINAL_STOP_CHANNEL,
+        request,
+      ) as BrowserShellTerminalActionResponse
+      if (response.success) {
+        retireTerminalReplayCursor(request.terminalId, {
+          maxGeneration: stopGeneration,
+          ownerId: request.ownerId,
+        })
+      }
+      return response
+    },
+    stopSession: async (request: BrowserShellTerminalStopSessionRequest) => {
+      const stopGeneration = nextTerminalReplayCursorGeneration
+      const response = await ipcRenderer.invoke(
+        TERMINAL_STOP_SESSION_CHANNEL,
+        request,
+      ) as BrowserShellTerminalActionResponse
+      if (response.success && response.snapshot?.id) {
+        retireTerminalReplayCursor(response.snapshot.id, {
+          maxGeneration: stopGeneration,
+          ownerId: request.ownerId,
+        })
+      }
+      return response
+    },
+    list: (request?: BrowserShellTerminalListRequest) => {
+      return ipcRenderer.invoke(TERMINAL_LIST_CHANNEL, request) as Promise<BrowserShellTerminalSnapshot[]>
+    },
+    onData: (
+      terminalId: string,
+      callback: (payload: BrowserShellTerminalDataEvent) => void,
+    ) => {
+      const channel = terminalDataChannel(terminalId)
+      const handler = (
+        _event: IpcRendererEvent,
+        payload: BrowserShellTerminalDataEvent,
+      ) => {
+        callback(payload)
+      }
+      ipcRenderer.on(channel, handler)
+      const replayCursor = terminalReplayCursors.get(terminalId)
+      const releaseSubscription = retainTerminalEventSubscription(channel, replayCursor)
+      terminalReplayCursors.delete(terminalId)
+      terminalReplayCursorEntries.delete(terminalId)
+      return () => {
+        ipcRenderer.removeListener(channel, handler)
+        releaseSubscription()
+      }
+    },
+    onState: (
+      terminalId: string,
+      callback: (snapshot: BrowserShellTerminalSnapshot) => void,
+    ) => {
+      const channel = terminalStateChannel(terminalId)
+      const handler = (_event: IpcRendererEvent, snapshot: BrowserShellTerminalSnapshot) => {
+        callback(snapshot)
+      }
+      ipcRenderer.on(channel, handler)
+      const releaseSubscription = retainTerminalEventSubscription(channel)
+      return () => {
+        ipcRenderer.removeListener(channel, handler)
+        releaseSubscription()
+      }
+    },
+    retireReplayCursor: (terminalId: string, token?: number, ownerId?: string) => {
+      retireTerminalReplayCursor(terminalId, { generation: token, ownerId })
+    },
   }
 }
 
@@ -1082,10 +1224,32 @@ function invokeNativeBrowserCurrentWindow(
         setHighlighted?: (highlighted: boolean) => boolean
         stop: () => void
       }
+      type CurrentWindowLayoutLeaf = {
+        kind: 'leaf'
+        id: string
+        tabId: number
+      }
+      type CurrentWindowLayoutSplit = {
+        kind: 'split'
+        id: string
+        children: readonly CurrentWindowLayoutNode[]
+      }
+      type CurrentWindowLayoutNode = CurrentWindowLayoutLeaf | CurrentWindowLayoutSplit
+      type CurrentWindowLayoutSlot = {
+        id: string
+        root: CurrentWindowLayoutNode
+      }
+      type CurrentWindowLayoutState = {
+        slots: readonly CurrentWindowLayoutSlot[]
+        activeSlotId: string | null
+        focusedCellId: string | null
+      }
       type CurrentWindowSnapshot = {
+        activeTabId?: number | null
         ids: number[]
         states: CurrentWindowTabState[]
         groups: CurrentWindowTabGroup[]
+        layout?: CurrentWindowLayoutState | null
       }
       type CurrentWindowNamespace = {
         closeTabs: (
@@ -1288,11 +1452,69 @@ function invokeNativeBrowserCurrentWindow(
         title: group.title ?? '',
         windowId: group.windowId,
       })
+      const findLayoutLeaf = (
+        node: CurrentWindowLayoutNode | null | undefined,
+        cellId: string | null | undefined,
+      ): CurrentWindowLayoutLeaf | null => {
+        if (!node || !cellId) return null
+        if (node.kind === 'leaf') return node.id === cellId ? node : null
+        if (!Array.isArray(node.children)) return null
+        for (const child of node.children) {
+          const found = findLayoutLeaf(child, cellId)
+          if (found) return found
+        }
+        return null
+      }
+      const firstLayoutLeaf = (
+        node: CurrentWindowLayoutNode | null | undefined,
+      ): CurrentWindowLayoutLeaf | null => {
+        if (!node) return null
+        if (node.kind === 'leaf') return node
+        if (!Array.isArray(node.children)) return null
+        for (const child of node.children) {
+          const found = firstLayoutLeaf(child)
+          if (found) return found
+        }
+        return null
+      }
+      const focusedLayoutTabId = (
+        layout: CurrentWindowLayoutState | null | undefined,
+      ): number | null => {
+        if (!layout || !Array.isArray(layout.slots)) return null
+        const focusedCellId = typeof layout.focusedCellId === 'string' ? layout.focusedCellId : null
+        const focusedSlot = focusedCellId
+          ? layout.slots.find((candidate) => Boolean(findLayoutLeaf(candidate.root, focusedCellId))) ?? null
+          : null
+        const activeSlot = typeof layout.activeSlotId === 'string'
+          ? layout.slots.find((candidate) => candidate.id === layout.activeSlotId) ?? null
+          : null
+        const slot = focusedSlot ?? activeSlot
+        if (!slot) return null
+        const leaf = findLayoutLeaf(slot.root, focusedCellId) ?? firstLayoutLeaf(slot.root)
+        return leaf && typeof leaf.tabId === 'number' ? leaf.tabId : null
+      }
+      const activeTabIdFromSnapshot = (snapshot: CurrentWindowSnapshot): number | null => {
+        if (typeof snapshot.activeTabId === 'number' && snapshot.ids.includes(snapshot.activeTabId)) {
+          return snapshot.activeTabId
+        }
+        const highlightedStates = snapshot.states.filter((state) => state.highlighted === true)
+        const focusedSlotTabId = focusedLayoutTabId(snapshot.layout)
+        if (
+          highlightedStates.length > 1 &&
+          focusedSlotTabId !== null &&
+          highlightedStates.some((state) => state.id === focusedSlotTabId)
+        ) {
+          return focusedSlotTabId
+        }
+        return highlightedStates[0]?.id ?? null
+      }
       const tabSnapshotFromState = (
         snapshot: CurrentWindowSnapshot,
         state: CurrentWindowTabState,
+        activeTabId: number | null = activeTabIdFromSnapshot(snapshot),
       ): NativeBrowserTabSnapshot => {
-        const active = state.highlighted === true
+        const highlighted = state.highlighted === true
+        const active = activeTabId !== null && state.id === activeTabId
         return {
           active,
           audible: state.audible === true,
@@ -1303,7 +1525,7 @@ function invokeNativeBrowserCurrentWindow(
           focused: active,
           frozen: state.frozen === true,
           groupId: typeof state.groupId === 'number' ? state.groupId : -1,
-          highlighted: active,
+          highlighted,
           id: browserTabIdFromState(state),
           index: snapshot.ids.indexOf(state.id),
           loading: state.loading === true,
@@ -1320,10 +1542,11 @@ function invokeNativeBrowserCurrentWindow(
       }
       const tabsSnapshot = (): NativeBrowserTabsSnapshot => {
         const snapshot = namespace.getCurrentWindowSnapshot()
+        const activeTabId = activeTabIdFromSnapshot(snapshot)
         return {
           groups: snapshot.groups.map((group) => groupSnapshot(snapshot, group)),
           surfaceTabs: [],
-          tabs: snapshot.states.map((state) => tabSnapshotFromState(snapshot, state)),
+          tabs: snapshot.states.map((state) => tabSnapshotFromState(snapshot, state, activeTabId)),
           windowId: snapshot.states.find((state) => typeof state.browserWindowId === 'number')?.browserWindowId ?? 0,
         }
       }
@@ -1769,15 +1992,6 @@ export const browserShell = {
       ipcRenderer.removeListener(NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL, handler)
     }
   },
-  onRestoreRecentlyClosedEntry: (callback: (event: BrowserShellRecentlyClosedEntryRestoreEvent) => void) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellRecentlyClosedEntryRestoreEvent) => {
-      callback(payload)
-    }
-    ipcRenderer.on(RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT, handler)
-    return () => {
-      ipcRenderer.removeListener(RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT, handler)
-    }
-  },
   getKeybindingsSnapshot: () => {
     return ipcRenderer.invoke(BROWSER_KEYBINDINGS_GET_SNAPSHOT_CHANNEL) as Promise<BrowserKeybindingsSnapshot>
   },
@@ -1893,7 +2107,7 @@ export const browserShell = {
   },
 
   openSettings: (options?: SettingsWindowShowOptions) => {
-    return ipcRenderer.invoke('browser-shell:settings:open', options) as Promise<void>
+    return ipcRenderer.invoke(SETTINGS_OPEN_CHANNEL, options) as Promise<void>
   },
   getDefaultBrowserStatus: () => {
     return ipcRenderer.invoke(DEFAULT_BROWSER_GET_STATUS_CHANNEL) as Promise<DefaultBrowserStatus>
@@ -1965,7 +2179,7 @@ export const browserShell = {
     return ipcRenderer.invoke(DEVTOOLS_CLOSE_WINDOW_CHANNEL, request) as Promise<boolean>
   },
   getSettingsPreferences: () => {
-    return ipcRenderer.invoke('browser-shell:settings:get-preferences') as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_GET_PREFERENCES_CHANNEL) as Promise<Record<string, unknown>>
   },
   // Boot-time synchronous read so the first render resolves composer
   // identity from real declared defaults instead of hardcoded fallbacks
@@ -1973,25 +2187,25 @@ export const browserShell = {
   // the payload.
   getSettingsPreferencesSync: () => {
     return ipcRenderer.sendSync(
-      'browser-shell:settings:get-preferences-sync',
+      SETTINGS_GET_PREFERENCES_SYNC_CHANNEL,
     ) as Record<string, unknown> | null
   },
   updateSettingsPreferences: (updates: Record<string, unknown>) => {
-    return ipcRenderer.invoke('browser-shell:settings:update-preferences', updates) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_UPDATE_PREFERENCES_CHANNEL, updates) as Promise<Record<string, unknown>>
   },
   setDefaultChatModel: (model: string) => {
-    return ipcRenderer.invoke('browser-shell:settings:set-default-chat-model', model) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_SET_DEFAULT_CHAT_MODEL_CHANNEL, model) as Promise<Record<string, unknown>>
   },
   /** Remember an explicit composer pick as the seed for the next new chat in that project (or outside projects). */
   recordChatRuntimeUse: (payload: { projectPath: string | null; selection: ChatLastUsedRuntime }) => {
-    return ipcRenderer.invoke('browser-shell:settings:record-chat-runtime-use', payload) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL, payload) as Promise<Record<string, unknown>>
   },
   setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => {
-    return ipcRenderer.invoke('browser-shell:settings:set-default-chat-effort', effort) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, effort) as Promise<Record<string, unknown>>
   },
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => {
     return ipcRenderer.invoke(
-      'browser-shell:settings:set-default-chat-permissions',
+      SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL,
       permissionMode,
     ) as Promise<Record<string, unknown>>
   },
@@ -2017,9 +2231,9 @@ export const browserShell = {
     const handler = (_event: IpcRendererEvent, preferences: Record<string, unknown>) => {
       callback(preferences)
     }
-    ipcRenderer.on('settings-preferences-updated', handler)
+    ipcRenderer.on(SETTINGS_PREFERENCES_UPDATED_EVENT, handler)
     return () => {
-      ipcRenderer.removeListener('settings-preferences-updated', handler)
+      ipcRenderer.removeListener(SETTINGS_PREFERENCES_UPDATED_EVENT, handler)
     }
   },
   showAuthDialog: (request: BrowserShellAuthDialogRequest) => {
@@ -2103,6 +2317,9 @@ export const browserShell = {
       TRANSLATION_SHOW_OFFER_CHANNEL,
       request,
     ) as Promise<TranslationShowOfferResponse>
+  },
+  showTranslationSelectionResult: (result: TranslationSelectionResult) => {
+    return ipcRenderer.invoke(TRANSLATION_SELECTION_RESULT_CHANNEL, result) as Promise<void>
   },
   nativeBrowser: {
     getTabsSnapshot: async () => {
@@ -2951,7 +3168,7 @@ export const browserShell = {
   },
 
   readClipboardText: () => {
-    return ipcRenderer.invoke('browser-shell:clipboard:read-text') as Promise<string>
+    return ipcRenderer.invoke(BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL) as Promise<string>
   },
   writeClipboardText: (text: string) => {
     return ipcRenderer.invoke(BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL, text) as Promise<boolean>
@@ -3065,9 +3282,6 @@ export const browserShell = {
   },
   chatTurnSteer: (request: BrowserShellChatTurnSteerRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_STEER_CHANNEL, request) as Promise<BrowserShellChatTurnSteerResponse>
-  },
-  chatPrewarm: (request: BrowserShellChatPrewarmRequest) => {
-    return ipcRenderer.invoke(CHAT_PREWARM_CHANNEL, request) as Promise<BrowserShellChatPrewarmResponse>
   },
   pickAgentProjectDirectory: () => {
     return ipcRenderer.invoke(CHAT_PICK_PROJECT_DIRECTORY_CHANNEL) as Promise<BrowserShellPickProjectDirectoryResponse>
@@ -3320,76 +3534,7 @@ export const browserShell = {
       }
     },
   },
-  terminal: ({
-    start: async (request: BrowserShellTerminalStartRequest) => {
-      const response = await ipcRenderer.invoke(
-        TERMINAL_START_CHANNEL,
-        request,
-      ) as BrowserShellTerminalStartResponse
-      if (response.success) {
-        terminalReplayCursors.set(response.snapshot.id, response.replayCursor)
-      }
-      return response
-    },
-    write: (request: BrowserShellTerminalWriteRequest) => {
-      return ipcRenderer.invoke(TERMINAL_WRITE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    resize: (request: BrowserShellTerminalResizeRequest) => {
-      return ipcRenderer.invoke(TERMINAL_RESIZE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    setOutputPaused: (request: BrowserShellTerminalOutputPausedRequest) =>
-      ipcRenderer.invoke(TERMINAL_OUTPUT_PAUSED_CHANNEL,request) as Promise<BrowserShellTerminalActionResponse>,
-    runProjectScript: (request: BrowserShellTerminalRunProjectScriptRequest) => {
-      return ipcRenderer.invoke(
-        TERMINAL_RUN_PROJECT_SCRIPT_CHANNEL,
-        request,
-      ) as Promise<BrowserShellTerminalActionResponse>
-    },
-    stop: (request: BrowserShellTerminalStopRequest) => {
-      return ipcRenderer.invoke(TERMINAL_STOP_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    stopSession: (request: BrowserShellTerminalStopSessionRequest) => {
-      return ipcRenderer.invoke(TERMINAL_STOP_SESSION_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    list: (request?: BrowserShellTerminalListRequest) => {
-      return ipcRenderer.invoke(TERMINAL_LIST_CHANNEL, request) as Promise<BrowserShellTerminalSnapshot[]>
-    },
-    onData: (
-      terminalId: string,
-      callback: (payload: BrowserShellTerminalDataEvent) => void,
-    ) => {
-      const channel = terminalDataChannel(terminalId)
-      const handler = (
-        _event: IpcRendererEvent,
-        payload: BrowserShellTerminalDataEvent,
-      ) => {
-        callback(payload)
-      }
-      ipcRenderer.on(channel, handler)
-      const replayCursor = terminalReplayCursors.get(terminalId)
-      const releaseSubscription = retainTerminalEventSubscription(channel, replayCursor)
-      terminalReplayCursors.delete(terminalId)
-      return () => {
-        ipcRenderer.removeListener(channel, handler)
-        releaseSubscription()
-      }
-    },
-    onState: (
-      terminalId: string,
-      callback: (snapshot: BrowserShellTerminalSnapshot) => void,
-    ) => {
-      const channel = terminalStateChannel(terminalId)
-      const handler = (_event: IpcRendererEvent, snapshot: BrowserShellTerminalSnapshot) => {
-        callback(snapshot)
-      }
-      ipcRenderer.on(channel, handler)
-      const releaseSubscription = retainTerminalEventSubscription(channel)
-      return () => {
-        ipcRenderer.removeListener(channel, handler)
-        releaseSubscription()
-      }
-    },
-  } satisfies BrowserShellTerminalApi),
+  terminal: createBrowserShellTerminalApi(),
   /** Reply to a permission prompt and wait for the owning harness to accept it. */
   chatPermissionReply: (payload: BrowserShellPermissionReplyPayload) => {
     return ipcRenderer.invoke(

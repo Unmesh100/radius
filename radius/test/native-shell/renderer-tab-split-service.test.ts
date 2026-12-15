@@ -1087,6 +1087,12 @@ test('adjacent pane focus follows native layout order and reads each synchronous
     .map(direction => service.focusAdjacentSplitPane(direction as 'previous' | 'next')))
   assert.deepEqual(activated, [2, 3, 2, 1])
   assert.deepEqual(committed, activated)
+  // Pane 1 spans the full height. Only panes 2 and 3 share a horizontal edge.
+  for (const direction of ['up', 'down', 'next', 'up', 'down', 'down', 'up'] as const) {
+    await service.focusAdjacentSplitPane(direction)
+  }
+  assert.deepEqual(activated.slice(4), [2, 3, 2])
+  assert.deepEqual(committed, activated)
   assert.equal(current.splits.activeSlotId, 'slot-split')
 })
 

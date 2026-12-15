@@ -65,6 +65,7 @@ enum RadiusNativeOmniboxChromeGeometry {
   ) -> RadiusNativeOmniboxShowRequest {
     RadiusNativeOmniboxShowRequest(
       promptId: request.promptId,
+      siteSearch: request.siteSearch,
       targetTabId: request.targetTabId,
       targetCellId: request.targetCellId,
       sourceNativeLayoutRevision: request.sourceNativeLayoutRevision,
@@ -328,7 +329,6 @@ final class RadiusNativeOmniboxActivationView: RadiusNativeInteractiveView {
   private var pressOrigin: CGPoint?
   private var draggingWindow = false
   private var hovered = false
-  private var dark = false
   private var accentColor = NSColor.controlAccentColor
   private var activeTab: RadiusNativeTab?
   private var presentation = RadiusNativeAddressBarPresentation()
@@ -505,7 +505,6 @@ final class RadiusNativeOmniboxActivationView: RadiusNativeInteractiveView {
     let previousTabId = self.presentation.tabId
     self.presentation = presentation
     self.activeTab = activeTab
-    self.dark = dark
     surfaceTheme.dark = dark
     self.accentColor = accentColor
     if previousTabId != presentation.tabId {
@@ -523,7 +522,6 @@ final class RadiusNativeOmniboxActivationView: RadiusNativeInteractiveView {
   }
 
   var debugDisplayString: String { textField.stringValue }
-  var spaceTransitionTextField: NSTextField { textField }
   var debugAccessibilityIdentifier: String? { accessibilityIdentifier() }
   var debugVisibleZoomPercent: Int? { visibleZoomPercent }
   var debugLoadingFraction: CGFloat? {
@@ -569,9 +567,6 @@ final class RadiusNativeOmniboxActivationView: RadiusNativeInteractiveView {
       setAccessibilityValue(content.accessibilityValue)
       displayedAccessibilityValue = content.accessibilityValue
     }
-    layer?.backgroundColor = hovered && urlSurface == nil
-      ? NSColor.labelColor.withAlphaComponent(dark ? 0.12 : 0.07).cgColor
-      : NSColor.clear.cgColor
     loadingLayer.backgroundColor = accentColor.withAlphaComponent(0.36).cgColor
     loadingLayer.isHidden = content.loadingFraction == nil
     needsLayout = true

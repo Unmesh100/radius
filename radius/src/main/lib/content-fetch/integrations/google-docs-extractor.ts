@@ -1,7 +1,7 @@
 /**
  * Google Docs integration — fallback chain mirroring Dia:
  *   1. mobilebasic (`https://docs.google.com/document/d/<id>/mobilebasic`)
- *      gated by `tab-context-use-google-docs-mobilebasic`.
+ *      controlled by `runtimeOptions.useMobileBasic` (defaults to true).
  *   2. native markdown export (`?format=md`) — fallback.
  *
  * Both run in the main process via `fetchWithSession`; cookies travel
@@ -30,7 +30,7 @@ function parseDocId(url: string): string | null {
 }
 
 export interface GoogleDocsRuntimeOptions {
-  /** Default true. Phase 5 toggles via the `tab-context-use-google-docs-mobilebasic` flag. */
+  /** Default true. Toggle via `setGoogleDocsRuntimeOptions`. */
   useMobileBasic?: boolean
 }
 

@@ -1,5 +1,4 @@
 import type { RendererNativeBrowserShellModeSnapshot } from './native-browser-shell-mode'
-import type { RendererSidebarPresentationSnapshot } from './renderer-sidebar-presentation-store'
 import type { RendererWindowContextSnapshot } from './renderer-window-context-store'
 import type { RendererTabLayoutPreferenceSnapshot } from '@renderer/features/tabs/state/renderer-tab-layout-preference-store'
 
@@ -26,10 +25,9 @@ export class RendererWindowTrafficLightController {
     private readonly host: RendererWindowTrafficLightHost,
     private readonly windowContext: ReadableStore<RendererWindowContextSnapshot>,
     private readonly mode: ReadableStore<RendererNativeBrowserShellModeSnapshot>,
-    private readonly sidebar: ReadableStore<RendererSidebarPresentationSnapshot>,
     private readonly tabLayout: ReadableStore<RendererTabLayoutPreferenceSnapshot>,
   ) {
-    this.unsubscribers = [windowContext, mode, sidebar, tabLayout].map((store) => (
+    this.unsubscribers = [windowContext, mode, tabLayout].map((store) => (
       store.subscribe(this.reconcile)
     ))
     this.reconcile()
@@ -45,14 +43,8 @@ export class RendererWindowTrafficLightController {
       return
     }
     const context = this.windowContext.getSnapshot().context
-    const isPwaWindow = context.mode === 'pwa'
-    const isStandaloneWindow = context.mode !== 'browser'
-    const isSidebar = this.tabLayout.getSnapshot().layout === 'sidebar'
-    const sidebarCollapsed = this.sidebar.getSnapshot().collapsed
-    const visible = !(
-      isPwaWindow
-      || (!isStandaloneWindow && isSidebar && sidebarCollapsed)
-    )
+    const visible = context.mode !== 'pwa'
+      && !(context.mode === 'browser' && this.tabLayout.getSnapshot().layout === 'sidebar')
     if (visible === this.lastVisible) return
     this.lastVisible = visible
     void this.host.setVisible(visible).catch((error) => {

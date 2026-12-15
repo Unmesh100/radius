@@ -24,14 +24,21 @@ function renderDiffTitle(
   diffStats: BrowserChromeTitleDiffStats | null | undefined,
 ) {
   const { additions, deletions } = normalizeDiffStats(diffStats)
+  const suffix = `+${additions} -${deletions}`
+  const partial = title.endsWith(' …')
+  const titleWithCounts = partial ? title.slice(0, -2) : title
+  if (!titleWithCounts.endsWith(suffix)) return <span className={className}>{title}</span>
+  const comparison = titleWithCounts.slice(0, -suffix.length).trimEnd()
   return (
     <span
       className={className}
       data-browser-chrome-diff-title="true"
       aria-label={title}
     >
+      {comparison && <span className="min-w-0 truncate">{comparison}</span>}
       <span className="browser-chrome-diff-title__addition">+{additions}</span>
       <span className="browser-chrome-diff-title__deletion">-{deletions}</span>
+      {partial && <span>…</span>}
     </span>
   )
 }

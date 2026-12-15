@@ -5,7 +5,8 @@ import type {
   MoveTabToSidebarSlotResult,
 } from '@renderer/features/tabs/runtime/browser-tab-model'
 import type { BrowserTabDisplayMetadata } from '@renderer/features/tabs/lib/browser-tab-display-metadata'
-import { getBrowserTabFaviconsForUrl } from '@renderer/features/tabs/lib/chat-page-favicon'
+import { isChatAppFavicon } from '@shared/tabs/chat-app-favicon'
+import { getBrowserTabFaviconsForUrl, usesChatTabFavicon } from '@renderer/features/tabs/lib/chat-page-favicon'
 import { tabTitleOverrideFromMetadata } from '@renderer/features/tabs/lib/tab-title-override-metadata'
 import type {
   ReorderTabGroupOptions,
@@ -24,6 +25,7 @@ import type {
   TabWorkspaceModel,
   WorkspaceSnapshot,
 } from '@renderer/features/tabs/workspace/tab-workspace-model'
+import type { SplitPaneFocusDirection } from '@shared/tabs/split-pane-layout'
 import type {
   RendererSeparateTabOptions,
   RendererSplitRevisionOptions,
@@ -139,7 +141,7 @@ export interface NativeBrowserShellTabsSourceSnapshot {
   ) => Promise<MoveTabToSidebarSlotResult | null>
   setActiveTab: (tabId: number, options?: BrowserTabSelectionOptions) => Promise<void>
   focusSplitCell: (cellId: string) => Promise<void>
-  focusAdjacentSplitPane: (direction: 'previous' | 'next') => Promise<void>
+  focusAdjacentSplitPane: (direction: SplitPaneFocusDirection) => Promise<void>
   closeSplitCell: (cellId: string) => Promise<ElectronWebContentsCloseResult>
   setSplitSizes: (splitId: string, sizes: readonly number[]) => ReturnType<
     TabWorkspaceModel['setSplitSizes']
@@ -365,14 +367,14 @@ function tabFromAuthority(
     : current?.url ?? ''
   const nativeFavicons = stringFavicons(state?.favicons)
     ?? (typeof state?.favicon === 'string' ? [state.favicon] : current?.favicons ?? [])
-  const favicons = hasDisplayMetadataAuthority
+  const favicons = hasDisplayMetadataAuthority || usesChatTabFavicon(url)
     ? getBrowserTabFaviconsForUrl(
         url,
         nativeFavicons,
         state?.favicon ?? current?.favicons[0],
         displayMetadata?.faviconStatus,
         displayMetadata?.faviconBadgeColor,
-        displayMetadata?.faviconOverride,
+        hasDisplayMetadataAuthority ? displayMetadata?.faviconOverride : nativeFavicons.find(isChatAppFavicon),
         displayMetadata?.faviconTheme,
       )
     : nativeFavicons

@@ -116,6 +116,52 @@ static NSUInteger VisibleIconItemCount(NSCollectionView* collection) {
 - (void)choose:(NSSegmentedControl*)sender { self.count++; self.selected = sender.selectedSegment; }
 @end
 
+static void TestSidebarPositionCardClicks(void) {
+  NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, 140)
+                                                 styleMask:NSWindowStyleMaskBorderless
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+  SegmentActionProbe* probe = [SegmentActionProbe new];
+  RadiusSidebarPositionControl* cards = [RadiusSidebarPositionControl segmentedControlWithLabels:@[ @"Left", @"Right" ]
+                                                                                    trackingMode:NSSegmentSwitchTrackingSelectOne
+                                                                                          target:probe
+                                                                                          action:@selector(choose:)];
+  cards.frame = NSMakeRect(32, 20, 240, 90);
+  [window.contentView addSubview:cards];
+  auto event = [&](NSEventType type, NSPoint point) {
+    return [NSEvent mouseEventWithType:type
+                              location:[cards convertPoint:point toView:nil]
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1];
+  };
+  for (NSInteger side = 0; side < 2; side++) {
+    for (CGFloat x : {4., 60., 116.}) {
+      for (CGFloat y : {3., 40., 75., 87.}) {
+        NSPoint point = NSMakePoint(side * 120 + x, y);
+        NSView* receiver = [window.contentView hitTest:[cards convertPoint:point toView:window.contentView.superview]];
+        Check(receiver == cards, @"The full sidebar position card receives pointer events");
+        cards.selectedSegment = 1 - side;
+        NSInteger before = probe.count;
+        [receiver mouseDown:event(NSEventTypeLeftMouseDown, point)];
+        [receiver mouseUp:event(NSEventTypeLeftMouseUp, point)];
+        Check(probe.count == before + 1 && probe.selected == side, @"Each card click dispatches its position once");
+      }
+    }
+  }
+  NSInteger before = probe.count;
+  [cards mouseDown:event(NSEventTypeLeftMouseDown, NSMakePoint(60, 15))];
+  [cards mouseUp:event(NSEventTypeLeftMouseUp, NSMakePoint(180, 15))];
+  cards.enabled = NO;
+  [cards mouseDown:event(NSEventTypeLeftMouseDown, NSMakePoint(60, 15))];
+  [cards mouseUp:event(NSEventTypeLeftMouseUp, NSMakePoint(60, 15))];
+  Check(probe.count == before, @"Cancelled and disabled clicks leave the preference alone");
+}
+
 // Exercise pointer/focus changes without activating a window or moving the user's pointer.
 @interface SidebarHoverTestWindow : NSWindow
 @property(nonatomic) BOOL testKeyWindow;
@@ -429,6 +475,7 @@ int main(int argc, char** argv) {
     }
     method_setImplementation(reduceMotion, originalReduceMotion);
     if (argc > 1 && strcmp(argv[1], "--switches-only") == 0) { NSLog(@"PASS: Settings switch dispatch and acknowledgements"); return 0; }
+    TestSidebarPositionCardClicks();
     TestColorButtonHoverCleanup();
     TestColorButtonRetainedPixels();
     TestTextureSliderInteraction();

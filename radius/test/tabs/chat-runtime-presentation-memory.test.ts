@@ -1,3 +1,4 @@
+import { resolveChatPageRuntime } from '../../src/renderer/internal-pages/chat/chat-runtime-policy.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -136,7 +137,9 @@ test('the chat page paints and keeps a restored chat on its remembered runtime',
   const read = (path: string) => readFileSync(new URL(`../../src/renderer/internal-pages/chat/${path}`, import.meta.url), 'utf8')
   const boot = read('boot.ts')
   const bootShell = read('boot-shell.ts')
-  const main = read('main.tsx')
+  const selection = read('use-chat-runtime-selection.ts')
+  const controls = read('use-chat-model-controls.ts')
+  const submission = read('use-chat-submission.ts')
 
   // Boot: read before the shell paints; an inherited split keeps its birth seed.
   assert.match(boot, /if \(!bootChatId \|\| inheritedRuntimeSeed\) return null/)
@@ -145,17 +148,51 @@ test('the chat page paints and keeps a restored chat on its remembered runtime',
   assert.match(bootShell, /options\.chatRuntime \? \{ runtime: options\.chatRuntime \} : options\.presentationSeed/)
 
   // React: the remembered runtime outranks the shared default, never a snapshot.
-  assert.match(main, /BOOT_CHAT_RUNTIME\.chatId === \(resolvedChatId \?\? null\)/)
+  assert.match(selection, /BOOT_CHAT_RUNTIME\.chatId === \(resolvedChatId \?\? null\)/)
   // A runtime the host put in the URL for this chat outranks what the page remembers.
   assert.match(boot, /if \(tabScopedUrlSeed\) return \{ chatId: bootChatId, runtime: tabScopedUrlSeed\.runtime \}/)
-  assert.match(main, /if \(!snapshotRuntime\) return localRuntimeOverride \?\? rememberedChatRuntime \?\? defaultRuntime/)
-  // Presentation only: an existing chat sends once its own snapshot has arrived.
-  assert.match(main, /const presentingRememberedRuntime = !snapshot\?\.runtime && !sendsOwnChoice && rememberedChatRuntime !== null/)
-  assert.match(main, /const awaitingChatSnapshot = Boolean\(resolvedChatId\) && !snapshot && !sendsOwnChoice/)
-  assert.match(main, /const runtimeSelectionAuthoritative = Boolean\(snapshot\?\.runtime\)\n\s+\|\| \(runtimeDefaultsAuthoritative && !presentingRememberedRuntime && !awaitingChatSnapshot\)/)
-  assert.match(main, /if \(!runtimeSelectionAuthoritative\) \{\n\s+return false/)
+  assert.match(selection, /resolveChatPageRuntime\(\{[\s\S]*?rememberedChatRuntime,/)
+  assert.match(submission, /if \(!runtimeSelectionAuthoritative\) \{\n\s+return false/)
   // Only host-confirmed runtimes are recorded.
-  assert.match(main, /if \(!resolvedChatId \|\| !hasHostRuntime\) return\n/)
+  assert.match(controls, /if \(!resolvedChatId \|\| !hasHostRuntime\) return\n/)
   // A label that is still the raw model id (catalog not loaded) is not recorded.
-  assert.match(main, /if \(presentation\.modelLabel === runtime\.model\) return\n\s+rememberChatRuntimePresentation\(/)
+  assert.match(controls, /if \(presentation\.modelLabel === runtime\.model\) return\n\s+rememberChatRuntimePresentation\(/)
+})
+
+test('a remembered model is display-only until the conversation has a runtime', () => {
+  const defaultRuntime = runtime('default').selection
+  const rememberedChatRuntime = runtime('remembered').selection
+  const host = runtime('host').selection
+  const sources = {
+    resolvedChatId: 'chat', snapshot: null, defaultRuntime, runtimeDefaultsAuthoritative: true,
+    rememberedChatRuntime, firstSubmitRuntime: null, localRuntimeOverride: null,
+  }
+  assert.deepEqual(resolveChatPageRuntime(sources), {
+    runtime: rememberedChatRuntime, runtimeSelectionAuthoritative: false,
+  })
+  assert.deepEqual(resolveChatPageRuntime({ ...sources, rememberedChatRuntime: null }), {
+    runtime: defaultRuntime, runtimeSelectionAuthoritative: false,
+  })
+  assert.deepEqual(resolveChatPageRuntime({ ...sources, snapshot: { runtime: host } }), {
+    runtime: host, runtimeSelectionAuthoritative: true,
+  })
+  const blank = { ...sources, resolvedChatId: null, rememberedChatRuntime: null }
+  assert.equal(resolveChatPageRuntime(blank).runtimeSelectionAuthoritative, true)
+  assert.equal(resolveChatPageRuntime({ ...blank, runtimeDefaultsAuthoritative: false }).runtimeSelectionAuthoritative, false)
+})
+
+test('explicit picks survive route adoption and yield to matching or newer host revisions', () => {
+  const pick = { ...runtime('picked').selection, revision: 3 }
+  const host = { ...runtime('host').selection, revision: 3 }
+  const sources = {
+    resolvedChatId: 'chat', snapshot: null, defaultRuntime: runtime('default').selection,
+    runtimeDefaultsAuthoritative: true, rememberedChatRuntime: runtime('remembered').selection,
+    firstSubmitRuntime: null, localRuntimeOverride: pick,
+  }
+  assert.deepEqual(resolveChatPageRuntime(sources), { runtime: pick, runtimeSelectionAuthoritative: true })
+  for (const revision of [2, 3, 4]) {
+    const snapshot = { runtime: { ...host, revision } }
+    assert.equal(resolveChatPageRuntime({ ...sources, snapshot }).runtime, revision < 3 ? pick : snapshot.runtime)
+    assert.equal(resolveChatPageRuntime({ ...sources, snapshot, firstSubmitRuntime: pick }).runtime, pick)
+  }
 })

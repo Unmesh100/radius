@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import { unwrapModuleNamespace } from '../module-interop.ts'
 // Namespace import + unwrap (mirrors pi-event-normalizer): chat-core value
 // imports only link reliably via subpath + CJS default-interop unwrapping
 // under the node:test tsx loader.
@@ -25,11 +26,6 @@ export interface TurnDiffDataSource {
 }
 
 type CanonicalRadiusEventsModule = typeof import('@inspector/chat-core/agent/canonical-radius-events')
-
-function unwrapModuleNamespace<T extends object>(module: T): T {
-  const defaultExport = Reflect.get(module, 'default')
-  return defaultExport && typeof defaultExport === 'object' ? defaultExport as T : module
-}
 
 const { createPatchFromDisplayDiff } =
   unwrapModuleNamespace(canonicalRadiusEventsModule) as CanonicalRadiusEventsModule
@@ -208,6 +204,11 @@ function aggregateNormalizedTurnFileChanges(records: FileChangeWithContent[]): A
       changedBytes: patch === null ? null : Buffer.byteLength(patch, 'utf8'),
     }
   }).sort(compareAggregatedTurnFiles)
+}
+
+export function summarizeTurnEdits(records: ChatTurnFileChangeSummary[]) {
+  const authoritative = normalizeAndDedupeTurnFileChanges(selectAuthoritativeTurnFileChanges(records))
+  return groupNormalizedTurnFileChanges(authoritative).map(({ path, sorted }) => summarizeTurnFile(path, sorted))
 }
 
 /**

@@ -17,18 +17,11 @@ export interface TabContextFeatureFlags {
   'tab-context-google-serp': boolean
   'tab-context-youtube-transcript': boolean
   'tab-context-google-docs': boolean
-  'tab-context-use-google-docs-mobilebasic': boolean
   'tab-context-google-sheets': boolean
   'tab-context-google-slides': boolean
   'tab-context-canvas': boolean
-  'tab-context-pdf': boolean
-  'tab-context-parse-pdf-with-ocr': boolean
-  'tab-context-pdf-ocr-max-concurrent': number
-  'tab-context-timeout-seconds-for-pdf-with-ocr': number
   'tab-context-cache': boolean
   'tab-context-prefetch': boolean
-  'tab-context-tokenizer-budget': boolean
-  'tab-context-fetch-web-content-tool': boolean
   /** Glob patterns the fetch_web_content tool will accept. */
   'allowed_fetch_web_content_url_patterns': readonly string[]
 }
@@ -44,18 +37,11 @@ const DEFAULTS: TabContextFeatureFlags = {
   // Phase 3+ integrations stay off by default until battle-tested.
   'tab-context-youtube-transcript': false,
   'tab-context-google-docs': false,
-  'tab-context-use-google-docs-mobilebasic': true,
   'tab-context-google-sheets': false,
   'tab-context-google-slides': false,
   'tab-context-canvas': false,
-  'tab-context-pdf': true,
-  'tab-context-parse-pdf-with-ocr': false,
-  'tab-context-pdf-ocr-max-concurrent': 2,
-  'tab-context-timeout-seconds-for-pdf-with-ocr': 30,
   'tab-context-cache': true,
   'tab-context-prefetch': true,
-  'tab-context-tokenizer-budget': true,
-  'tab-context-fetch-web-content-tool': false,
   'allowed_fetch_web_content_url_patterns': [
     'https://*.wikipedia.org/*',
     'https://github.com/*',
@@ -66,10 +52,6 @@ const DEFAULTS: TabContextFeatureFlags = {
 }
 
 let current: TabContextFeatureFlags = { ...DEFAULTS }
-
-export function getTabContextFlags(): TabContextFeatureFlags {
-  return current
-}
 
 export function getTabContextFlag<K extends keyof TabContextFeatureFlags>(
   key: K,
@@ -87,5 +69,3 @@ export function setTabContextFlag<K extends keyof TabContextFeatureFlags>(
 export function resetTabContextFlags(): void {
   current = { ...DEFAULTS }
 }
-
-export const TAB_CONTEXT_FLAG_DEFAULTS = DEFAULTS

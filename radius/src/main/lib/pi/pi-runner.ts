@@ -4,8 +4,6 @@ import type { AgentEvent } from '@inspector/chat-core'
 import {
   type BrowserShellChatMode,
   type BrowserShellChatEndPayload,
-  type BrowserShellChatPrewarmRequest,
-  type BrowserShellChatPrewarmResponse,
   type BrowserShellRuntimeSelection,
   type BrowserShellChatStartRequest,
 } from '@shared/chat/contracts'
@@ -369,36 +367,4 @@ export async function generatePiChatTitle(options: GeneratePiChatTitleOptions): 
     prompt: titlePrompt,
   })
   return title
-}
-
-export async function prewarmPi(request?: BrowserShellChatPrewarmRequest): Promise<BrowserShellChatPrewarmResponse> {
-  if (!getBundledPiCliPath()) {
-    throw new Error(
-      'Bundled inference provider agent is not installed in this build. Install dependencies so @earendil-works/pi-coding-agent is available.',
-    )
-  }
-  const cwd = request?.identity.projectPath?.trim() || request?.identity.cwdPath?.trim()
-  const chatId = request?.sessionId?.trim()
-  if (request && cwd && chatId) {
-    const selectedModel = parseRuntimeModelForCurrentDefault(request.runtime.model?.trim())
-    if (selectedModel.provider === PI_AZURE_OPENAI_PROVIDER_ID) {
-      await ensurePiProviderModelsConfig(PI_AZURE_OPENAI_PROVIDER_ID)
-      resetIdleSessions()
-      if (selectedModel.modelId === PI_AZURE_OPENAI_CONFIGURE_MODEL_ID) {
-        return { success: true, alreadyWarmed: false }
-      }
-    }
-    await radiusAgentHostManager.prewarmPiSession({
-      chatId,
-      cwd,
-      selectedModel,
-      runtimeSettings: clampPiRuntimeSettingsForModel(
-        parsePiRuntimeSettingsFromRuntime(request.runtime),
-        selectedModel,
-      ),
-    })
-  } else {
-    await radiusAgentHostManager.prewarm()
-  }
-  return { success: true, alreadyWarmed: false }
 }

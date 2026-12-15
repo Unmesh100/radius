@@ -8,6 +8,7 @@ import {
   decideStale,
   decideUnassign,
   enforceCoreAssignments,
+  isTrustedContributor,
   parseCommand,
   releaseStatusTarget,
   resolveClaimRace,
@@ -218,4 +219,18 @@ test('releaseStatusTarget resets In progress to Todo only when nobody is left', 
   assert.equal(releaseStatusTarget('progress', 1, STATUSES), null)
   assert.equal(releaseStatusTarget('review', 0, STATUSES), null)
   assert.equal(releaseStatusTarget('todo', 0, STATUSES), null)
+})
+
+test('trusted contributors can hold more claims', () => {
+  const twoClaims = Array.from({ length: CONFIG.maxActiveClaims }, (_, i) => i + 10)
+  const base = { issue: openIssue(), commenter: 'alice', isMaintainer: false }
+  assert.equal(decideAssign({ ...base, activeClaims: twoClaims }).action, 'reply')
+  assert.equal(decideAssign({ ...base, isTrusted: true, activeClaims: twoClaims }).action, 'assign')
+  const atTrustedCap = Array.from({ length: CONFIG.trustedMaxActiveClaims }, (_, i) => i + 10)
+  assert.equal(decideAssign({ ...base, isTrusted: true, activeClaims: atTrustedCap }).action, 'reply')
+  const race = { commenter: 'alice', assignees: ['alice'], assignedEvents: [], isMaintainer: false }
+  assert.equal(resolveClaimRace({ ...race, activeClaimCount: CONFIG.maxActiveClaims + 1 }).keep, false)
+  assert.equal(resolveClaimRace({ ...race, isTrusted: true, activeClaimCount: CONFIG.maxActiveClaims + 1 }).keep, true)
+  assert.equal(isTrustedContributor('ALICE', ['alice']), true)
+  assert.equal(isTrustedContributor('bob', ['alice']), false)
 })

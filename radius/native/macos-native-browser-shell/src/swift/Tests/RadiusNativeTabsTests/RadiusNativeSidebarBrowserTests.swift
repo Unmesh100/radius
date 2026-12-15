@@ -374,10 +374,10 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     for width in [CGFloat(180), 220, 290, 360] {
       let address = RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: width)
       let navigation = RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: width)
-      XCTAssertEqual(navigation.minX, 82)
+      XCTAssertEqual(navigation.minX, address.minX)
       XCTAssertEqual(navigation.maxX, address.maxX)
-      XCTAssertEqual(navigation.minY, 12)
-      XCTAssertEqual(navigation.height, 28)
+      XCTAssertEqual(navigation.midY, 24)
+      XCTAssertEqual(navigation.height, 32)
       XCTAssertEqual(address.minY - navigation.maxY, 6)
       let chrome = RadiusNativeSidebarBrowserGeometry.toolbar(sidebarWidth: width)
       let metrics = RadiusNativeTabMetrics.radiusDefaults
@@ -392,7 +392,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testTopControlsMoveDownTogetherWithoutMovingAddressOrChangingHitTargets() throws {
+  func testTopControlsOwnTheirFullSidebarTargets() throws {
     for dark in [false, true] {
       try withController(dark: dark) { controller, canvas, window, _ in
         let root = try XCTUnwrap(descendants(canvas).first {
@@ -403,10 +403,15 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
             $0.accessibilityIdentifier() == "radius.toolbar.\(id)"
           } as? NSButton)
           let frame = button.convert(button.bounds, to: canvas)
-          XCTAssertEqual(frame.minY, 12, id)
-          XCTAssertEqual(frame.height, 28, id)
+          XCTAssertEqual(frame.minY, 8, id)
+          XCTAssertEqual(frame.height, 32, id)
           XCTAssertEqual(frame.width, 28, id)
-          XCTAssertTrue(root.hitTest(CGPoint(x: frame.midX, y: frame.midY)) === button, id)
+          XCTAssertEqual((button as? RadiusNativeNavigationButton)?.visualFrame.size, CGSize(width: 28, height: 28))
+          for x in [frame.minX + 1, frame.midX, frame.maxX - 1] {
+            for y in [frame.minY + 1, frame.midY, frame.maxY - 1] {
+              XCTAssertTrue(root.hitTest(CGPoint(x: x, y: y)) === button, id)
+            }
+          }
           let hover = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered,
             location: button.convert(CGPoint(x: 14, y: 14), to: nil), modifierFlags: [],
             timestamp: 1, windowNumber: window.windowNumber, context: nil,
@@ -431,6 +436,38 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       for id in ["navigate-back", "navigate-forward", "reload"] {
         let button = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.\(id)" } as? NSButton)
         XCTAssertFalse(button.isEnabled, id)
+      }
+    }
+  }
+
+  func testEmptyAddressBarUsesThePopulatedBarMaterial() throws {
+    for dark in [false, true] {
+      try withController(dark: dark) { controller, canvas, _, _ in
+        @MainActor func visibleMaterial() throws -> RadiusNativeGlassEffectView {
+          let materials = descendants(canvas).compactMap { $0 as? RadiusNativeGlassEffectView }.filter {
+            $0.identifier?.rawValue == "radius.toolbar.url-glass" && !$0.isHiddenOrHasHiddenAncestor
+          }
+          XCTAssertEqual(materials.count, 1)
+          return try XCTUnwrap(materials.first)
+        }
+        let populated = try visibleMaterial()
+        let frame = populated.convert(populated.bounds, to: canvas)
+        controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
+          sidebarWidth: 290, tabs: []), animated: false)
+        canvas.layoutSubtreeIfNeeded()
+        let empty = try visibleMaterial()
+        XCTAssertEqual(empty.convert(empty.bounds, to: canvas), frame)
+        XCTAssertEqual(empty.cornerRadius, populated.cornerRadius)
+        XCTAssertEqual(empty.effectView.alphaValue, populated.effectView.alphaValue)
+        XCTAssertEqual(empty.effectiveAppearance.name, populated.effectiveAppearance.name)
+        XCTAssertEqual(empty.usesOpaqueFallback, populated.usesOpaqueFallback)
+        let address = try XCTUnwrap(descendants(canvas).first {
+          $0.accessibilityIdentifier() == "radius.toolbar.address.sidebar" && !$0.isHiddenOrHasHiddenAncestor
+        } as? RadiusNativeOmniboxActivationView)
+        XCTAssertEqual(address.debugDisplayString, "Search or enter URL")
+        address.setSurfaceHovered(true)
+        XCTAssertEqual(address.layer?.backgroundColor?.alpha ?? 0, 0)
+        XCTAssertNil(empty.hitTest(.zero))
       }
     }
   }

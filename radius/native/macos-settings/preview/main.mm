@@ -48,7 +48,7 @@ static void UpdateFixture(id object, NSDictionary* action) {
         }
       }
     }
-    for (NSString* key in @[ @"menuOptions", @"segmentOptions", @"layoutOptions", @"appIconOptions" ]) {
+    for (NSString* key in @[ @"menuOptions", @"segmentOptions", @"appIconOptions" ]) {
       for (NSMutableDictionary* option in NativeArray(row[key]) ?: @[]) {
         if (SamePreference(option[@"actionPayload"], action)) {
           option[@"selected"] = @([option[@"actionPayload"][@"value"] isEqual:action[@"value"]]);
@@ -317,7 +317,12 @@ static void StubAction(NSString* json) {
   }
   // Profile actions affect only the in-memory fixture and replay log.
   if ([@[@"check-for-updates",@"set-update-channel",@"set-default-download-directory",@"set-ask-download-location",@"set-space-profile",@"delete-space",@"set-space-download-directory",@"create-space",@"update-space",@"reorder-spaces",@"set-keybinding",@"reset-keybinding",@"reset-all-keybindings",@"set-keybinding-conflict-policy",@"create-profile",@"rename-profile",@"delete-profile",@"set-default-profile",@"set-profile-color"] containsObject:action[@"type"]]) {
-    [stubActions addObject:action]; ApplyFixtureAction(action); RenderFixture(); SaveState(); return;
+    [stubActions addObject:action];
+    ApplyFixtureAction(action);
+    RenderFixture();
+    if ([action[@"type"] isEqual:@"check-for-updates"]) [stubController showUpToDateToast];
+    SaveState();
+    return;
   }
   // Sign-in, URLs, updates and other external operations only log.
   if (action[@"key"] && action[@"value"]) {

@@ -182,6 +182,7 @@ function sanitizeRequest(
       ? request.defaultActions.slice(0, MAX_OMNIBAR_SUGGESTION_ROWS)
       : undefined,
     actions: Array.isArray(request?.actions) ? request.actions.slice(0, MAX_ACTION_CATALOG_SIZE) : undefined,
+    siteSearch: request?.siteSearch,
     actionsTabEnabled: request?.actionsTabEnabled === true,
     initialActionsMode: request?.initialActionsMode === true,
     initialSubaction: request?.initialSubaction && typeof request.initialSubaction.id === 'string'
