@@ -9,6 +9,7 @@ import {
 } from 'electron'
 
 import { t } from '@shared/i18n'
+import { OPEN_URL_IN_TAB_EVENT } from '@shared/tabs/open-url-in-tab'
 
 import { electronClipboard } from './electron-clipboard.ts'
 
@@ -48,7 +49,7 @@ export function buildTextContextMenuTemplate(
 ): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = []
 
-  appendLinkItems(items, params)
+  appendLinkItems(items, wc, params)
 
   // Preserve app-wide editor and selected-text menus first. Fullscreen chat image
   // previews clear accidental selection before the context menu opens, so the
@@ -64,8 +65,22 @@ export function buildTextContextMenuTemplate(
   return trimTrailingSeparators(items)
 }
 
+function ownerBrowserWindowForWebContents(wc: WebContents): BrowserWindow | null {
+  const direct = BrowserWindow.fromWebContents(wc)
+  if (direct && !direct.isDestroyed()) return direct
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed()) continue
+    const tabs = (window as BrowserWindow & {
+      getBrowserTabs?: () => Array<{ webContents?: WebContents | null }>
+    }).getBrowserTabs?.() ?? []
+    if (tabs.some((tab) => tab.webContents === wc)) return window
+  }
+  return null
+}
+
 function appendLinkItems(
   items: MenuItemConstructorOptions[],
+  wc: WebContents,
   params: ContextMenuParams,
 ): void {
   const linkURL = params.linkURL ?? ''
@@ -75,6 +90,11 @@ function appendLinkItems(
     {
       label: t('contextMenu.text.openLinkInNewTab'),
       click: () => {
+        const ownerWindow = ownerBrowserWindowForWebContents(wc)
+        if (ownerWindow && !ownerWindow.webContents.isDestroyed()) {
+          ownerWindow.webContents.send(OPEN_URL_IN_TAB_EVENT, { url: linkURL, active: true })
+          return
+        }
         void shell.openExternal(linkURL)
       },
     },

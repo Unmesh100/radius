@@ -20,3 +20,7 @@ test('page context menus keep link and image clipboard actions', () => {
   assert.match(source, /label: t\('contextMenu\.text\.copyImage'\),[\s\S]*?copyImageAt\.call\(wc, params\.x, params\.y\)/)
   assert.match(source, /label: t\('contextMenu\.text\.copyImageAddress'\),[\s\S]*?void electronClipboard\.writeText\(srcURL\)\.catch\(/)
 })
+
+test('Open Link in New Tab routes link intents through the owning Radius window', () => {
+  assert.match(source, /OPEN_URL_IN_TAB_EVENT[\s\S]*?ownerWindow\.webContents\.send\(OPEN_URL_IN_TAB_EVENT, \{ url: linkURL, active: true \}\)/)
+})
