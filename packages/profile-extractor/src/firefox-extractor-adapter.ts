@@ -23,7 +23,7 @@ export function firefoxTabsForRadius(source: FirefoxSession): { snapshot: Extrac
   })
   const skipped = source.tabs.length - tabs.length
   return { snapshot: { version: 1, tabs, groups,
-    activeTabIndex: source.activeTabIndex === null ? null : indexes.get(source.activeTabIndex) ?? (tabs.length ? 0 : null) },
+    activeTabIndex: source.activeTabIndex === null ? null : indexes.get(source.activeTabIndex) ?? null },
     warnings: skipped ? [{ code: 'firefox_scoped_tabs_skipped', surface: 'tabs', browser: 'firefox',
       message: `${skipped} container/private/partitioned Firefox tabs were not imported because their isolated destination is not supported. No tabs were moved into the default account.` }] : [] }
 }
