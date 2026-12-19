@@ -22,6 +22,7 @@ import {
 import { createMacNativeSettingsBridge } from '@main/features/settings/native-settings-bridge'
 import { getNativeBrowserShellBridge } from '@main/features/native-shell/native-browser-shell-bridge'
 import { getNativeBrowserShellIdForWebContents } from '@main/features/native-shell/native-browser-shell'
+import { certificateConnectTarget } from './certificate-connect'
 
 const CERT_FETCH_TIMEOUT_MS = 8000
 
@@ -49,24 +50,14 @@ function collectChainDer(leaf: tls.DetailedPeerCertificate | null): Buffer[] {
 
 function fetchCertificateChain(url: string): Promise<Buffer[]> {
   return new Promise((resolve, reject) => {
-    let parsed: URL
+    let target: ReturnType<typeof certificateConnectTarget>
     try {
-      parsed = new URL(url)
-    } catch {
-      reject(new Error('invalid-url'))
+      target = certificateConnectTarget(url)
+    } catch (error) {
+      reject(error)
       return
     }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'wss:') {
-      reject(new Error('not-https'))
-      return
-    }
-
-    const host = parsed.hostname
-    const port = parsed.port ? Number(parsed.port) : 443
-    if (!host || !Number.isFinite(port)) {
-      reject(new Error('invalid-host-port'))
-      return
-    }
+    const { host, port, servername } = target
 
     // `rejectUnauthorized: false` so we can also surface the chain for sites
     // that the user already accepted past an SSL interstitial. This is just
@@ -74,7 +65,7 @@ function fetchCertificateChain(url: string): Promise<Buffer[]> {
     const socket = tls.connect({
       host,
       port,
-      servername: host,
+      ...(servername ? { servername } : {}),
       rejectUnauthorized: false,
       ALPNProtocols: ['h2', 'http/1.1'],
     })
