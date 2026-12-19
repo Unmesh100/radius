@@ -54,6 +54,17 @@ export function nodeSshConfigReader(home = homedir()): SshConfigReader {
   }
 }
 
+/** Drops an unquoted `#` comment and everything after it. */
+function stripComment(value: string): string {
+  let quoted = false
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]
+    if (char === '"') quoted = !quoted
+    else if (char === '#' && !quoted) return value.slice(0, index)
+  }
+  return value
+}
+
 /** Splits a config value into words, honouring double quotes. */
 function words(value: string): string[] {
   return (value.match(/"[^"]*"|\S+/gu) ?? []).map((word) => word.replace(/^"|"$/gu, ''))
@@ -126,30 +137,36 @@ function parseInto(
   reader: SshConfigReader,
   hosts: SshConfigHost[],
   depth: number,
+  inherited: SshConfigHost | null = null,
 ): void {
-  let current: SshConfigHost | null = null
+  let current: SshConfigHost | null = inherited
   for (const raw of (text ?? '').split(/\r?\n/u)) {
-    const match = /^([^\s#=]+)\s*=?\s*(.*)$/u.exec(raw.trim())
+    const line = stripComment(raw).trim()
+    const match = /^([^\s#=]+)\s*=?\s*(.*)$/u.exec(line)
     if (!match) continue
     const key = match[1].toLowerCase()
     const value = match[2].trim()
     if (key === 'host' || key === 'match') {
       // A Match block ends the current host: its settings are conditional.
       const names = key === 'host'
-        ? words(value).filter((name) => (
-            name.length > 0
-            && !/[*?!]/u.test(name)
-            && !hosts.some((host) => host.alias === name || host.aliases.includes(name))
-          ))
+        ? words(value).filter((name) => name.length > 0 && !/[*?!]/u.test(name))
         : []
-      current = names.length > 0
-        ? { alias: names[0], aliases: names.slice(1), hostname: null, user: null, port: null, gitOnly: false }
-        : null
-      if (current) hosts.push(current)
+      // ssh lets repeated Host blocks contribute options to the same alias.
+      current = names
+        .map((name) => hosts.find((host) => host.alias === name || host.aliases.includes(name)))
+        .find((host): host is SshConfigHost => host !== undefined) ?? null
+      for (const name of names) {
+        if (hosts.some((host) => host.alias === name || host.aliases.includes(name))) continue
+        if (current) current.aliases.push(name)
+        else {
+          current = { alias: name, aliases: [], hostname: null, user: null, port: null, gitOnly: false }
+          hosts.push(current)
+        }
+      }
     } else if (key === 'include') {
       if (depth >= MAX_INCLUDE_DEPTH) continue
       for (const file of includeFiles(value, reader)) {
-        parseInto(reader.readFile(file), reader, hosts, depth + 1)
+        parseInto(reader.readFile(file), reader, hosts, depth + 1, current)
       }
     } else if (current) {
       // ssh keeps the first value it sees for each option.

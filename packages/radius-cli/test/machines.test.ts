@@ -72,6 +72,42 @@ test('ssh config: named hosts are listed, patterns and Match blocks are not', ()
   ])
 })
 
+test('ssh config: repeated Host blocks contribute options and inline comments are ignored', () => {
+  const hosts = hostsUnder('radius-ssh-', {
+    config: [
+      'Host studio # main workstation',
+      '  HostName 10.0.0.7 # static address',
+      'Host studio studio.lan',
+      '  User me',
+      '  Port 2222',
+      'Host studio.lan',
+      '  User ignored-later-value',
+      'Host * # catch-all block',
+      '  ServerAliveInterval 30',
+    ].join('\n'),
+  })
+  assert.deepEqual(hosts.map((host) => [host.alias, host.aliases, host.hostname, host.user, host.port]), [
+    ['studio', ['studio.lan'], '10.0.0.7', 'me', '2222'],
+  ])
+})
+
+test('ssh config: an Include inside a Host block applies bare directives to that host', () => {
+  const hosts = hostsUnder('radius-ssh-', {
+    config: [
+      'Host studio',
+      '  HostName 10.0.0.7',
+      '  Include config.d/studio',
+      'Host mini',
+      '  HostName mini.local',
+    ].join('\n'),
+    'config.d/studio': '  User included-user\n  Port 2200\n',
+  })
+  assert.deepEqual(hosts.map((host) => [host.alias, host.hostname, host.user, host.port]), [
+    ['studio', '10.0.0.7', 'included-user', '2200'],
+    ['mini', 'mini.local', null, null],
+  ])
+})
+
 for (const prefix of ['radius-ssh-', 'radius ssh ']) {
   test(`ssh config: every file a wildcard Include matches is listed (home "${prefix}")`, () => {
     const hosts = hostsUnder(prefix, {
