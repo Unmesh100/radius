@@ -77,6 +77,7 @@ export function prepareBrowserObserveArguments(input: unknown): Record<string, u
   if (candidate.visibleDom === true) prepared.visibleDom = true
   if (candidate.visibleDom === false) prepared.visibleDom = false
   if (typeof candidate.maxChars === 'number') prepared.maxChars = candidate.maxChars
+  if (isFiniteNumber(candidate.quietMs)) prepared.quietMs = candidate.quietMs
   return prepared
 }
 
