@@ -103,18 +103,24 @@ export async function requestInstance(
     const id = `cli-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
     const socket = createConnection(instance.endpoint)
     let buffer = ''
-    const timer = setTimeout(() => {
-      socket.destroy()
-      reject(new RadiusCliError('COMMAND_TIMEOUT', `Radius command timed out after ${timeoutMs}ms`))
-    }, timeoutMs)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let settled = false
     const finish = (error?: Error, value?: unknown) => {
-      clearTimeout(timer)
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
       socket.destroy()
       if (error) reject(error)
       else resolve(value)
     }
+    timer = setTimeout(() => {
+      finish(new RadiusCliError('COMMAND_TIMEOUT', `Radius command timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
     socket.setEncoding('utf8')
     socket.on('error', (error) => finish(new RadiusCliError('RADIUS_NOT_RUNNING', error.message)))
+    socket.on('close', () => {
+      if (!settled) finish(new RadiusCliError('RADIUS_NOT_RUNNING', 'Radius closed the connection before answering'))
+    })
     socket.on('connect', () => {
       const request: RadiusAutomationRequest = { id, method, params, token: instance.token }
       socket.write(`${JSON.stringify(request)}\n`)
