@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -132,4 +132,21 @@ test('preserves original listing order for tied canonically equivalent Unicode p
     assert.equal(result.success, true)
     assert.deepEqual(result.files.map(file => file.path), [decomposed, composed, lowerScored])
   } finally { clearWorkspaceFileSearchCache(); await rm(root, { recursive: true, force: true }) }
+})
+
+test('non-Git scan skips an unreadable subdirectory instead of failing the search', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'radius-files-scan-unreadable-'))
+  try {
+    await mkdir(join(root, 'locked'))
+    await writeFile(join(root, 'locked/secret.ts'), '')
+    await writeFile(join(root, 'visible.ts'), '')
+    await chmod(join(root, 'locked'), 0o000)
+    const result = await searchWorkspaceFiles({ rootPath: root, query: '' })
+    assert.equal(result.success, true)
+    assert.deepEqual(result.files.map(file => file.path), ['visible.ts'])
+  } finally {
+    await chmod(join(root, 'locked'), 0o755).catch(() => {})
+    clearWorkspaceFileSearchCache()
+    await rm(root, { recursive: true, force: true })
+  }
 })

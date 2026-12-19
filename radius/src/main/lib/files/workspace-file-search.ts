@@ -164,7 +164,13 @@ async function scan(root: string): Promise<Index> {
   while (head < queue.length && entries.length < MAX_INDEX) {
     if (Date.now() > deadline || ++visited > MAX_INDEX) return { entries, truncated: true, source: 'scan' }
     const directory = queue[head++]
-    const dirEntries = await readdir(resolve(root, directory), { withFileTypes: true })
+    let dirEntries
+    try {
+      dirEntries = await readdir(resolve(root, directory), { withFileTypes: true })
+    } catch (error) {
+      if (!directory) throw error
+      continue
+    }
     dirEntries.sort((a, b) => pathCollator.compare(a.name, b.name))
     for (const entry of dirEntries) {
       const path = directory ? `${directory}/${entry.name}` : entry.name
