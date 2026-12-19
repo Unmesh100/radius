@@ -301,27 +301,33 @@ function getParsedWindow(windows: Map<number, ParsedWindow>, id: number): Parsed
 
 function pruneTabNavigationPath(tab: ParsedTab, index: number, count: number): void {
   if (count <= 0) return
-  for (const navigationIndex of tab.navigations.keys()) {
-    if (navigationIndex >= index && navigationIndex < index + count) {
-      tab.navigations.delete(navigationIndex)
-    }
+  const selected = tab.selectedNavigationIndex
+  if (selected !== undefined) {
+    if (selected >= index && selected < index + count) tab.selectedNavigationIndex = index - 1
+    else if (selected >= index + count) tab.selectedNavigationIndex = selected - count
   }
+  tab.navigations = new Map([...tab.navigations.values()]
+    .filter((navigation) => navigation.index < index || navigation.index >= index + count)
+    .map((navigation) => {
+      const next = navigation.index >= index
+        ? { ...navigation, index: navigation.index - count }
+        : navigation
+      return [next.index, next]
+    }))
 }
 
 function selectedNavigationForTab(tab: ParsedTab): ParsedNavigation | null {
-  const navigations = [...tab.navigations.values()]
-    .sort((a, b) => a.index - b.index)
-    .filter((navigation) => isImportableRestoredUrl(navigation.url))
+  const navigations = [...tab.navigations.values()].sort((a, b) => a.index - b.index)
   if (navigations.length === 0) return null
 
   const selectedNavigationIndex = tab.selectedNavigationIndex
-  if (selectedNavigationIndex !== undefined) {
-    return navigations.find((navigation) => navigation.index >= selectedNavigationIndex)
+  const selected = selectedNavigationIndex === undefined
+    ? navigations[navigations.length - 1]
+    : navigations.find((navigation) => navigation.index >= selectedNavigationIndex)
       ?? navigations[navigations.length - 1]
-      ?? null
-  }
-
-  return navigations[navigations.length - 1] ?? null
+  // Choose the current entry before filtering unsupported schemes so an
+  // internal page never gets replaced by an older (or newer) web history URL.
+  return selected && isImportableRestoredUrl(selected.url) ? selected : null
 }
 
 function sortTabsByVisualIndex(tabs: ParsedTab[]): ParsedTab[] {

@@ -233,3 +233,42 @@ test('Chromium session import reads the newest session file from a profile', () 
   assert.equal(snapshot?.tabs.length, 1)
   assert.equal(snapshot?.tabs[0]?.url, 'https://new.example/')
 })
+
+test('Chromium session import keeps the selected internal page instead of reviving another navigation', () => {
+  const internalSelected = parseChromiumSessionBuffer(session([
+    command(0, setTabWindow(1, 10)),
+    command(2, idAndIndex(10, 0)),
+    command(6, updateTabNavigation(10, 0, 'https://stale.example/', 'Old')),
+    command(6, updateTabNavigation(10, 1, 'chrome://settings/', 'Settings')),
+    command(7, idAndIndex(10, 1)),
+    command(8, idAndIndex(1, 0)),
+    command(20, int32(1)),
+  ]))
+  assert.equal(internalSelected, null)
+
+  const webSelected = parseChromiumSessionBuffer(session([
+    command(0, setTabWindow(1, 10)),
+    command(2, idAndIndex(10, 0)),
+    command(6, updateTabNavigation(10, 0, 'chrome://newtab/', 'New Tab')),
+    command(6, updateTabNavigation(10, 1, 'https://current.example/', 'Current')),
+    command(7, idAndIndex(10, 1)),
+    command(8, idAndIndex(1, 0)),
+    command(20, int32(1)),
+  ]))
+  assert.deepEqual(webSelected?.tabs.map((tab) => tab.url), ['https://current.example/'])
+})
+
+test('Chromium session navigation pruning renumbers entries and keeps the selected entry in range', () => {
+  const snapshot = parseChromiumSessionBuffer(session([
+    command(0, setTabWindow(1, 10)),
+    command(2, idAndIndex(10, 0)),
+    command(6, updateTabNavigation(10, 0, 'https://first.example/', 'First')),
+    command(6, updateTabNavigation(10, 1, 'https://selected.example/', 'Selected')),
+    command(6, updateTabNavigation(10, 2, 'https://third.example/', 'Third')),
+    command(7, idAndIndex(10, 1)),
+    command(24, Buffer.concat([int32(10), int32(1), int32(1)])),
+    command(8, idAndIndex(1, 0)),
+    command(20, int32(1)),
+  ]))
+  assert.deepEqual(snapshot?.tabs.map((tab) => tab.url), ['https://first.example/'])
+})
