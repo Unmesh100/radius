@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ArrowRight, Check, ChevronDown } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Copy, X } from 'lucide-react'
 
 import type {
   ProjectGitBranch,
@@ -22,6 +22,45 @@ const DIFF_SCOPE_OPTIONS = [
   value: ProjectGitDiffScopeValue
   label: string
 }>
+
+function CopyBranchButton({ branch }: { branch: string }) {
+  const [result, setResult] = React.useState<{ copied: boolean } | null>(null)
+
+  React.useEffect(() => {
+    if (!result) return
+    const timeout = window.setTimeout(() => setResult(null), 1500)
+    return () => window.clearTimeout(timeout)
+  }, [result])
+
+  async function copyBranch() {
+    try {
+      setResult({ copied: await window.browserShell.writeClipboardText(branch) })
+    } catch {
+      setResult({ copied: false })
+    }
+  }
+
+  const feedback = result ? (result.copied ? 'Branch name copied' : 'Unable to copy branch name') : ''
+  const Icon = result ? (result.copied ? Check : X) : Copy
+
+  return (
+    <button
+      type="button"
+      className="browser-shell-diff-copy-branch group relative -mx-1.5 flex h-7 min-w-0 cursor-pointer items-center rounded-md px-1.5 hover:bg-neutral-100 focus-visible:bg-neutral-100 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800"
+      data-feedback={result ? true : undefined}
+      aria-label={`Copy branch name ${branch}`}
+      title={feedback || `Copy ${branch}`}
+      onClick={copyBranch}
+    >
+      <span className="browser-shell-diff-copy-label min-w-6 max-w-32 truncate">{truncateBranchLabel(branch)}</span>
+      <Icon
+        aria-hidden="true"
+        className={`absolute right-1 size-3.5 ${result ? '' : 'invisible group-hover:visible group-focus-visible:visible'}`}
+      />
+      <span className="sr-only" role="status">{feedback}</span>
+    </button>
+  )
+}
 
 export function BranchCompareSelector({
   branches,
@@ -46,7 +85,6 @@ export function BranchCompareSelector({
   const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties | undefined>(undefined)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const popoverRef = React.useRef<HTMLDivElement | null>(null)
-  const currentLabel = currentBranch ?? 'Detached HEAD'
   const baseLabel = baseBranch ?? 'HEAD'
   const closeMenu = React.useCallback(() => setOpen(false), [])
 
@@ -117,9 +155,11 @@ export function BranchCompareSelector({
       ].join(' ')}
       aria-label="Branch comparison"
     >
-      <span className="max-w-32 truncate" title={currentLabel}>
-        {truncateBranchLabel(currentLabel)}
-      </span>
+      {currentBranch ? (
+        <CopyBranchButton key={currentBranch} branch={currentBranch} />
+      ) : (
+        <span className="max-w-32 truncate" title="Detached HEAD">Detached HEAD</span>
+      )}
       <ArrowRight className="size-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" strokeWidth={1.8} />
       <div ref={popoverRef} className="browser-shell-diff-branch-popover relative min-w-0 shrink">
         <button

@@ -13,6 +13,7 @@ import {
   type BookmarkOverflowMenuShowRequest,
   type BookmarkOverflowMenuShowResponse,
 } from '@shared/bookmarks/contracts'
+import { t } from '@shared/i18n'
 import type { BookmarkBarVisibilityPreference } from '@shared/settings/contracts'
 import {
   BrowserSurfacePopupHost,
@@ -132,35 +133,35 @@ export function showBookmarkContextMenuAt(
     const resolveAction = (action: BookmarkContextMenuAction) => resolve({ action })
     const items: MenuItemConstructorOptions[] = [
       {
-        label: 'Rename...',
+        label: t('contextMenu.bookmark.rename'),
         click: () => resolveAction('rename'),
       },
       ...(kind === 'bookmark' ? [{
-        label: 'Edit Address...',
+        label: t('contextMenu.bookmark.editAddress'),
         click: () => resolveAction('edit-address'),
       } satisfies MenuItemConstructorOptions] : []),
       {
-        label: 'Move To',
+        label: t('contextMenu.bookmark.moveTo'),
         submenu: [
           {
-            label: 'Other Bookmarks',
+            label: t('contextMenu.bookmark.otherBookmarks'),
             click: () => resolveAction('move-to-other-bookmarks'),
           },
           { type: 'separator' },
           {
-            label: 'New Folder...',
+            label: t('contextMenu.bookmark.newFolder'),
             click: () => resolveAction('new-folder'),
           },
         ],
       },
       { type: 'separator' },
       {
-        label: 'Delete',
+        label: t('contextMenu.bookmark.delete'),
         click: () => resolveAction('delete'),
       },
       { type: 'separator' },
       {
-        label: 'Manage Bookmarks...',
+        label: t('contextMenu.bookmark.manageBookmarks'),
         click: () => resolveAction('manage-bookmarks'),
       },
     ]
@@ -189,22 +190,22 @@ export function showBookmarkBarContextMenuAt(
   return new Promise<BookmarkBarContextMenuShowResponse>((resolve) => {
     const currentVisibility = normalizeBookmarkBarVisibility(visibility)
     const options: Array<{ label: string; visibility: BookmarkBarVisibilityPreference }> = [
-      { label: 'Always', visibility: 'always' },
-      { label: 'On New Tab Only', visibility: 'newtab' },
-      { label: 'Never', visibility: 'never' },
+      { label: t('contextMenu.bookmark.always'), visibility: 'always' },
+      { label: t('contextMenu.bookmark.onNewTabOnly'), visibility: 'newtab' },
+      { label: t('contextMenu.bookmark.never'), visibility: 'never' },
     ]
     const menu = Menu.buildFromTemplate([
       {
-        label: 'New Folder...',
+        label: t('contextMenu.bookmark.newFolder'),
         click: () => resolve({ action: 'new-folder', visibility: null }),
       },
       {
-        label: 'Manage Bookmarks...',
+        label: t('contextMenu.bookmark.manageBookmarks'),
         click: () => resolve({ action: 'manage-bookmarks', visibility: null }),
       },
       { type: 'separator' },
       {
-        label: 'Show Bookmarks Bar',
+        label: t('contextMenu.bookmark.showBookmarksBar'),
         submenu: options.map((option) => ({
           label: option.label,
           type: 'radio',
@@ -510,7 +511,7 @@ export async function showBookmarkOverflowMenu(
       ownerWindow: sourceWindow,
       browserSession: event.sender.session,
       url: bookmarkOverflowDataUrl(items, appearance),
-      title: 'Bookmarks',
+      title: t('contextMenu.bookmark.title'),
       anchorRect: normalizedAnchor,
       requestedWidth: BOOKMARK_OVERFLOW_DEFAULT_WIDTH,
       requestedHeight: bookmarkOverflowHeightForItemCount(items.length),

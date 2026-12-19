@@ -390,7 +390,6 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   // 32de949d17: snapshots without explicit session state consult the live
   // session; the stored favicon status only applies when there is no context.
   assert.match(bridgeSource, /const sessionIsStreaming = sessionState\?\.isStreaming \?\? \(context\s*\? BrowserShellStreamingSessionService\.isStreaming\(context\.identity\.scopeId, context\.identity\.sessionId\)/)
-  assert.match(bridgeSource, /const isStreaming = sessionIsStreaming \|\| radiusTurnSnapshot\?\.isStreaming === true\s*\|\| \(!context && storedFaviconStatus === 'streaming'\)/)
   assert.match(bridgeSource, /browserShellRadiusTurnStore\.subscribe/)
   assert.doesNotMatch(bridgeSource, /hydrateBrowserShellChatTurnJournal|subscribeHydratedBrowserShellActiveTurn/)
   assert.doesNotMatch(turnStoreSource, /hydrateSession|RadiusAgentEventReducer/)

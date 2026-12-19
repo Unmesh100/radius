@@ -3,11 +3,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { Check, Copy, ExternalLink, FileCode2, PanelRightOpen, Play, Rows3 } from 'lucide-react'
 
-import {
-  applyInternalPageAppearance,
-  applyInternalPagePrivateState,
-  registerInternalPageThemeBootstrap,
-} from '@renderer/lib/internal-pages/theme'
+import { registerInternalPageThemeBootstrap } from '@renderer/lib/internal-pages/theme'
 import { SentryErrorBoundary } from '@renderer/lib/observability/SentryErrorBoundary'
 import { buildFileViewerLabTargets, type FileViewerLabTarget } from './file-viewer-lab-targets'
 import '@renderer/shared/styles/browser-shell.css'
@@ -40,22 +36,6 @@ const FIXTURES: FixtureDefinition[] = [
 
 function joinPath(root: string, relativePath: string): string {
   return `${root.replace(/\/+$/u, '')}/${relativePath.replace(/^\/+/, '')}`
-}
-
-function useInternalPageAppearanceBridge() {
-  React.useEffect(() => {
-    const bridge = window.contentViewPage
-    if (!bridge) return undefined
-    const offTheme = bridge.onMessage('theme:changed', applyInternalPageAppearance)
-    const offProfiles = bridge.onMessage('profiles:updated', (rawPayload) => {
-      const payload = rawPayload as { offTheRecord?: unknown }
-      applyInternalPagePrivateState(payload.offTheRecord === true)
-    })
-    return () => {
-      offTheme()
-      offProfiles()
-    }
-  }, [])
 }
 
 function initialLabValues() {
@@ -109,7 +89,6 @@ function RouteActions({ target, onAction }: { target: FileViewerLabTarget; onAct
 }
 
 function FileViewerLab() {
-  useInternalPageAppearanceBridge()
   const initial = React.useMemo(initialLabValues, [])
   const [workspacePath, setWorkspacePath] = React.useState(initial.workspacePath)
   const [filePath, setFilePath] = React.useState(initial.filePath)

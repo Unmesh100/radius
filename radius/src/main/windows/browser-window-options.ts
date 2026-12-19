@@ -227,7 +227,9 @@ export function buildBrowserWindowOptions(
   const resolvedBrowserTabSessionWindow = resolveBrowserTabSessionWindowUrls(browserTabSessionWindow)
   const disableWindowEffectsForResizeDebug =
     process.env.RADIUS_DISABLE_WINDOW_EFFECTS_FOR_RESIZE_DEBUG === '1'
-  const lowGraphicsMode = resolveLowGraphicsMode(
+  // Transparent windows only look right with macOS vibrancy behind them; on
+  // Windows and Linux a transparent window shows the desktop through the chrome.
+  const lowGraphicsMode = process.platform !== 'darwin' || resolveLowGraphicsMode(
     process.env.RADIUS_LOW_GRAPHICS,
     nativeLowGraphicsMode,
   )

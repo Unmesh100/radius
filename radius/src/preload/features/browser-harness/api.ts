@@ -34,9 +34,8 @@ import {
 import {
   AGENT_HARNESS_CREATE_SESSION_CHANNEL,
   AGENT_HARNESS_RELEASE_SESSION_CHANNEL,
-  AGENT_HARNESS_RECORDING_GEOMETRY_CHANNEL,
   AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL,
-  type AgentHarnessRecordingGeometry,
+  type AgentHarnessRecordingTransport,
   BROWSER_HARNESS_CONVERSATION_DISPOSED_CHANNEL,
   type AgentHarnessCreateSessionRequest,
   type AgentHarnessCreateSessionResponse,
@@ -127,10 +126,12 @@ export const browserHarnessSyntheticInputApi = {
 }
 
 export const agentHarnessApi = {
-  getRecordingTransport: () => ipcRenderer.invoke(AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL) as Promise<{ url: string; token: string }>,
-  getRecordingGeometry: (targetId: string) => ipcRenderer.invoke(
-    AGENT_HARNESS_RECORDING_GEOMETRY_CHANNEL, targetId,
-  ) as Promise<AgentHarnessRecordingGeometry | null>,
+  /**
+   * Harness RPC endpoint for out-of-process recorders. No in-tree caller: the
+   * eval task recorder (inspector tools/agent-harness/src/task-recorder.mjs)
+   * calls it over CDP, then streams recording geometry from main directly.
+   */
+  getRecordingTransport: () => ipcRenderer.invoke(AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL) as Promise<AgentHarnessRecordingTransport>,
   createBrowserHarnessSession: (request: AgentHarnessCreateSessionRequest = {}) => {
     return ipcRenderer.invoke(
       AGENT_HARNESS_CREATE_SESSION_CHANNEL,

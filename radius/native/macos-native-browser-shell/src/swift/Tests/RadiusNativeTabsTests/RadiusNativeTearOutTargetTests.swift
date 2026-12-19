@@ -42,7 +42,7 @@ final class RadiusNativeTearOutTargetTests: XCTestCase {
           XCTAssertEqual(row.item.segments.map(\.tabId), count == 2 ? [] : remaining)
           XCTAssertEqual(row.item.title, remaining.map { "Pane \($0)" }.joined(separator: " · "))
           XCTAssertEqual(row.item.active, remaining.contains(1))
-          XCTAssertNil(controller.debugSelectionGlideFrame,
+          XCTAssertNil(controller.debugSelectionHighlightFrame,
             "The committed split selection must yield to the pane ghost")
           XCTAssertEqual(row.debugBackgroundOpacity, 0,
             "Neither active nor inactive survivors may look like a second dragged row")
@@ -60,7 +60,7 @@ final class RadiusNativeTearOutTargetTests: XCTestCase {
           // A normal state reconciliation during hover must preserve the preview.
           controller.update(state: state, animated: false)
           XCTAssertEqual(row.item.tabIds, remaining)
-          XCTAssertNil(controller.debugSelectionGlideFrame)
+          XCTAssertNil(controller.debugSelectionHighlightFrame)
           XCTAssertEqual(row.debugBackgroundOpacity, 0)
           if after {
             let session = try XCTUnwrap(controller.debugTearOutTargetPreview?.previewSessionId)
@@ -73,7 +73,7 @@ final class RadiusNativeTearOutTargetTests: XCTestCase {
           XCTAssertEqual(row.item, canonical)
           XCTAssertEqual(row.tab?.tabId, ids[0])
           XCTAssertNil(controller.debugTearOutTargetGhostFrame)
-          XCTAssertNotNil(controller.debugSelectionGlideFrame)
+          XCTAssertNotNil(controller.debugSelectionHighlightFrame)
           XCTAssertEqual(row.debugBackgroundOpacity, 1)
         }
         XCTAssertEqual(intents, 0, "Hover and cancellation never commit extraction")
@@ -86,7 +86,7 @@ final class RadiusNativeTearOutTargetTests: XCTestCase {
           tab: .init(active: false, favicon: nil, tabId: 99, title: "Other window", url: ""), group: nil)))
         XCTAssertEqual(row.item, canonical, "A different preview must restore the residual-row override")
         XCTAssertTrue(row.dragPreviewOwnsSelection, "External previews use the same selection owner")
-        XCTAssertNil(controller.debugSelectionGlideFrame)
+        XCTAssertNil(controller.debugSelectionHighlightFrame)
         controller.updatePaneSidebarPreview(nil, point: .zero, sourceTabID: 0)
         XCTAssertEqual(controller.debugTearOutTargetPreview?.previewSessionId, "foreign-tab")
         XCTAssertFalse(window.isVisible)

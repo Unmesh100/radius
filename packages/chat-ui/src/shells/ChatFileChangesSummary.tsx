@@ -8,6 +8,7 @@ import type {
   ToolItem,
 } from '@inspector/chat-core'
 import { withTurnFilePatchSnapshot } from '@inspector/chat-core'
+import { useToolHostContext } from '../tools/ToolHostContext'
 import { RollingDiffStats } from '../components/RollingDiffStats'
 import {
   CHAT_FILE_SUMMARY_VISIBLE_LIMIT,
@@ -266,10 +267,16 @@ function collectFileChangeTools(items: AgentEventItem[]): ToolItem[] {
   return tools
 }
 
+function trimTrailingSlashes(path: string): string {
+  let end = path.length
+  while (end > 0 && path[end - 1] === '/') end -= 1
+  return path.slice(0, end)
+}
+
 function normalizeChatFileChangePath(path: string, projectPath?: string): string | null {
   let normalized = path.trim().replace(/\\/g, '/')
   const isAbsolutePath = normalized.startsWith('/') || /^[A-Za-z]:\//.test(normalized)
-  const normalizedProjectPath = projectPath?.trim().replace(/\\/g, '/').replace(/\/+$/, '') ?? ''
+  const normalizedProjectPath = trimTrailingSlashes(projectPath?.trim().replace(/\\/g, '/') ?? '')
   if (normalizedProjectPath) {
     const comparablePath = normalized.replace(/^\/+/, '')
     const comparableProjectPath = normalizedProjectPath.replace(/^\/+/, '')
@@ -394,9 +401,17 @@ function pluralFiles(count: number): string {
 
 const FILE_CHANGE_SUMMARY_EXPAND_TRANSITION = { duration: 0.15, ease: 'easeOut' } as const
 
-const FileDeltaText: React.FC<{ additions?: number; deletions?: number }> = ({ additions = 0, deletions = 0 }) => (
-  <RollingDiffStats linesAdded={additions} linesRemoved={deletions} className="font-normal" />
-)
+type LineCounts = Pick<ChatFileChangeSummaryFile, 'additions' | 'deletions'>
+
+function hasLineChanges({ additions, deletions }: LineCounts): boolean {
+  return additions !== 0 || deletions !== 0
+}
+
+const FileDeltaText: React.FC<LineCounts> = (counts) => {
+  if (!hasLineChanges(counts)) return null
+  const { additions, deletions } = counts
+  return <RollingDiffStats linesAdded={additions} linesRemoved={deletions} className="font-normal" />
+}
 
 export const FileChangesSummaryCard: React.FC<{
   run: AgentRunEntry
@@ -405,6 +420,7 @@ export const FileChangesSummaryCard: React.FC<{
   onReviewFileChanges?: (context: ChatFileChangeSummaryActionContext) => void | Promise<void>
   actionsDisabled?: boolean
 }> = ({ run, files, onReviewFileChanges, actionsDisabled = false }) => {
+  const { openInEditor, workspacePath } = useToolHostContext()
   const [isFileListExpanded, setIsFileListExpanded] = React.useState(false)
   const overflowListId = React.useId()
   const additions = React.useMemo(() => files.reduce((total, file) => total + file.additions, 0), [files])
@@ -454,7 +470,16 @@ export const FileChangesSummaryCard: React.FC<{
     void onReviewFileChanges?.(actionContext)
   }, [actionContext, files, onReviewFileChanges, reviewDisabled, reviewDisabledReason, run.runId, run.turnId])
 
-  const handleReviewFile = React.useCallback((file: ChatFileChangeSummaryFile) => {
+  const handleFileClick = React.useCallback((file: ChatFileChangeSummaryFile) => {
+    if (openInEditor && !hasLineChanges(file)) {
+      const root = file.projectPath || workspacePath
+      const filePath = root && !/^(?:[A-Za-z]:)?\//.test(file.path)
+        ? `${trimTrailingSlashes(root)}/${file.path}`
+        : file.path
+      void openInEditor(filePath, { workspacePath: root })
+      return
+    }
+
     logChatReviewDiffTranscript('review-button-click', {
       source: 'file-row',
       runId: run.runId,
@@ -471,7 +496,7 @@ export const FileChangesSummaryCard: React.FC<{
       selectedFile: file,
       selectedFilePath: file.path,
     })
-  }, [actionContext, files, onReviewFileChanges, reviewDisabled, reviewDisabledReason, run.runId, run.turnId])
+  }, [actionContext, files, onReviewFileChanges, openInEditor, reviewDisabled, reviewDisabledReason, run.runId, run.turnId, workspacePath])
 
   if (files.length === 0) return null
 
@@ -491,8 +516,8 @@ export const FileChangesSummaryCard: React.FC<{
         data-streaming-style-part="files-changed-row"
         className="flex min-h-9 w-full min-w-0 items-center justify-between gap-3 border-none bg-transparent px-3 text-left text-sm leading-5 text-neutral-900 transition-colors hover:bg-neutral-50 disabled:cursor-default disabled:hover:bg-transparent dark:text-neutral-100 dark:hover:bg-white/5"
         disabled={reviewDisabled}
-        onClick={() => handleReviewFile(file)}
-        aria-label={`Review changes in ${file.path}`}
+        onClick={() => handleFileClick(file)}
+        aria-label={openInEditor && !hasLineChanges(file) ? `Open ${file.path}` : `Review changes in ${file.path}`}
       >
         <span data-streaming-style-part="files-changed-file" className="min-w-0 truncate">
           {file.path}

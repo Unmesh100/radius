@@ -12,8 +12,10 @@ import {
   RadiusConfigFile,
   validateRadiusConfiguration,
 } from '../../src/main/features/settings/radius-config-file'
+import { getPreferredSystemLocale } from '../../src/main/lib/system-locale'
 import { radiusReleaseKitProduct } from '../../src/main/lib/updates/release-kit-product'
-import { syncRendererLanguage } from '../../src/renderer/features/settings/state/settings-preferences-store'
+import { resolveRendererLanguage } from '../../src/renderer/features/settings/state/settings-preferences-store'
+import { syncRendererLanguage } from '../../src/renderer/shared/i18n/renderer-i18n'
 import {
   createRadiusI18nInstance,
   DEFAULT_LOCALE,
@@ -23,6 +25,7 @@ import {
   isLocalePreference,
   isSupportedLocale,
   LOCALE_PREFERENCES,
+  matchSupportedLocale,
   normalizeLocalePreference,
   resolveRadiusLocale,
   syncRadiusLanguage,
@@ -90,6 +93,7 @@ test('resolveRadiusLocale resolves Simplified Chinese system locales to zh-CN an
   assert.equal(resolveRadiusLocale('system', 'zh-Hans'), 'zh-CN')
   assert.equal(resolveRadiusLocale('system', 'zh-Hans-CN'), 'zh-CN')
   assert.equal(resolveRadiusLocale('system', 'zh-Hans-HK'), 'zh-CN')
+  assert.equal(resolveRadiusLocale('system', 'zh_CN.UTF-8'), 'zh-CN')
   assert.equal(resolveRadiusLocale('system', 'zh-TW'), 'en')
   assert.equal(resolveRadiusLocale('system', 'zh_TW'), 'en')
   assert.equal(resolveRadiusLocale('system', 'zh-HK'), 'en')
@@ -102,6 +106,16 @@ test('resolveRadiusLocale resolves Simplified Chinese system locales to zh-CN an
   assert.equal(resolveRadiusLocale('system', ''), 'en')
   assert.equal(resolveRadiusLocale('system', undefined), 'en')
   assert.equal(resolveRadiusLocale(undefined, 'zh-CN'), 'en')
+
+  // Generic Intl.Locale.maximize() matcher scales to additional languages without per-locale branches.
+  assert.equal(matchSupportedLocale('ja-JP', ['en', 'zh-CN', 'ja']), 'ja')
+  assert.equal(matchSupportedLocale('zh-HK', ['en', 'zh-CN']), undefined)
+  assert.equal(matchSupportedLocale('zh-HK', ['en', 'zh-CN', 'zh-TW']), 'zh-TW')
+  assert.equal(matchSupportedLocale('zh-SG', ['en', 'zh-CN', 'zh-TW']), 'zh-CN')
+  assert.equal(matchSupportedLocale('fr-CA', ['en', 'fr-FR', 'fr-CA']), 'fr-CA')
+  assert.equal(matchSupportedLocale('fr-BE', ['en', 'fr-FR']), 'fr-FR')
+  assert.equal(matchSupportedLocale('C', ['en', 'zh-CN']), undefined)
+  assert.equal(matchSupportedLocale('not_a_valid_locale_123456789', ['en', 'zh-CN']), undefined)
 })
 
 test('missing or empty zh-CN keys fall back silently to English without throwing', () => {
@@ -269,11 +283,12 @@ test('renderer syncRendererLanguage uses main-resolved resolvedLanguage and main
     syncRadiusLanguage('en')
   })
 
-  // Simulate navigator.language disagreeing with main's app.getLocale() resolution.
+  // Simulate navigator.language disagreeing with main's OS preferred locale resolution.
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: { language: 'en-US' },
   })
+  assert.equal(resolveRendererLanguage({ language: 'system', resolvedLanguage: 'zh-CN' }), 'zh-CN')
   syncRendererLanguage({ language: 'system', resolvedLanguage: 'zh-CN' })
   assert.equal(getRadiusLocale(), 'zh-CN')
   assert.equal(t('settings.general.language'), '语言')
@@ -282,6 +297,7 @@ test('renderer syncRendererLanguage uses main-resolved resolvedLanguage and main
     configurable: true,
     value: { language: 'zh-CN' },
   })
+  assert.equal(resolveRendererLanguage({ language: 'system', resolvedLanguage: 'en' }), 'en')
   syncRendererLanguage({ language: 'system', resolvedLanguage: 'en' })
   assert.equal(getRadiusLocale(), 'en')
   assert.equal(t('settings.general.language'), 'Language')
@@ -295,7 +311,69 @@ test('renderer syncRendererLanguage uses main-resolved resolvedLanguage and main
     new URL('../../src/main/features/settings/settings-preferences-payload.ts', import.meta.url),
     'utf8',
   )
-  assert.match(mainSource, /function handleSettingsPreferenceSideEffects[\s\S]*if \('language' in updates\) \{\s*syncMainRadiusLanguage\(\)/)
+  const storeSource = readFileSync(
+    new URL('../../src/renderer/features/settings/state/settings-preferences-store.ts', import.meta.url),
+    'utf8',
+  )
+  const i18nSource = readFileSync(new URL('../../src/shared/i18n/i18n.ts', import.meta.url), 'utf8')
+  assert.match(
+    mainSource,
+    /function handleSettingsPreferenceSideEffects[\s\S]*if \('language' in updates\) \{\s*if \(syncMainRadiusLanguage\(\)\) \{\s*refreshApplicationMenu\(\)\s*\}/,
+  )
   assert.doesNotMatch(routerSource, /syncRadiusLanguage|refreshInstalledApplicationMenu/)
-  assert.match(payloadSource, /resolvedLanguage:\s*resolveRadiusLocale\(/)
+  assert.match(payloadSource, /resolvedLanguage:\s*resolveRadiusLocale\(\s*preferences\.language,\s*getPreferredSystemLocale\(\)/)
+  assert.doesNotMatch(storeSource, /initRadiusReactI18n|@shared\/i18n\/react|from '@shared\/i18n'|from 'i18next'|from 'react-i18next'/)
+  assert.match(i18nSource, /function buildRadiusI18nInitOptions\(/)
+})
+
+test('getPreferredSystemLocale prefers OS language list over Chromium app.getLocale()', () => {
+  // Simulates --lang=zh-CN overriding Chromium's app.getLocale() while macOS OS preference is English.
+  assert.equal(
+    getPreferredSystemLocale({
+      getPreferredSystemLanguages: () => ['en-US', 'zh-Hans-CN'],
+      getLocale: () => 'zh-CN',
+    }),
+    'en-US',
+  )
+  assert.equal(
+    resolveRadiusLocale(
+      'system',
+      getPreferredSystemLocale({
+        getPreferredSystemLanguages: () => ['en-US'],
+        getLocale: () => 'zh-CN',
+      }),
+    ),
+    'en',
+  )
+  assert.equal(
+    resolveRadiusLocale(
+      'system',
+      getPreferredSystemLocale({
+        getPreferredSystemLanguages: () => ['zh-Hans-CN', 'en-US'],
+        getLocale: () => 'en-US',
+      }),
+    ),
+    'zh-CN',
+  )
+  assert.equal(
+    getPreferredSystemLocale({
+      getPreferredSystemLanguages: () => ['   '],
+      getLocale: () => 'zh-CN',
+    }),
+    'zh-CN',
+  )
+  assert.equal(
+    getPreferredSystemLocale({
+      getPreferredSystemLanguages: () => [],
+      getLocale: () => 'en-US',
+    }),
+    'en-US',
+  )
+  assert.equal(
+    getPreferredSystemLocale({
+      getLocale: () => 'en-GB',
+    }),
+    'en-GB',
+  )
+  assert.equal(getPreferredSystemLocale(undefined), undefined)
 })

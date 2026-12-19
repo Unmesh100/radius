@@ -4,7 +4,27 @@ const SEARCH_COMMANDS = new Set(['rg', 'grep', 'ag', 'ack', 'find', 'pgrep', 'eg
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash'])
 const WRAPPERS = new Set(['env', 'command', 'exec', 'sudo', 'then', 'do', 'else', '!'])
 const WRAPPER_VALUE_OPTIONS = new Set(['-u', '-g', '-C', '--unset', '--user', '--group', '--chdir'])
-const SEARCH_VALUE_OPTIONS = new Set([
+// Options that consume the next word, per tool. -e/--regexp and -f/--file are
+// handled before this lookup. The ripgrep list follows `rg --help` (ripgrep 14).
+const RIPGREP_VALUE_OPTIONS = new Set([
+  '-g', '--glob', '--iglob', '-t', '--type', '-T', '--type-not', '--type-add', '--type-clear',
+  '-A', '--after-context', '-B', '--before-context', '-C', '--context',
+  '-m', '--max-count', '-M', '--max-columns', '-j', '--threads', '-d', '--max-depth',
+  '-E', '--encoding', '-r', '--replace', '--max-filesize', '--engine', '--color', '--colors',
+  '--sort', '--sortr', '--ignore-file', '--path-separator', '--pre', '--pre-glob',
+  '--dfa-size-limit', '--regex-size-limit', '--context-separator', '--field-context-separator',
+  '--field-match-separator', '--hostname-bin', '--hyperlink-format', '--generate',
+])
+// grep, egrep, fgrep and git grep. Unlike ripgrep: -r recurses, -E and -T take
+// no value, -d and -D take an action, and --color takes one only as --color=WHEN.
+const GREP_VALUE_OPTIONS = new Set([
+  '-A', '--after-context', '-B', '--before-context', '-C', '--context',
+  '-m', '--max-count', '-d', '--directories', '-D', '--devices',
+  '--include', '--exclude', '--exclude-dir', '--exclude-from', '--max-depth', '--threads',
+  '--binary-files', '--label', '--group-separator', '--include-dir',
+])
+// Not checked against ag or ack: the list this parser used for every tool before.
+const OTHER_SEARCH_VALUE_OPTIONS = new Set([
   '-g', '--glob', '--iglob', '-t', '--type', '-T', '--type-not',
   '-A', '--after-context', '-B', '--before-context', '-C', '--context',
   '-m', '--max-count', '-M', '--max-columns', '-j', '--threads',
@@ -12,10 +32,16 @@ const SEARCH_VALUE_OPTIONS = new Set([
   '--sort', '--sortr', '--ignore-file', '--path-separator', '--pre', '--pre-glob',
   '--include', '--exclude', '--exclude-dir', '--exclude-from',
 ])
-// Unlike grep's recursive flag, ripgrep's -r consumes a replacement string.
+const SEARCH_VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
+  rg: RIPGREP_VALUE_OPTIONS,
+  grep: GREP_VALUE_OPTIONS,
+  egrep: GREP_VALUE_OPTIONS,
+  fgrep: GREP_VALUE_OPTIONS,
+  ag: OTHER_SEARCH_VALUE_OPTIONS,
+  ack: OTHER_SEARCH_VALUE_OPTIONS,
+}
 function searchOptionTakesValue(executable: string, option: string): boolean {
-  return SEARCH_VALUE_OPTIONS.has(option)
-    || (executable === 'rg' && (option === '-r' || option === '--replace'))
+  return SEARCH_VALUE_OPTIONS[executable]?.has(option) ?? false
 }
 const PROCESS_VALUE_OPTIONS = new Set(['-u', '-U', '-g', '-G', '-P', '-s', '-t', '-F', '-d', '--ns', '--nslist'])
 const FIND_PATTERNS = new Set(['-name', '-iname', '-path', '-ipath', '-regex', '-iregex', '-wholename', '-iwholename'])

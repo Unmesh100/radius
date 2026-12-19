@@ -71,7 +71,7 @@ it('presents the assigned runtime in the shared toolbar and keeps child sends av
   expect(composer.current?.intelligence).toMatchObject({ value: 'high' })
   expect(composer.current?.permissions).toMatchObject({ value: 'inherited', disabled: true })
   expect(composer.current?.projectContext).toMatchObject({ picker: { disabled: true } })
-  expect(composer.current?.focusHint).toBeTruthy()
+  expect(composer.current?.focusHint).toBeUndefined()
   expect(composer.current?.sendDisabled).toBe(false)
 })
 

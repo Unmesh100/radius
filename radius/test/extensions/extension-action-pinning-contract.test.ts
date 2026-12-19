@@ -85,7 +85,7 @@ test('Radius preload and renderer expose pin and unpin controls', () => {
   assert.doesNotMatch(toolbarSource, /data-testid="browser-extension-action-menu"/)
   assert.match(menuSource, /export function showExtensionActionsMenu/)
   assert.match(menuSource, /createMacNativeSettingsBridge\(\)/)
-  assert.match(menuSource, /label: 'Extensions'/)
+  assert.match(menuSource, /label: t\('contextMenu\.extension\.extensions'\)/)
   assert.match(menuSource, /type: 'checkbox'/)
   assert.match(nativeBridgeSource, /showExtensionActionsMenu/)
   assert.match(nativeModuleSource, /"showExtensionActionsMenu"/)
@@ -93,7 +93,10 @@ test('Radius preload and renderer expose pin and unpin controls', () => {
   assert.match(nativeMenuSource, /popUpMenuPositioningItem:nil/)
   assert.match(nativeMenuSource, /pinningOnly/)
   assert.match(nativeMenuSource, /@"Extensions" : @"Pin to Toolbar"/)
-  assert.match(menuSource, /label: pinned \? 'Unpin from Toolbar' : 'Pin to Toolbar'/)
+  assert.match(
+    menuSource,
+    /label: pinned \? t\('contextMenu\.extension\.unpinFromToolbar'\) : t\('contextMenu\.extension\.pinToToolbar'\)/,
+  )
 })
 
 test('Electron fork action API reads and broadcasts the same pinning pref', () => {

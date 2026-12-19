@@ -228,8 +228,21 @@ export function buildFallbackSearchUrlForFailedSearch(
   return buildSearchUrl(searchTerms, fallback)
 }
 
-function hasExplicitScheme(input: string): boolean {
-  return /^[a-z][a-z\d+\-.]*:/i.test(input)
+// Schemes whose URLs can hold spaces as typed: a local path, a data: URL, a
+// bookmarklet, a mail subject.
+const SCHEMES_OPENED_WITH_SPACES = new Set([
+  'about', 'blob', 'chrome', 'chrome-extension', 'data', 'file', 'ftp', 'http', 'https',
+  'javascript', 'mailto', 'radius', 'view-source',
+])
+
+/**
+ * `TypeError: x is undefined` or `note: buy milk` is a search, not a URL with a
+ * `typeerror:` scheme: as in Chrome, any other scheme opens only without spaces.
+ */
+export function hasExplicitScheme(input: string): boolean {
+  const scheme = /^([a-z][a-z\d+\-.]*):/i.exec(input)?.[1]
+  if (!scheme) return false
+  return !/\s/.test(input) || SCHEMES_OPENED_WITH_SPACES.has(scheme.toLowerCase())
 }
 
 /**
@@ -272,7 +285,11 @@ function isLocalhostInput(input: string): boolean {
 function hasDottedHost(input: string): boolean {
   if (/\s/.test(input)) return false
 
-  const host = input.split('/')[0].split(':')[0]
+  const host = input.split(/[/:?#]/, 1)[0]
+  // Only hasIpv4Host should accept dotted numbers. The URL parser also
+  // accepts shorthand like `3.14` and silently turns it into `3.0.0.14`.
+  if (/^[\d.]+$/.test(host)) return false
+
   const segments = host.split('.')
   const tld = segments[segments.length - 1] ?? ''
   return segments.length > 1 && tld.length > 1

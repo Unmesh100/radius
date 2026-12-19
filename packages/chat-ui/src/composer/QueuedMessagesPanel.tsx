@@ -63,7 +63,7 @@ export function QueuedMessagesPanel({ queueFeature }: QueuedMessagesPanelProps) 
   if (messages.length === 0) return null
 
   return (
-    <div className="pointer-events-auto mx-auto w-[calc(100%-24px)] max-w-[752px] min-w-0 overflow-visible rounded-t-2xl border border-b-0 border-[var(--chat-input-border)] bg-[var(--chat-input-bg)] shadow-[var(--chat-input-shadow)] sm:w-[calc(100%-48px)]">
+    <div className="pointer-events-auto mx-auto w-[calc(100%-56px)] max-w-[752px] min-w-0 overflow-visible rounded-t-2xl border border-b-0 border-[var(--chat-input-border)] bg-[var(--chat-input-bg)] shadow-[var(--chat-input-shadow)]">
       {messages.map((message) => (
         <div
           key={message.id}

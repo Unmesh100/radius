@@ -20,6 +20,8 @@ import { debugChatSend, warnChatSend } from '@renderer/features/chat/debug/chat-
 import { stripTransientAttachmentData } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import { pageReferencesFromTabAttachments } from '@renderer/features/chat/input/browser-shell-page-references'
 
+import { webMessageBuilder } from '../transport/web-message-builder'
+import { browserShellPendingSteersStore } from './browser-shell-pending-steers-store'
 import { BrowserShellStreamingSessionService } from './browser-shell-streaming-session'
 
 // Derive the send option/body types from the service's own method signature.
@@ -116,21 +118,33 @@ function defaultStreamingProbe(): StreamingProbe {
       BrowserShellStreamingSessionService.subscribe(scopeId, sessionId, () => listener()),
     send: async (entry) => {
       const stampedRuntime = entry.prepared.runtime ?? entry.chatContext.runtime
+      const clientMessageId = entry.prepared.metadata.clientMessageId ?? entry.id
       const input = {
         text: entry.prepared.text,
         metadata: {
           ...entry.prepared.metadata,
+          clientMessageId,
           provider: stampedRuntime.provider,
           model: stampedRuntime.model,
         },
       }
-      await BrowserShellStreamingSessionService.sendMessage(
-        entry.scopeId,
-        entry.sessionId,
-        input,
-        { body: bodyWithChatContext(entry.prepared.body, entry.chatContext) },
-        entry.chatContext.identity.cwdPath,
-      )
+      // The chip is gone, but sendMessage can await session startup before
+      // publishing the user message. Share the steer projection until the
+      // session echoes this ID, without marking a normal send as a steer.
+      const { scopeId, sessionId } = entry
+      browserShellPendingSteersStore.put(scopeId, sessionId, webMessageBuilder.createUserMessage(input))
+      try {
+        await BrowserShellStreamingSessionService.sendMessage(
+          scopeId,
+          sessionId,
+          input,
+          { body: bodyWithChatContext(entry.prepared.body, entry.chatContext) },
+          entry.chatContext.identity.cwdPath,
+        )
+      } finally {
+        // A failed start may never have produced a session message.
+        browserShellPendingSteersStore.remove(scopeId, sessionId, clientMessageId)
+      }
     },
   }
 }

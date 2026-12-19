@@ -7,6 +7,8 @@
 
 import { dialog, type MenuItemConstructorOptions } from 'electron'
 
+import { getRadiusLocale, t } from '@shared/i18n'
+
 import { getReplayController } from './replay-controller'
 
 const LOG = '[browser-shell:replay-menu]'
@@ -15,10 +17,18 @@ export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
   const controller = getReplayController()
   const status = controller.getStatus()
   const scenarios = controller.listScenarios()
+  const providerListFormat = new Intl.ListFormat(getRadiusLocale(), {
+    style: 'narrow',
+    type: 'conjunction',
+  })
 
   const replaySubmenu: MenuItemConstructorOptions[] = scenarios.length
     ? scenarios.map((info) => ({
-        label: `${info.name}  (${info.fixtureCount} fixtures, ${info.providers.join(', ')})`,
+        label: t('contextMenu.replay.scenarioEntry', {
+          name: info.name,
+          count: info.fixtureCount,
+          providers: providerListFormat.format(info.providers),
+        }),
         type: 'radio',
         checked: status.mode === 'replay' && status.scenario === info.name,
         click: () => {
@@ -27,13 +37,13 @@ export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
           })
         },
       }))
-    : [{ label: 'No scenarios recorded yet', enabled: false }]
+    : [{ label: t('contextMenu.replay.noScenariosRecorded'), enabled: false }]
 
   const recordSubmenu: MenuItemConstructorOptions[] = [
     {
       label: status.mode === 'record' && status.scenario
-        ? `Recording → ${status.scenario}…`
-        : 'Start Recording…',
+        ? t('contextMenu.replay.recordingScenario', { scenario: status.scenario })
+        : t('contextMenu.replay.startRecording'),
       enabled: status.mode !== 'record',
       click: () => {
         void startRecordingFlow().catch((err) => {
@@ -44,7 +54,7 @@ export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
     ...(scenarios.length
       ? [
           { type: 'separator' as const },
-          { label: 'Re-record (overwrite existing)', enabled: false },
+          { label: t('contextMenu.replay.reRecordOverwrite'), enabled: false },
           ...scenarios.map((info) => ({
             label: `${info.name}`,
             click: () => {
@@ -57,24 +67,28 @@ export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
       : []),
   ]
 
+  const modeLabel = status.mode === 'record'
+    ? t('contextMenu.replay.modeRecord')
+    : t('contextMenu.replay.modeReplay')
+
   const items: MenuItemConstructorOptions[] = [
     {
       label: status.mode === 'off'
-        ? 'Replay (off)'
-        : `Replay (${status.mode}: ${status.scenario ?? '—'})`,
+        ? t('contextMenu.replay.statusOff')
+        : t('contextMenu.replay.statusActive', { mode: modeLabel, scenario: status.scenario ?? '—' }),
       enabled: false,
     },
     { type: 'separator' },
     {
-      label: 'Activate Replay Scenario',
+      label: t('contextMenu.replay.activateScenario'),
       submenu: replaySubmenu,
     },
     {
-      label: 'Record',
+      label: t('contextMenu.replay.record'),
       submenu: recordSubmenu,
     },
     {
-      label: 'Rapid Replay',
+      label: t('contextMenu.replay.rapidReplay'),
       type: 'checkbox',
       checked: status.rapid,
       enabled: status.mode === 'replay',
@@ -87,14 +101,14 @@ export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
     },
     { type: 'separator' },
     {
-      label: 'Stop Replay/Recording',
+      label: t('contextMenu.replay.stopReplayRecording'),
       enabled: status.mode !== 'off',
       click: () => {
         void controller.stop().catch((err) => console.warn(`${LOG} stop failed:`, err))
       },
     },
     {
-      label: 'Open Fixtures Folder',
+      label: t('contextMenu.replay.openFixturesFolder'),
       click: () => controller.openFixturesFolder(),
     },
   ]
@@ -108,8 +122,8 @@ async function activateReplay(scenario: string): Promise<void> {
   if (!result.ok) {
     await dialog.showMessageBox({
       type: 'error',
-      message: `Replay failed for scenario "${scenario}"`,
-      detail: result.error ?? 'Unknown error',
+      message: t('contextMenu.replay.replayFailedMessage', { scenario }),
+      detail: result.error ?? t('contextMenu.replay.unknownError'),
     })
   }
 }
@@ -120,8 +134,8 @@ async function activateRecord(scenario: string): Promise<void> {
   if (!result.ok) {
     await dialog.showMessageBox({
       type: 'error',
-      message: `Recording failed for scenario "${scenario}"`,
-      detail: result.error ?? 'Unknown error',
+      message: t('contextMenu.replay.recordingFailedMessage', { scenario }),
+      detail: result.error ?? t('contextMenu.replay.unknownError'),
     })
   }
 }
@@ -136,9 +150,9 @@ async function startRecordingFlow(): Promise<void> {
   const defaultName = `recording-${new Date().toISOString().replace(/[:.]/g, '-')}`
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    message: `Start recording scenario "${defaultName}"?`,
-    detail: 'Each LLM request you make in the chat surface will be recorded into this scenario. Use "Stop" when done.',
-    buttons: ['Start Recording', 'Cancel'],
+    message: t('contextMenu.replay.startRecordingConfirmMessage', { name: defaultName }),
+    detail: t('contextMenu.replay.startRecordingConfirmDetail'),
+    buttons: [t('contextMenu.replay.startRecordingButton'), t('contextMenu.replay.cancelButton')],
     defaultId: 0,
     cancelId: 1,
   })

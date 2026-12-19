@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { BrowserOperationCanceledError } from '../page-session/operation-scope.ts'
 
 export type BrowserCursorActivity = {
   action: 'move' | 'click' | 'drag' | 'scroll' | 'type' | 'read' | 'navigate'
@@ -36,7 +37,7 @@ export async function withBrowserCursorActivity<T>(
 
 export function validateBrowserCursorInput(targetId = inputTarget.getStore()): void {
   const scope = activityScope.getStore()
-  if (scope && !scope.active) throw new Error('Browser input scope ended')
+  if (scope && !scope.active) throw new BrowserOperationCanceledError('Browser input scope ended')
   scope?.validateInput?.(targetId)
 }
 

@@ -114,6 +114,7 @@ function finishCtrlSwitcherSessionFromMain(
   const focusedIsBrowserShell = Boolean(browserShellWindowForWindow(focused))
   const ownerCoversNativeKeyWindowGap = Boolean(
     !focused &&
+      process.platform === 'darwin' &&
       app.isActive() &&
       owner &&
       !owner.isDestroyed() &&
@@ -420,7 +421,7 @@ function registerGlobalCtrlTabShortcut(): void {
       !cloudVmKeyboardCaptureSuspended && (
         focusedIsBrowserShell ||
         nativeSurfaceScopeActive ||
-        (isCtrlSwitcherSessionActive && app.isActive())
+        (isCtrlSwitcherSessionActive && (process.platform === 'darwin' ? app.isActive() : Boolean(focused)))
       )
     if (shouldRegister) {
       if (!globalShortcut.isRegistered('Control+Tab')) {

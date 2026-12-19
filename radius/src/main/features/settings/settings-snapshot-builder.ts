@@ -268,7 +268,8 @@ function infoRow(
  * of the selected Queue / Steer default to one message.
  */
 function buildEnterDuringTurnRow(enterDuringTurn: ChatEnterDuringTurnPreference): NativeSettingsInfoRowSnapshot {
-  const description = 'Queue follow-ups while ChatGPT runs or steer the current run. Press ⌘↩ to do the opposite for one message'
+  const oppositeShortcut = process.platform === 'darwin' ? '⌘↩' : 'Ctrl+Enter'
+  const description = `Queue follow-ups while ChatGPT runs or steer the current run. Press ${oppositeShortcut} to do the opposite for one message`
   const segment = (id: ChatEnterDuringTurnPreference, label: string) => ({
     id,
     label,

@@ -1213,7 +1213,7 @@ export function ChatInput({
             </div>
           </div>
 
-          <div className={`overflow-visible transition-all duration-[var(--interaction-duration,80ms)] ease-in-out ${minimal && !value && !hasAttachments ? 'mt-0 max-h-0 opacity-0' : 'mt-1.5 max-h-10 opacity-100'}`}>
+          <div className={`overflow-visible transition-all duration-[var(--interaction-duration,80ms)] ease-in-out ${minimal && !value && !hasAttachments ? 'mt-0 max-h-0 opacity-0' : 'mt-1.5 opacity-100'}`}>
             <div className="chat-input-toolbar flex items-center justify-between gap-3 px-0.5">
               <div className="chat-input-toolbar-leading flex min-w-0 items-center gap-2">
                 {renderToolbarAction(attachmentFeature?.imagePicker)}

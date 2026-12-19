@@ -4,7 +4,7 @@ import type {
   BrowserShellRuntimeProvider,
 } from '@shared/chat/contracts'
 import modelPickerResolver from '@inspector/chat-core/model-picker'
-import { ANTIGRAVITY_DEFAULT_MODEL } from '@shared/agent-runtime/antigravity-model-id'
+import { ACP_RUNTIME_PROVIDERS, acpDefaultModelId } from '@shared/agent-runtime/acp-model-id'
 import { permissionModeFromAgentPermissionSetting } from '@shared/chat/agent-permission-settings'
 import {
   PI_CODEX_DEFAULT_INTELLIGENCE_LEVEL,
@@ -217,7 +217,10 @@ export function newtabRuntimeModelId(
   const seedModelId = seedRuntimeModelId
     ? runtimeModelForProvider(provider, seedRuntimeModelId)
     : defaultModelForProvider(provider)
-  if ((selectedModelId ?? seedModelId) === ANTIGRAVITY_DEFAULT_MODEL) return ANTIGRAVITY_DEFAULT_MODEL
+  const defaultAlias = (ACP_RUNTIME_PROVIDERS as readonly string[]).includes(provider)
+    ? acpDefaultModelId(provider)
+    : undefined
+  if (defaultAlias && (selectedModelId ?? seedModelId) === defaultAlias) return defaultAlias
   return modelPickerResolver.resolveModelPicker({
     models,
     presentationPolicy: runtimeCatalogForProvider(provider)?.presentationPolicy,

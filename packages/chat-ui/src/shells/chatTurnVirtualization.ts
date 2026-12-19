@@ -36,6 +36,199 @@ export type ChatVirtualLayoutSnapshot = {
 }
 
 export const DEFAULT_CHAT_TURN_OVERSCAN_PX = 1_200
+export const CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX = 0.5
+export const CHAT_VIRTUAL_ANCHOR_MAX_DIRECTION_REVERSALS = 3
+export const CHAT_VIRTUAL_ANCHOR_MAX_BURST_CORRECTIONS = 64
+
+export type ChatVirtualAnchorCorrectionCandidate = {
+  currentScrollTop: number
+  target: number
+  rowKeys: readonly string[]
+  clamped: boolean
+}
+
+export type ChatVirtualAnchorCorrectionApplied = {
+  previousScrollTop: number
+  target: number
+  appliedScrollTop: number
+  rowKeys: readonly string[]
+}
+
+type ChatVirtualAnchorCorrectionEntry = {
+  target: number
+  appliedScrollTop: number
+}
+
+/**
+ * Guards virtual scroll-anchor correction against geometry feedback loops.
+ *
+ * When a layout measurement shifts `scrollTop` and the subsequent viewport sync
+ * causes the row geometry to flip back (or clamp repeatedly), re-applying a
+ * previously visited target or bouncing direction repeatedly would keep
+ * oscillating forever. Legitimate monotonic measurement cascades and one-time
+ * transient reverts remain allowed, and the guard resets once scrolling
+ * settles, the user scrolls, or the turn list changes structurally.
+ */
+export class ChatVirtualAnchorCorrectionGuard {
+  private readonly entries: ChatVirtualAnchorCorrectionEntry[] = []
+  private lastAppliedScrollTop: number | null = null
+  private lastDirection: -1 | 0 | 1 = 0
+  private directionReversals = 0
+  private tripped = false
+  private rowCount = 0
+  private firstRowKey: string | undefined = undefined
+  private lastRowKey: string | undefined = undefined
+
+  constructor(
+    private readonly maxDirectionReversals = CHAT_VIRTUAL_ANCHOR_MAX_DIRECTION_REVERSALS,
+    private readonly maxBurstCorrections = CHAT_VIRTUAL_ANCHOR_MAX_BURST_CORRECTIONS,
+  ) {}
+
+  get hasHistory(): boolean {
+    return this.entries.length > 0 || this.tripped
+  }
+
+  get isTripped(): boolean {
+    return this.tripped
+  }
+
+  reset(): void {
+    this.entries.length = 0
+    this.lastAppliedScrollTop = null
+    this.lastDirection = 0
+    this.directionReversals = 0
+    this.tripped = false
+    this.rowCount = 0
+    this.firstRowKey = undefined
+    this.lastRowKey = undefined
+  }
+
+  noteClampedScrollTop(scrollTop: number): void {
+    if (this.entries.length > 0) {
+      this.lastAppliedScrollTop = scrollTop
+    }
+  }
+
+  private evaluate(candidate: ChatVirtualAnchorCorrectionCandidate): {
+    shouldReset: boolean
+    trackClampedScrollTop: boolean
+    allow: boolean
+    shouldTrip: boolean
+  } {
+    const nextRowCount = candidate.rowKeys.length
+    const nextFirstKey = candidate.rowKeys[0]
+    const nextLastKey = candidate.rowKeys[nextRowCount - 1]
+    const rowStructureChanged = this.hasHistory
+      && (
+        nextRowCount !== this.rowCount
+        || nextFirstKey !== this.firstRowKey
+        || nextLastKey !== this.lastRowKey
+      )
+    if (rowStructureChanged) {
+      return { shouldReset: true, trackClampedScrollTop: false, allow: true, shouldTrip: false }
+    }
+
+    if (this.hasHistory && candidate.clamped) {
+      // Browser scroll-range clamping moved container.scrollTop without user
+      // input; track that clamped offset even if this candidate is skipped so
+      // the next non-clamped bounce does not mistake it for a user scroll.
+      if (this.tripped) {
+        return { shouldReset: false, trackClampedScrollTop: true, allow: false, shouldTrip: false }
+      }
+    } else if (
+      this.hasHistory
+      && this.lastAppliedScrollTop !== null
+      && Math.abs(candidate.currentScrollTop - this.lastAppliedScrollTop) > CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+    ) {
+      return { shouldReset: true, trackClampedScrollTop: false, allow: true, shouldTrip: false }
+    }
+
+    const trackClampedScrollTop = this.hasHistory && candidate.clamped
+
+    // Once an oscillation is detected in an unsettled burst, keep anchor
+    // corrections latched off until layout settles or the user interacts:
+    // skipping one correction changes which row sits under scrollTop, so
+    // subsequent bounces would otherwise produce fresh target numbers.
+    if (this.tripped) {
+      return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: false }
+    }
+
+    if (this.entries.length >= this.maxBurstCorrections) {
+      return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: true }
+    }
+
+    for (const entry of this.entries) {
+      if (
+        Math.abs(entry.target - candidate.target) <= CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+        || Math.abs(entry.appliedScrollTop - candidate.target) <= CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+      ) {
+        return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: true }
+      }
+    }
+
+    const delta = candidate.target - candidate.currentScrollTop
+    const direction: -1 | 0 | 1 = delta > CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+      ? 1
+      : delta < -CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+        ? -1
+        : 0
+    if (
+      direction !== 0
+      && this.lastDirection !== 0
+      && direction !== this.lastDirection
+      && this.directionReversals + 1 >= this.maxDirectionReversals
+    ) {
+      return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: true }
+    }
+
+    return { shouldReset: false, trackClampedScrollTop, allow: true, shouldTrip: false }
+  }
+
+  /**
+   * Side-effect-free peek used during render so mounted-window prediction
+   * stays aligned with what `shouldApply` will allow in `useLayoutEffect`.
+   */
+  wouldApply(candidate: ChatVirtualAnchorCorrectionCandidate): boolean {
+    return this.evaluate(candidate).allow
+  }
+
+  shouldApply(candidate: ChatVirtualAnchorCorrectionCandidate): boolean {
+    const decision = this.evaluate(candidate)
+    if (decision.shouldReset) {
+      this.reset()
+    }
+    if (decision.trackClampedScrollTop) {
+      this.lastAppliedScrollTop = candidate.currentScrollTop
+    }
+    if (decision.shouldTrip) {
+      this.tripped = true
+    }
+    return decision.allow
+  }
+
+  recordApplied(applied: ChatVirtualAnchorCorrectionApplied): void {
+    const delta = applied.target - applied.previousScrollTop
+    const direction: -1 | 0 | 1 = delta > CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+      ? 1
+      : delta < -CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
+        ? -1
+        : 0
+    if (direction !== 0) {
+      if (this.lastDirection !== 0 && direction !== this.lastDirection) {
+        this.directionReversals += 1
+      }
+      this.lastDirection = direction
+    }
+    this.entries.push({
+      target: applied.target,
+      appliedScrollTop: applied.appliedScrollTop,
+    })
+    this.lastAppliedScrollTop = applied.appliedScrollTop
+    this.rowCount = applied.rowKeys.length
+    this.firstRowKey = applied.rowKeys[0]
+    this.lastRowKey = applied.rowKeys[applied.rowKeys.length - 1]
+  }
+}
 /** Fixed vertical footprint of the timestamp/copy action row beneath an agent run. */
 export interface ChatTurnRenderManifestHeightOptions {
   includeAgentRunActions?: boolean

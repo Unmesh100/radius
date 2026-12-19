@@ -38,6 +38,20 @@ export type SecureJsonStoreReadTransientDetail = {
   message: string
 }
 
+export type SecureJsonStoreReadUnavailable = {
+  kind: SecureJsonStoreReadTransientDetail['kind']
+  // Real read attempts that failed in a row. Loads rejected by the cool-down
+  // are not attempts and do not count.
+  consecutiveFailures: number
+  // Epoch milliseconds before which load() rejects without touching the keychain.
+  retryAt: number
+}
+
+export type SecureJsonStoreReadRecoveredDetail = {
+  fileName: string
+  consecutiveFailures: number
+}
+
 type StoreOptions<T> = {
   fileName: string
   validate: (value: unknown) => value is T
@@ -49,18 +63,35 @@ type StoreOptions<T> = {
   // Invoked when reading an existing store file failed TRANSIENTLY (the
   // keychain was slow, stuck, or unhealthy — not the data invalid): load()
   // rejects with a SecureJsonStoreTransientCryptoError instead of returning
-  // null, nothing is cached, and the next load() retries.
+  // null, nothing is cached, and a load() after the cool-down retries.
+  // Called for the first failure of a streak only, not for every attempt.
   onReadTransientFailure?: (detail: SecureJsonStoreReadTransientDetail) => void
+  // Invoked when a read succeeds after one or more transient failures, so a
+  // caller that answered "unavailable" can tell its consumers to ask again.
+  onReadRecovered?: (detail: SecureJsonStoreReadRecoveredDetail) => void
   // Waits between in-load decrypt retries while the keychain is unhealthy
   // (post-update code-signature re-verification usually clears in seconds).
   // Tests pass [] to fail fast.
   decryptRetryDelaysMs?: number[]
+  // How long load() rejects without touching the keychain after the 1st, 2nd,
+  // ... consecutive transient failure. The last entry repeats. [] disables
+  // the cool-down, so every load() is a real attempt.
+  transientCooldownDelaysMs?: readonly number[]
 }
 
 // Two retries, ~4.5s total: long enough to outlast the post-auto-update
 // keychain ACL window in the field, short enough that startup callers
 // awaiting getSession() are not visibly hung.
 const DEFAULT_DECRYPT_RETRY_DELAYS_MS = [1_500, 3_000]
+
+// After a transient read failure, load() rejects straight away until the
+// cool-down passes instead of running the decrypt (and its in-load retries)
+// again for every caller. Background pollers ask for the session far more
+// often than a stuck keychain can recover, and each real attempt costs
+// several keychain round-trips. The last delay repeats. The early steps are
+// short so the post-auto-update window, which clears by itself in seconds,
+// still recovers quickly.
+const DEFAULT_TRANSIENT_COOLDOWN_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 
 // The keychain rejected the decrypt outright (as opposed to timing out, or
 // the decrypted text failing JSON parse/validation). Only these failures are
@@ -96,6 +127,7 @@ type SecureJsonStoreSafeStorageRuntime = {
 export type SecureJsonStoreRuntime = {
   app: Pick<typeof app, 'getPath' | 'isPackaged' | 'isReady' | 'whenReady'>
   safeStorage: SecureJsonStoreSafeStorageRuntime
+  now?: () => number
 }
 
 const defaultRuntime: SecureJsonStoreRuntime = {
@@ -157,6 +189,7 @@ function normalizeRuntime(runtime: SecureJsonStoreRuntime): SecureJsonStoreRunti
       ? runtime.app
       : fallbackAppRuntime(),
     safeStorage: safeStorageRuntime,
+    now: runtime.now,
   }
 }
 
@@ -173,6 +206,13 @@ export class SecureJsonStore<T> {
   private cached: T | null = null
   private cacheLoaded = false
   private loadPromise: Promise<T | null> | null = null
+  // Set while the most recent read of existing state failed transiently and
+  // nothing has been loaded or written since.
+  private transientReadFailure: {
+    error: SecureJsonStoreTransientCryptoError
+    consecutiveFailures: number
+    retryAt: number
+  } | null = null
   // save() and clear() apply strictly in call order. An atomic save renames
   // its temporary file into place LAST, so an unordered clear() that unlinks
   // the destination first would be undone when the rename lands — a WorkOS
@@ -344,17 +384,72 @@ export class SecureJsonStore<T> {
   async load(): Promise<T | null> {
     if (this.cacheLoaded) return this.cached
     if (this.loadPromise) return this.loadPromise
+    const failure = this.transientReadFailure
+    // Cooling down: answer with the failure already seen. The state on disk
+    // is untouched and the next load() after retryAt reads it again.
+    if (failure && this.now() < failure.retryAt) throw failure.error
     this.loadPromise = this.loadFresh().finally(() => {
       this.loadPromise = null
     })
     return this.loadPromise
   }
 
+  /** Non-null while existing state could not be read because of a transient
+   * keychain failure. Clears on the next successful load, save, or clear. */
+  get readUnavailable(): SecureJsonStoreReadUnavailable | null {
+    const failure = this.transientReadFailure
+    if (!failure || this.cacheLoaded) return null
+    return {
+      kind: failure.error instanceof SecureJsonStoreTimeoutError ? 'timeout' : 'decrypt-failed',
+      consecutiveFailures: failure.consecutiveFailures,
+      retryAt: failure.retryAt,
+    }
+  }
+
+  private now(): number {
+    return this.runtime.now?.() ?? Date.now()
+  }
+
   private async loadFresh(): Promise<T | null> {
     await this.waitForAppReady()
-    this.cached = await this.readFromDisk()
+    let value: T | null
+    try {
+      value = await this.readFromDisk()
+    } catch (error) {
+      if (error instanceof SecureJsonStoreTransientCryptoError) this.noteTransientReadFailure(error)
+      throw error
+    }
+    this.cached = value
     this.cacheLoaded = true
+    this.noteReadRecovered()
     return this.cached
+  }
+
+  private noteTransientReadFailure(error: SecureJsonStoreTransientCryptoError): void {
+    // A save() or clear() that finished while this read was in flight already
+    // replaced the state the read was after.
+    if (this.cacheLoaded) return
+    const consecutiveFailures = (this.transientReadFailure?.consecutiveFailures ?? 0) + 1
+    const delays = this.options.transientCooldownDelaysMs ?? DEFAULT_TRANSIENT_COOLDOWN_DELAYS_MS
+    const delayMs = delays.length === 0 ? 0 : delays[Math.min(consecutiveFailures, delays.length) - 1]
+    this.transientReadFailure = { error, consecutiveFailures, retryAt: this.now() + delayMs }
+  }
+
+  private noteReadRecovered(): void {
+    const failure = this.transientReadFailure
+    if (!failure) return
+    this.transientReadFailure = null
+    try {
+      this.options.onReadRecovered?.({
+        fileName: this.options.fileName,
+        consecutiveFailures: failure.consecutiveFailures,
+      })
+    } catch (hookError) {
+      console.warn('[browser-shell:secure-json-store] onReadRecovered handler threw', {
+        fileName: this.options.fileName,
+        message: hookError instanceof Error ? hookError.message : String(hookError),
+      })
+    }
   }
 
   private enqueueWrite<R>(operation: () => Promise<R>): Promise<R> {
@@ -395,6 +490,7 @@ export class SecureJsonStore<T> {
 
     this.cached = value
     this.cacheLoaded = true
+    this.transientReadFailure = null
   }
 
   private async clearNow(): Promise<void> {
@@ -408,6 +504,7 @@ export class SecureJsonStore<T> {
     }
     this.cached = null
     this.cacheLoaded = true
+    this.transientReadFailure = null
   }
 
   private async decode(buffer: Buffer): Promise<string> {
@@ -531,6 +628,10 @@ export class SecureJsonStore<T> {
 
   private reportReadTransientFailure(detail: SecureJsonStoreReadTransientDetail): void {
     console.warn('[browser-shell:secure-json-store] transient failure reading existing secure store state; keeping file for retry', detail)
+    // The hook reports the first failure of a streak. A keychain that stays
+    // unavailable fails every later attempt the same way, and reporting each
+    // one turned a single stuck install into thousands of identical events.
+    if (this.transientReadFailure) return
     try {
       this.options.onReadTransientFailure?.(detail)
     } catch (hookError) {

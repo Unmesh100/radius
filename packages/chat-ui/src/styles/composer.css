@@ -65,18 +65,24 @@
 }
 .chat-input-card .chat-input-send:disabled { opacity: 0.45; }
 
-.chat-input-toolbar-leading { flex: 1 1 0; }
-.chat-input-toolbar-trailing { flex: 0 1 auto; gap: 4px; }
+/* Reserve space for each group before assigning the spare width to the
+   right-aligned runtime controls. Extra actions can move onto another row. */
+.chat-input-toolbar { flex-wrap: wrap; row-gap: 4px; }
+.chat-input-toolbar-leading { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
+.chat-input-toolbar-trailing { flex: 1 1 min-content; gap: 4px; }
 .chat-input-model-toggle { padding-inline: 8px; }
 .chat-input-permission-toggle[data-tone='warning'],
 .chat-input-permission-menu [data-tone='warning'],
 .chat-input-permission-menu [data-tone='warning'] span,
 .chat-input-permission-menu [data-tone='warning'] svg { color: #ed6100; }
 
-@container (max-width: 430px) {
-  .chat-input-toolbar { gap: 4px; }
-  .chat-input-toolbar-leading { flex: 0 0 auto; gap: 6px; }
+@container chat-composer (max-width: 500px) {
   .chat-input-permission-toggle > span { display: none; }
+}
+
+@container chat-composer (max-width: 430px) {
+  .chat-input-toolbar { gap: 4px; }
+  .chat-input-toolbar-leading { gap: 6px; }
   .chat-input-toolbar-trailing .chat-input-model-toggle { max-width: min(190px, 100%); }
 }
 

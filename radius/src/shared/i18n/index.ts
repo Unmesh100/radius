@@ -8,6 +8,7 @@ export {
   isLocalePreference,
   isSupportedLocale,
   LOCALE_PREFERENCES,
+  matchSupportedLocale,
   normalizeLocalePreference,
   resolveRadiusLocale,
   SUPPORTED_LOCALES,

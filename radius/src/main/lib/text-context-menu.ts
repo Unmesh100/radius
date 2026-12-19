@@ -8,6 +8,8 @@ import {
   type WebContents,
 } from 'electron'
 
+import { t } from '@shared/i18n'
+
 import { electronClipboard } from './electron-clipboard.ts'
 
 /**
@@ -28,7 +30,7 @@ import { electronClipboard } from './electron-clipboard.ts'
 export function installTextContextMenu(): void {
   app.on('web-contents-created', (_event, wc) => {
     wc.on('context-menu', (_evt, params) => {
-      const template = buildTemplate(wc, params)
+      const template = buildTextContextMenuTemplate(wc, params)
       if (template.length === 0) return
       const menu = Menu.buildFromTemplate(template)
       const ownerWindow = BrowserWindow.fromWebContents(wc)
@@ -40,7 +42,7 @@ export function installTextContextMenu(): void {
   })
 }
 
-function buildTemplate(
+export function buildTextContextMenuTemplate(
   wc: WebContents,
   params: ContextMenuParams,
 ): MenuItemConstructorOptions[] {
@@ -71,13 +73,13 @@ function appendLinkItems(
 
   items.push(
     {
-      label: 'Open Link in New Tab',
+      label: t('contextMenu.text.openLinkInNewTab'),
       click: () => {
         void shell.openExternal(linkURL)
       },
     },
     {
-      label: 'Copy Link',
+      label: t('contextMenu.text.copyLink'),
       click: () => {
         void electronClipboard.writeText(linkURL).catch(() => undefined)
       },
@@ -98,7 +100,7 @@ function appendImageItems(
   const canCopyImage = typeof copyImageAt === 'function'
 
   items.push({
-    label: 'Copy Image',
+    label: t('contextMenu.text.copyImage'),
     enabled: canCopyImage,
     click: () => {
       if (!canCopyImage) return
@@ -108,7 +110,7 @@ function appendImageItems(
 
   if (srcURL.length > 0 && !srcURL.toLowerCase().startsWith('data:')) {
     items.push({
-      label: 'Copy Image Address',
+      label: t('contextMenu.text.copyImageAddress'),
       click: () => {
         void electronClipboard.writeText(srcURL).catch(() => undefined)
       },
@@ -128,13 +130,13 @@ function appendEditableItems(
   appendSpellingSuggestions(items, wc, params)
 
   items.push(
-    { label: 'Undo', enabled: editFlags.canUndo, role: 'undo' },
-    { label: 'Redo', enabled: editFlags.canRedo, role: 'redo' },
+    { label: t('contextMenu.text.undo'), enabled: editFlags.canUndo, role: 'undo' },
+    { label: t('contextMenu.text.redo'), enabled: editFlags.canRedo, role: 'redo' },
     { type: 'separator' },
-    { label: 'Cut', enabled: editFlags.canCut, role: 'cut' },
-    { label: 'Copy', enabled: editFlags.canCopy, role: 'copy' },
-    { label: 'Paste', enabled: editFlags.canPaste, role: 'paste' },
-    { label: 'Select All', enabled: editFlags.canSelectAll, role: 'selectAll' },
+    { label: t('contextMenu.text.cut'), enabled: editFlags.canCut, role: 'cut' },
+    { label: t('contextMenu.text.copy'), enabled: editFlags.canCopy, role: 'copy' },
+    { label: t('contextMenu.text.paste'), enabled: editFlags.canPaste, role: 'paste' },
+    { label: t('contextMenu.text.selectAll'), enabled: editFlags.canSelectAll, role: 'selectAll' },
   )
 }
 
@@ -160,8 +162,8 @@ function appendSelectionItems(
 ): void {
   const { editFlags } = params
   items.push(
-    { label: 'Copy', enabled: editFlags.canCopy, role: 'copy' },
-    { label: 'Select All', enabled: editFlags.canSelectAll, role: 'selectAll' },
+    { label: t('contextMenu.text.copy'), enabled: editFlags.canCopy, role: 'copy' },
+    { label: t('contextMenu.text.selectAll'), enabled: editFlags.canSelectAll, role: 'selectAll' },
   )
 }
 

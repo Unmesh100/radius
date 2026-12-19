@@ -2474,7 +2474,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   private let diffControlView = RadiusNativeDiffControlView(frame: .zero)
   private let omniboxEditorView = RadiusNativeOmniboxEditorView(frame: .zero)
   private let motionCoordinator: RadiusTabMotionCoordinator
-  private let selectionGlide: RadiusNativeTabSelectionGlide
+  private let selectionHighlight = RadiusNativeTabSelectionHighlight()
   private weak var selectionRow: RadiusNativeTabRowView?
   private var selectionOccludedRows: [RadiusNativeTabRowView] = []
   private var reconcilingSelectionGeometry = false
@@ -3092,8 +3092,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     _ = addProjectDialogSession?.dismiss(notify: .cancel); addProjectDialogSession = nil
   }
 
-  var debugSelectionGlideFrame: CGRect? { selectionGlide.selectedID == nil ? nil : selectionGlide.frame }
-  var debugSelectionGlideAnimating: Bool { selectionGlide.isAnimating }
+  var debugSelectionHighlightFrame: CGRect? { selectionHighlight.selectedID == nil ? nil : selectionHighlight.frame }
   var debugDragSessionID: String? { dragCoordinator.current?.id }
   var debugDragArtifact: RadiusNativeDragSession.Artifact { dragCoordinator.current?.artifact ?? .none }
 
@@ -3753,7 +3752,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     geometryHandler: @escaping RadiusNativeGeometryHandler = { _ in },
     sidebarPreferenceStore: RadiusNativeSidebarPreferenceStore = .standard,
     motionCoordinator: RadiusTabMotionCoordinator? = nil,
-    selectionAnimationClock: RadiusRowAnimationClock? = nil,
     revealAnimationClock: RadiusRowAnimationClock? = nil,
     paneColorClientFactory: @escaping @MainActor (NSView) throws -> NativeBrowserClient = {
       try NativeBrowserClient(nativeContentView: Unmanaged.passUnretained($0).toOpaque())
@@ -3766,7 +3764,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     self.modelSourceView = modelSourceView ?? sourceView
     self.paneColorClientFactory = paneColorClientFactory
     self.motionCoordinator = motionCoordinator ?? RadiusTabMotionCoordinator()
-    selectionGlide = RadiusNativeTabSelectionGlide(clock: selectionAnimationClock)
     selectedTabRevealScroll = RadiusNativeTabRevealScroll(clock: revealAnimationClock)
     self.state = state
     self.intentDelivery = intentDelivery
@@ -4115,8 +4112,8 @@ final class RadiusNativeBrowserShellController: NSObject {
       self?.showCommandFailure("The display could not start drag autoscroll.", action: .reorderTab)
     }
     sidebarPageView.addSubview(tabScrollView)
-    selectionGlide.attach(sidebar: sidebarPageView, document: tabDocumentView, scrollView: tabScrollView)
-    selectionGlide.onPresentationChanged = { [weak self] in self?.refreshSelectionFillOcclusion() }
+    selectionHighlight.attach(sidebar: sidebarPageView, document: tabDocumentView, scrollView: tabScrollView)
+    selectionHighlight.onPresentationChanged = { [weak self] in self?.refreshSelectionFillOcclusion() }
     sidebarPageView.addSubview(selectedTabIndicator)
     selectedTabIndicator.layer?.zPosition = 2
     selectedTabIndicator.onReveal = { [weak self] in self?.revealSelectedTab() }
@@ -4668,7 +4665,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     case .reconcile:
       if dragCoordinator.ownsSidebarSelection {
         selectionRow = nil
-        selectionGlide.clear()
+        selectionHighlight.clear()
         clearTabPointerHover()
       }
       sidebarReconciliationKey = nil
@@ -5191,7 +5188,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     rowTransitions.cancelAll()
     chromeTransitions.cancelAll()
     selectionRow = nil
-    selectionGlide.detach()
+    selectionHighlight.detach()
     selectedTabRevealRow = nil
     selectedTabIndicator.reset()
     selectedTabRevealScroll.cancel()
@@ -9040,7 +9037,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       dragSourceGroupID: dragSourceItem?.groupId, previewGroupID: previewGroupId,
       suppressGroupBackgrounds: suppressCommittedGroupBackgrounds,
       rowMotionDuration: rowMotionDurationMilliseconds, observedActiveTabId: state.activeTabId)
-    guard sidebarReconciliationKey != key else { refreshSelectionGlideGeometry(); return }
+    guard sidebarReconciliationKey != key else { refreshSelectionHighlightGeometry(); return }
     let landingRow = sidebarPreviewSession.consumePaneCommit(rows: scene.rows,
       layoutRevision: UInt64(renderState.nativeLayoutRevision))
     var adoptedFrames: [String: CGRect] = [:]
@@ -9208,7 +9205,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         row.onPointerHoverChanged = { [weak self] in self?.reconcileTabPointerHover() }
         row.onSelectionGeometryChanged = { [weak self, weak row] in
           guard let self, let row else { return }
-          if self.selectionRow === row { self.refreshSelectionGlideGeometry() }
+          if self.selectionRow === row { self.refreshSelectionHighlightGeometry() }
           if self.selectedTabRevealRow === row { self.refreshSelectedTabIndicator() }
         }
         row.onActivateSplitSegment = { [weak self] in self?.activateSplitSegment($0) }
@@ -9475,7 +9472,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         )
       )
     }
-    updateSelectionPresentation(enabled: sharedSelection, dark: renderState.dark, animated: animated)
+    updateSelectionPresentation(enabled: sharedSelection, dark: renderState.dark)
     // Resolve once per reconciliation. Scroll notifications only inspect this
     // row's live frame, independent of the number of tabs in the sidebar.
     selectedTabRevealRow = scene.rows.first {
@@ -9495,7 +9492,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     dragCoordinator.ownsSidebarSelection || sidebarPreviewSession.isCommittingPane || groupDragOverlayView != nil
   }
 
-  private func updateSelectionPresentation(enabled: Bool, dark: Bool, animated: Bool) {
+  private func updateSelectionPresentation(enabled: Bool, dark: Bool) {
     for row in rowViews.values where row.item.kind == .tab || row.item.kind == .pinnedTab {
       row.selectionManagedExternally = enabled
     }
@@ -9504,19 +9501,19 @@ final class RadiusNativeBrowserShellController: NSObject {
       let row = rowViews[active.id] {
       selectionRow = row
       row.layoutSubtreeIfNeeded()
-      selectionGlide.select(id: active.id, frame: row.selectionFrame(in: sidebarPageView),
+      selectionHighlight.select(id: active.id, frame: row.selectionFrame(in: sidebarPageView),
         pinned: active.kind == .pinnedTab,
         cornerRadius: CGFloat(active.kind == .pinnedTab ? metrics.pinnedTileCornerRadius : metrics.rowCornerRadius),
-        dark: dark, appearance: style.appearance, animated: animated, reducedMotion: reducedMotion)
+        dark: dark, appearance: style.appearance)
     } else {
       selectionRow = nil
-      selectionGlide.clear()
+      selectionHighlight.clear()
     }
   }
 
-  private func refreshSelectionGlideGeometry() {
+  private func refreshSelectionHighlightGeometry() {
     guard !reconcilingSelectionGeometry, let row = selectionRow, row.superview != nil else { return }
-    selectionGlide.track(frame: row.selectionFrame(in: sidebarPageView))
+    selectionHighlight.track(frame: row.selectionFrame(in: sidebarPageView))
   }
 
   private func refreshSelectedTabIndicator() {
@@ -9553,7 +9550,7 @@ final class RadiusNativeBrowserShellController: NSObject {
 
   private func refreshSelectionFillOcclusion() {
     var next: [RadiusNativeTabRowView] = []
-    if selectionGlide.selectedID != nil {
+    if selectionHighlight.selectedID != nil {
       for case let row? in [selectionRow, pointerHoveredRow]
         where row.selectionManagedExternally && !next.contains(where: { $0 === row }) {
         next.append(row)
@@ -9564,8 +9561,8 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
     for row in next {
       row.excludeSelectionFill(under: row.item.kind == .pinnedTab
-        ? selectionGlide.pinnedSurface : selectionGlide.documentSurface,
-        cornerRadius: selectionGlide.cornerRadius)
+        ? selectionHighlight.pinnedSurface : selectionHighlight.documentSurface,
+        cornerRadius: selectionHighlight.cornerRadius)
     }
     selectionOccludedRows = next
   }
@@ -10045,7 +10042,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
     draggedItemID = item.id
     selectionRow = nil
-    selectionGlide.clear()
+    selectionHighlight.clear()
     for row in rowViews.values {
       row.selectionManagedExternally = false
       row.dragPreviewOwnsSelection = true
@@ -11272,7 +11269,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         self.finishingTearOutSources.isEmpty, !self.dragPreviewOwnsSidebarSelection {
         // Keep the projected row order while the reorder waits for acknowledgement.
         for row in self.rowViews.values { row.dragPreviewOwnsSelection = false }
-        self.updateSelectionPresentation(enabled: true, dark: self.state.dark, animated: false)
+        self.updateSelectionPresentation(enabled: true, dark: self.state.dark)
       }
     }
     if motion.reducedMotion {
@@ -11317,7 +11314,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       ghost.frame = visible
     }
     dragLanding = (ghost, sourceRow, landingRow)
-    updateSelectionPresentation(enabled: false, dark: state.dark, animated: false)
+    updateSelectionPresentation(enabled: false, dark: state.dark)
     sourceRow.frame = sourceTargetFrame
     hideDragLandingRows(for: ghost)
     let initialScale = ghost.prepareDragLanding()
@@ -11371,7 +11368,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     landing.ghost.removeFromSuperview()
     if dragGhostView === landing.ghost { dragGhostView = nil }
     if isAttached && draggedItemID == nil && finishingTearOutSources.isEmpty {
-      updateSelectionPresentation(enabled: true, dark: state.dark, animated: false)
+      updateSelectionPresentation(enabled: true, dark: state.dark)
     }
   }
 
@@ -11583,7 +11580,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     selectedTabRevealScroll.boundsDidChange()
     refreshSelectedTabIndicator()
     if let window = parentWindow { RadiusNativeSidebarPointer.reconcile(in: window) }
-    refreshSelectionGlideGeometry()
+    refreshSelectionHighlightGeometry()
     onNativeHoverInvalidated?()
     reconcileTabPointerHover()
     if isAttached, translateDragScrollGeometry() { reevaluateDragAfterScroll() }

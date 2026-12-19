@@ -13,6 +13,17 @@ import { getBrowserShellUpdateState } from '@main/lib/updates/update-controller'
 import type { BrowserShellUpdateState } from '@shared/updates/contracts'
 import { withNativeSettingsUpdateState } from '@shared/updates/native-update-presentation'
 
+// Snapshot errors can quote config file locations (for example an invalid
+// harness config.toml). Never write local file paths into logs.
+export function describeSettingsError(error: unknown): string {
+  // Duck-typed: errors may come from another realm (workers, vm sandboxes).
+  const isErrorLike = typeof error === 'object' && error !== null && 'message' in error
+  const name = isErrorLike && 'name' in error ? String(error.name) : typeof error
+  const message = isErrorLike ? String(error.message) : String(error)
+  const redacted = message.replace(/(?<![\w.])(?:[A-Za-z]:[\\/]|~\/|\/)[^\s'"`,;)]+/g, '<path>')
+  return `${name}: ${redacted}`
+}
+
 export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
   private latestOptions: SettingsWindowShowOptions | undefined
   private snapshotGeneration = 0
@@ -97,8 +108,10 @@ export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
         return
       }
       void this.refreshHarnessAuthAfterUpdate(this.latestOptions, generation)
-    } catch {
-      if (generation === this.snapshotGeneration) this.deps.onBridgeUnavailable?.()
+    } catch (error) {
+      if (generation !== this.snapshotGeneration) return
+      console.warn('[settings] Failed to open the native settings window:', describeSettingsError(error))
+      this.deps.onBridgeUnavailable?.()
     }
   }
 
@@ -139,10 +152,13 @@ export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
       if (harnessAuthMode === 'cached') {
         void this.refreshHarnessAuthAfterUpdate(this.latestOptions, generation)
       }
-    } catch {
+    } catch (error) {
       // An obsolete/closed request failing must not tear down the newer presenter.
       if (this.pendingCachedRefreshGeneration === generation) this.pendingCachedRefreshGeneration = undefined
-      if (generation === this.snapshotGeneration) this.deps.onBridgeUnavailable?.()
+      if (generation === this.snapshotGeneration) {
+        console.warn('[settings] Failed to refresh the native settings window:', describeSettingsError(error))
+        this.deps.onBridgeUnavailable?.()
+      }
     } finally {
       if (this.pendingCachedRefreshGeneration === generation) this.pendingCachedRefreshGeneration = undefined
     }

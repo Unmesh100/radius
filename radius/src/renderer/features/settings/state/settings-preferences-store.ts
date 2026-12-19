@@ -11,8 +11,12 @@ import {
   type AgentPermissionSetting,
 } from '@shared/chat/agent-permission-settings'
 import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
-import { isSupportedLocale, syncRadiusLanguage } from '@shared/i18n'
-import { initRadiusReactI18n } from '@shared/i18n/react'
+import {
+  DEFAULT_LOCALE,
+  isSupportedLocale,
+  resolveRadiusLocale,
+  type SupportedLocale,
+} from '@shared/i18n/locale'
 import type { ChatEnterDuringTurnPreference } from '@shared/settings/contracts'
 import {
   parseChatLastUsedRuntimeMemory,
@@ -47,6 +51,8 @@ export type SettingsPreferencesSnapshot = {
   chatLastUsedRuntime: ChatLastUsedRuntimeMemory
   /** Composer Enter while a turn runs (Advanced → Chat); ⌘Enter does the opposite. */
   enterDuringTurn: ChatEnterDuringTurnPreference
+  /** Active display locale resolved once in main (or via fallback when absent). */
+  resolvedLanguage: SupportedLocale
   revision: number
   hydrated: boolean
 }
@@ -125,6 +131,7 @@ export function settingsPreferencesSnapshotFromPreferences(
     declaredChatDefaults: declaredChatDefaultsFromPreferences(normalized),
     chatLastUsedRuntime: parseChatLastUsedRuntimeMemory(normalized.chatLastUsedRuntime),
     enterDuringTurn: enterDuringTurnFromPreferences(normalized),
+    resolvedLanguage: resolveRendererLanguage(normalized),
     revision: (previous?.revision ?? 0) + 1,
     hydrated: true,
   }
@@ -152,6 +159,7 @@ const INITIAL_SETTINGS_PREFERENCES_SNAPSHOT: SettingsPreferencesSnapshot = {
   declaredChatDefaults: null,
   chatLastUsedRuntime: parseChatLastUsedRuntimeMemory(null),
   enterDuringTurn: 'steer',
+  resolvedLanguage: DEFAULT_LOCALE,
   revision: 0,
   hydrated: false,
 }
@@ -180,16 +188,13 @@ function getBrowserShellSettingsApi(): BrowserShellSettingsApi | null {
   return api
 }
 
-initRadiusReactI18n()
-
-export function syncRendererLanguage(preferences: Record<string, unknown>): void {
+export function resolveRendererLanguage(preferences: Record<string, unknown>): SupportedLocale {
   if (isSupportedLocale(preferences.resolvedLanguage)) {
-    syncRadiusLanguage(preferences.resolvedLanguage)
-    return
+    return preferences.resolvedLanguage
   }
   const language = typeof preferences.language === 'string' ? preferences.language : undefined
   const systemLocale = typeof navigator !== 'undefined' ? navigator.language : undefined
-  syncRadiusLanguage(language, systemLocale)
+  return resolveRadiusLocale(language, systemLocale)
 }
 
 /**
@@ -212,7 +217,6 @@ function readInitialSettingsPreferencesSnapshot(): SettingsPreferencesSnapshot {
   try {
     const preferences = read()
     if (!isRecord(preferences)) return INITIAL_SETTINGS_PREFERENCES_SNAPSHOT
-    syncRendererLanguage(preferences)
     applyRuntimeProviderModelsFromSettingsPreferences(preferences)
     return settingsPreferencesSnapshotFromPreferences(preferences)
   } catch {
@@ -278,7 +282,6 @@ function publishSettingsPreferences(
     ? { ...preferencesWithDefaults, chatLastUsedRuntime: lastUsed }
     : preferencesWithDefaults
 
-  syncRendererLanguage(effectivePreferences)
   applyRuntimeProviderModelsFromSettingsPreferences(effectivePreferences)
   settingsPreferencesExternalStore.setState((previous) =>
     settingsPreferencesSnapshotFromPreferences(effectivePreferences, previous),

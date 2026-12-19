@@ -66,7 +66,7 @@ final class RadiusTabDragLandingTests: XCTestCase {
     XCTAssertEqual(landing.layer?.opacity, 0, "Snapshot cannot expose a second copy during landing")
     XCTAssertFalse(landing.selectionManagedExternally,
       "The selected glass and hover fill must remain inside the hidden row, not paint beneath the replica")
-    XCTAssertNil(controller.debugSelectionGlideFrame, "No second glass surface underneath the moving replica")
+    XCTAssertNil(controller.debugSelectionHighlightFrame, "No second glass surface underneath the moving replica")
     let liftedScale = ghost.layer?.transform.m11 ?? 1
     time = RadiusNativeMotionConfiguration.interactionDurationMilliseconds / 2000
     clock.advance()
@@ -81,8 +81,7 @@ final class RadiusTabDragLandingTests: XCTestCase {
     XCTAssertNil(ghost.superview, "Completion, not a wall-clock timer, returns ownership to the row")
     XCTAssertEqual(landing.layer?.opacity, 1)
     XCTAssertTrue(landing.selectionManagedExternally, "Restore shared selection without another move")
-    XCTAssertNotNil(controller.debugSelectionGlideFrame)
-    XCTAssertFalse(controller.debugSelectionGlideAnimating)
+    XCTAssertNotNil(controller.debugSelectionHighlightFrame)
     XCTAssertEqual(ghost.layer?.transform.m11, 1)
     XCTAssertFalse(window.isVisible)
   }

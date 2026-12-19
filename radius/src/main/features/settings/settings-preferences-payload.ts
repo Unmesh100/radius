@@ -1,6 +1,5 @@
-import { app } from 'electron'
-
 import { getSpaceRegistry } from '@main/features/profiles/registry/space-store'
+import { getPreferredSystemLocale } from '@main/lib/system-locale'
 import { resolveRadiusLocale } from '@shared/i18n'
 import { getPiRuntimeModelOverrides } from '@main/lib/pi/pi-auth'
 import { listRuntimeManagedAgentRuntimeCatalogs } from '@main/lib/agent-runtime/extensions/service'
@@ -86,11 +85,12 @@ export function getSettingsPreferencesPayload(): Record<string, unknown> {
     // Hand-declared new-chat identity from ~/.radius/config.toml; validated
     // against the catalogs renderer-side by the runtime-selection resolver.
     radiusChatDefaults: readRadiusDeclaredChatDefaults(),
-    // Resolved once in main from `app.getLocale()` so every renderer uses the
-    // same locale even when `navigator.language` disagrees with main.
+    // Resolved once in main from the OS preferred language list so every
+    // renderer agrees with main even when `navigator.language` or Chromium's
+    // `--lang` UI locale differs.
     resolvedLanguage: resolveRadiusLocale(
       preferences.language,
-      typeof app?.getLocale === 'function' ? app.getLocale() : undefined,
+      getPreferredSystemLocale(),
     ),
     // Resolved gate (env override + stored preference + build default) —
     // distinct from the raw `focusModeTabsOverlay` tri-state preference.

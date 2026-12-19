@@ -320,8 +320,8 @@ function isHiddenInternalTool(toolName: string): boolean {
 /** 27346 → "27.3K", 1452 → "1.5K", 980 → "980"; undefined/invalid → undefined. */
 function tokenCountLabel(value: number | undefined): string | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  if (value >= 1_000 && Number((value / 1_000).toFixed(1)) < 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  if (value >= 1_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
   return String(Math.round(value))
 }
 

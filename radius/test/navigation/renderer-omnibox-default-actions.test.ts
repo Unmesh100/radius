@@ -93,7 +93,7 @@ test('all group actions precede normal actions and only appear on a group member
     const context = omnibarDefaultActionContext(tabs, tabId)
     assert.deepEqual(buildOmnibarDefaultActions('p', context).map(row => row.title), ['New Terminal', 'New Chat', 'Contact the team'])
   }
-  const rows = buildOmnibarDefaultActions('p', omnibarDefaultActionContext(tabs, 7))
+  const rows = buildOmnibarDefaultActions('p', omnibarDefaultActionContext(tabs, 7), 'darwin')
   assert.deepEqual(rows.map(row => row.title), [
     'New Chat in Group', 'New Terminal in Group',
     'New Terminal', 'New Chat', 'Contact the team',
@@ -233,7 +233,7 @@ test('a stale blank-pane action cannot overwrite a navigated or closed page', as
 
 test('project chats have one group chat command and one group terminal, with no duplicate new-tab or replacement row', () => {
   const h = projectFixture()
-  const rows = buildOmnibarDefaultActions('project', h.context)
+  const rows = buildOmnibarDefaultActions('project', h.context, 'darwin')
   assert.deepEqual(rows.map(row => [row.paletteAction, row.title]), [
     ['new-chat-in-group', 'New Chat in Group'],
     ['new-terminal-in-group', 'New Terminal in Group'],
@@ -243,6 +243,10 @@ test('project chats have one group chat command and one group terminal, with no 
   ])
   assert(rows.every(row => row.type === 'radius-action'))
   assert(rows.slice(0, -1).every(row => row.affordance === 'Hold ⌘ to split'))
+  // Only the macOS native omnibar reports a held Command key.
+  for (const platform of ['win32', 'linux'] as const) {
+    assert(buildOmnibarDefaultActions('project', h.context, platform).every(row => row.affordance === undefined))
+  }
   assert.deepEqual(buildOmnibarDefaultActions('new-tab', { ...h.context, opensNewTab: true }).map(row => row.paletteAction),
     [...groupActions, ...normalActions])
   assert.deepEqual(buildOmnibarDefaultActions('blank', { ...h.context, replaceBlankTab: true }).map(row => row.paletteAction),

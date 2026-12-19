@@ -55,6 +55,10 @@
         "action": ["bash", "import-prototype/build-nux-preview.sh", "<(PRODUCT_DIR)", "<(target_arch)"]
       }],
       "xcode_settings": {
+        # Name the SDK. Left empty, gyp asks `xcrun --sdk ""`, which can pick
+        # the Command Line Tools SDK even when Xcode is selected. That SDK has
+        # no SwiftUI macro plugin, so the preview's @State fails to compile.
+        "SDKROOT": "macosx",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "CLANG_CXX_LANGUAGE_STANDARD": "c++20",
         "MACOSX_DEPLOYMENT_TARGET": "13.0",

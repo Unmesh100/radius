@@ -2,7 +2,7 @@ name: ReleaseKit Version Bump Gate
 
 on:
   pull_request:
-    branches: [main, stable, wrecking-ball]
+    branches: [main, stable, wrecking-ball, ade]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
@@ -10,8 +10,10 @@ permissions:
 
 jobs:
   test-verifier:
+    needs: [turnstile]
+    if: ${{ !cancelled() && !contains(fromJSON(needs.turnstile.outputs.skip || '[]'), 'test-verifier') }}
     name: Test Version Bump Verifier
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(needs.turnstile.outputs.runner || '{}')['test-verifier'] || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Checkout PR
@@ -54,3 +56,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node .github/scripts/verify-releasekit-version-bump.mjs verify
+  turnstile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    if: github.event_name == 'pull_request'
+    permissions:
+      id-token: write
+    outputs:
+      skip: ${{ steps.t.outputs.skip }}
+      runner: ${{ steps.t.outputs.runner }}
+    steps:
+      - id: t
+        uses: withturnstile/ci@9dbdbbd9f9218bfa237fcd5ae09d02b4000db59e # v1

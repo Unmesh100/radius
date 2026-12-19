@@ -53,6 +53,9 @@ jobs:
       preview:
         arch:
           - arm64
+      ade:
+        arch:
+          - arm64
       wrecking-ball:
         arch:
           - arm64

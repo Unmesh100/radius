@@ -1224,4 +1224,159 @@ describe('canonical Radius agent events', () => {
     expect(state.assistantText.length).toBe(50_000)
     expect(elapsed).toBeLessThan(10_000)
   })
+
+  it('reuses untouched state slices across text deltas and updates monotonic tail tool outputs cleanly', () => {
+    const reducer = new RadiusAgentEventReducer()
+    const base = reducer.applyRetained([
+      event(1, 'turn.started', { transcript: { interleavedTools: 'all' } }, 1_000),
+      event(2, 'tool.started', { toolId: 't-1', toolName: 'Read', label: 'Read a.ts', args: { file_path: '/a.ts' } }, 1_010),
+      event(3, 'tool.completed', { toolId: 't-1', toolName: 'Read', label: 'Read a.ts', result: { ok: true } }, 1_020),
+      event(4, 'tool.started', { toolId: 't-2', toolName: 'Bash', label: 'pnpm test', args: { command: 'pnpm test' } }, 1_030),
+      event(5, 'file.patch.updated', { toolId: 'e-1', path: 'src/a.ts', linesAdded: 4, linesRemoved: 1 }, 1_040),
+    ], { isStreaming: true })
+
+    // Streaming tool output on the tail tool should update `tools` without invalidating unrelated slices.
+    const afterToolDelta = reducer.applyRetained([
+      event(6, 'tool.output.delta', { toolId: 't-2', toolName: 'Bash', text: 'pass 1\n' }, 1_050),
+    ], { isStreaming: true })
+    expect(afterToolDelta.tools).not.toBe(base.tools)
+    expect(afterToolDelta.tools.at(-1)).toMatchObject({ toolId: 't-2', output: 'pass 1\n', lastSeq: 6 })
+    expect(afterToolDelta.fileChanges).toBe(base.fileChanges)
+    expect(afterToolDelta.permissions).toBe(base.permissions)
+    expect(afterToolDelta.planProgress).toBe(base.planProgress)
+
+    // Streaming assistant text deltas should preserve all unrelated reduced arrays.
+    const afterTextStart = reducer.applyRetained([
+      event(7, 'message.delta', { itemId: 'm-1', text: 'All ' }, 1_060),
+    ], { isStreaming: true })
+    const afterTextDelta = reducer.applyRetained([
+      event(8, 'message.delta', { itemId: 'm-1', text: 'tests pass.' }, 1_070),
+    ], { isStreaming: true })
+    expect(afterTextDelta.tools).toBe(afterTextStart.tools)
+    expect(afterTextDelta.fileChanges).toBe(afterTextStart.fileChanges)
+    expect(afterTextDelta.planProgress).toBe(afterTextStart.planProgress)
+    expect(afterTextDelta.permissions).toBe(afterTextStart.permissions)
+    expect(afterTextDelta.assistantText).toBe('All tests pass.')
+  })
+
+  it('matches one-shot replay across seeded randomized multi-turn incremental streams', () => {
+    const mulberry32 = (seed: number) => () => {
+      let t = (seed += 0x6d2b79f5)
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+
+    for (let seed = 1; seed <= 40; seed++) {
+      const rng = mulberry32(seed * 7919)
+      const incremental = new RadiusAgentEventReducer()
+      const allEvents: CanonicalRadiusAgentEvent[] = []
+      let eid = 1
+      let ts = 1_700_000_000_000
+      const turnCount = 2 + Math.floor(rng() * 3)
+
+      for (let t = 0; t < turnCount; t++) {
+        const turnId = `turn-${t}`
+        const runId = `run-${t}`
+        let seq = 1
+        const modes = ['all', 'explore-and-edits', undefined] as const
+        const mode = modes[Math.floor(rng() * modes.length)]
+        const makeEvt = (kind: CanonicalRadiusAgentEvent['kind'], payload: Record<string, unknown>, status?: CanonicalRadiusAgentEvent['status']) => {
+          ts += 10
+          return {
+            eventId: `e-${seed}-${eid++}`,
+            conversationId: 'conv-prop',
+            turnId,
+            runId,
+            seq: seq++,
+            kind,
+            createdAt: ts,
+            payload,
+            ...(status ? { status } : {}),
+          } as CanonicalRadiusAgentEvent
+        }
+
+        const turnEvents: CanonicalRadiusAgentEvent[] = [
+          makeEvt('turn.started', {
+            origin: 'user',
+            ...(mode ? { transcript: { interleavedTools: mode } } : {}),
+          }),
+        ]
+        const activeTools: Array<{ id: string; name: string; cmdlessBash: boolean }> = []
+        let msgIdx = 0
+        for (let op = 0; op < 12; op++) {
+          const r = rng()
+          if (r < 0.12) {
+            turnEvents.push(makeEvt('reasoning.started', {}))
+          } else if (r < 0.28) {
+            turnEvents.push(makeEvt('reasoning.delta', { text: `r${op} ` }))
+          } else if (r < 0.50) {
+            turnEvents.push(makeEvt('message.delta', { itemId: `m-${t}-${msgIdx}`, text: `tok${op} ` }))
+          } else if (r < 0.58) {
+            turnEvents.push(makeEvt('message.completed', { itemId: `m-${t}-${msgIdx}`, text: `final-${op}` }))
+            msgIdx++
+          } else if (r < 0.75) {
+            const choices = ['Read', 'Edit', 'Bash', 'TodoWrite', 'Task']
+            const toolName = choices[Math.floor(rng() * choices.length)]
+            const toolId = `tool-${t}-${op}`
+            const cmdlessBash = toolName === 'Bash' && rng() < 0.5
+            const args = toolName === 'Bash'
+              ? (cmdlessBash ? {} : { command: rng() < 0.5 ? 'ls -la' : 'pnpm test' })
+              : toolName === 'TodoWrite'
+                ? { todos: [{ id: 's1', content: `step ${op}`, status: 'in_progress' }] }
+                : { file_path: `/repo/f${op}.ts` }
+            turnEvents.push(makeEvt('tool.started', {
+              toolId,
+              toolName,
+              label: `${toolName} ${op}`,
+              args,
+              ...(rng() < 0.2 ? { tool: { kind: 'command', background: true } } : {}),
+            }))
+            activeTools.push({ id: toolId, name: toolName, cmdlessBash })
+          } else if (r < 0.90 && activeTools.length > 0) {
+            const target = activeTools[Math.floor(rng() * activeTools.length)]
+            if (target.cmdlessBash) {
+              target.cmdlessBash = false
+              turnEvents.push(makeEvt('tool.started', { toolId: target.id, toolName: 'Bash', label: 'ls', args: { command: 'ls -la' } }))
+            } else if (rng() < 0.55) {
+              turnEvents.push(makeEvt('tool.output.delta', { toolId: target.id, toolName: target.name, text: `line-${op}\n` }))
+            } else {
+              turnEvents.push(makeEvt('tool.completed', { toolId: target.id, toolName: target.name, label: `${target.name} done`, result: { ok: true } }))
+            }
+          } else {
+            turnEvents.push(makeEvt('file.patch.updated', {
+              toolId: activeTools[0]?.id ?? `edit-${op}`,
+              path: `src/f${op % 3}.ts`,
+              linesAdded: 2,
+              linesRemoved: 1,
+            }))
+          }
+        }
+        turnEvents.push(makeEvt('turn.completed', {}, 'completed'))
+
+        // Feed incrementally while streaming, occasionally swapping two events to test out-of-order rebuild.
+        const delivery = turnEvents.slice()
+        if (seed % 4 === 0 && delivery.length > 4) {
+          ;[delivery[2], delivery[3]] = [delivery[3], delivery[2]]
+        }
+        for (let i = 0; i < delivery.length; i++) {
+          const isFinalStep = t === turnCount - 1 && i === delivery.length - 1
+          allEvents.push(delivery[i])
+          incremental.applyRetained([delivery[i]], { isStreaming: !isFinalStep })
+        }
+      }
+
+      const incFinal = incremental.getState()
+      const replayFinal = new RadiusAgentEventReducer().apply(allEvents, { isStreaming: false })
+      expect(incFinal.agentItems).toEqual(replayFinal.agentItems)
+      expect(incFinal.agentRuns).toEqual(replayFinal.agentRuns)
+      expect(incFinal.tools).toEqual(replayFinal.tools)
+      expect(incFinal.planProgress).toEqual(replayFinal.planProgress)
+      expect(incFinal.permissions).toEqual(replayFinal.permissions)
+      expect(incFinal.fileChanges).toEqual(replayFinal.fileChanges)
+      expect(incFinal.fileChangeSummary).toEqual(replayFinal.fileChangeSummary)
+      expect(incFinal.assistantText).toBe(replayFinal.assistantText)
+      expect(incFinal.terminalStatus).toBe(replayFinal.terminalStatus)
+    }
+  })
 })

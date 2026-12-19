@@ -1,11 +1,4 @@
 import React from 'react'
-import { formatShortcutById } from '@shared/shortcuts/contracts'
-
-const COMPOSER_FOCUS_HINT_DISPLAY = formatShortcutById('chat.focus-composer')
-
-export const COMPOSER_FOCUS_HINT = COMPOSER_FOCUS_HINT_DISPLAY
-  ? `${COMPOSER_FOCUS_HINT_DISPLAY} to focus`
-  : undefined
 
 export function useComposerFocusShortcut(focus: () => void) {
   React.useEffect(() => {

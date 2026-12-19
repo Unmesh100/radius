@@ -44,6 +44,8 @@ interface AgentRuntimeDownload {
   integrity: string
   executablePath: string
   teamIdentifier?: string
+  /** Authenticode signer (certificate CN or O) required on Windows executables. */
+  windowsSigner?: string
   fileIntegrities: Record<string, string>
 }
 
@@ -213,7 +215,17 @@ function validateDownload(value: unknown, label: string, agentId: DownloadableAg
   const teamIdentifier = typeof record.teamIdentifier === 'string' && record.teamIdentifier.trim()
     ? record.teamIdentifier.trim()
     : undefined
-  return { url, integrity, executablePath, fileIntegrities, ...(teamIdentifier ? { teamIdentifier } : {}) }
+  const windowsSigner = typeof record.windowsSigner === 'string' && record.windowsSigner.trim()
+    ? record.windowsSigner.trim()
+    : undefined
+  return {
+    url,
+    integrity,
+    executablePath,
+    fileIntegrities,
+    ...(teamIdentifier ? { teamIdentifier } : {}),
+    ...(windowsSigner ? { windowsSigner } : {}),
+  }
 }
 
 export function resolveAgentRuntimeRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -301,7 +313,11 @@ export function resolveAgentRuntimeInstallMetadata(
 
 function assertSafeRelativePath(value: string, label: string): void {
   const normalized = value.replaceAll('\\', '/')
-  if (normalized.startsWith('/') || normalized.split('/').some((segment) => segment === '..')) {
+  if (
+    normalized.startsWith('/')
+    || /^[A-Za-z]:/u.test(normalized)
+    || normalized.split('/').some((segment) => segment === '..')
+  ) {
     throw new Error(`${label} must stay inside the runtime install directory.`)
   }
 }
@@ -370,9 +386,19 @@ async function validatePinnedRuntimeFiles(
   }
 }
 
+function windowsSystem32(env: NodeJS.ProcessEnv = process.env): string {
+  return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32')
+}
+
 function tarCommand(platform: NodeJS.Platform): string {
   if (platform === 'win32') {
-    throw new Error('On-demand Radius agent runtime extraction is not implemented for Windows.')
+    // Windows 10 1803+ ships bsdtar as System32\tar.exe. Use it by absolute path
+    // so a tar.exe earlier on PATH (Git for Windows, MSYS) cannot be picked up.
+    const systemTar = path.win32.join(windowsSystem32(), 'tar.exe')
+    if (!nodeExistsSync(systemTar)) {
+      throw new Error('Radius needs the Windows built-in tar.exe (Windows 10 1803 or later) to install agent runtimes.')
+    }
+    return systemTar
   }
   if (nodeExistsSync('/usr/bin/tar')) return '/usr/bin/tar'
   if (nodeExistsSync('/bin/tar')) return '/bin/tar'
@@ -389,6 +415,46 @@ async function validateTarArchive(command: string, archivePath: string): Promise
   for (const entry of entries) assertSafeRelativePath(entry, `archive entry ${entry}`)
   for (const line of verbose.split(/\r?\n/u)) {
     if (/^[lh]/u.test(line)) throw new Error('Downloaded agent runtime archive contains a link entry.')
+  }
+}
+
+async function verifyRuntimeSignature(install: ResolvedAgentRuntimeInstall, executablePath: string): Promise<void> {
+  if (install.platform === 'darwin') await verifyDarwinSignature(install, executablePath)
+  else if (install.platform === 'win32') await verifyWindowsSignature(install, executablePath)
+}
+
+/** Parses the CN and O attributes out of an X.500 subject such as `CN="Anthropic, PBC", O="Anthropic, PBC", C=US`. */
+export function windowsSubjectNames(subject: string): string[] {
+  const names: string[] = []
+  for (const match of subject.matchAll(/(?:^|,)\s*(CN|O)=(?:"((?:[^"]|"")*)"|([^,]*))/gu)) {
+    const value = (match[2] !== undefined ? match[2].replaceAll('""', '"') : match[3] ?? '').trim()
+    if (value) names.push(value)
+  }
+  return names
+}
+
+async function verifyWindowsSignature(install: ResolvedAgentRuntimeInstall, executablePath: string): Promise<void> {
+  const expectedSigner = install.download.windowsSigner
+  if (!expectedSigner) throw new Error(`Agent runtime ${install.agentId} is missing its expected Windows signer.`)
+  const powershell = path.win32.join(windowsSystem32(), 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  // The path travels in an environment variable so it is never parsed as script.
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    '$s = Get-AuthenticodeSignature -LiteralPath $env:RADIUS_AUTHENTICODE_PATH',
+    "[pscustomobject]@{ status = $s.Status.ToString(); subject = if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { '' } } | ConvertTo-Json -Compress",
+  ].join('; ')
+  const { stdout } = await execFileAsync(
+    powershell,
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    { env: { ...process.env, RADIUS_AUTHENTICODE_PATH: executablePath }, timeout: 120_000, windowsHide: true },
+  )
+  const result = JSON.parse(stdout.trim()) as { status?: unknown, subject?: unknown }
+  if (result.status !== 'Valid') {
+    throw new Error(`Agent runtime ${install.agentId} has an invalid Authenticode signature (${String(result.status)}).`)
+  }
+  const names = windowsSubjectNames(typeof result.subject === 'string' ? result.subject : '')
+  if (!names.includes(expectedSigner)) {
+    throw new Error(`Agent runtime ${install.agentId} was signed by an unexpected publisher.`)
   }
 }
 
@@ -493,7 +559,7 @@ async function validateInstalledRuntime(install: ResolvedAgentRuntimeInstall): P
     timing.markerMs = Date.now() - startedAt
     await validatePinnedRuntimeFiles(install, install.installDirectory)
     timing.pinnedHashMs = Date.now() - startedAt - Number(timing.markerMs)
-    await verifyDarwinSignature(install, install.executablePath)
+    await verifyRuntimeSignature(install, install.executablePath)
     timing.codesignMs = Date.now() - startedAt - Number(timing.markerMs) - Number(timing.pinnedHashMs)
     // Fingerprint after the checks so a file rewritten mid-validation is not
     // remembered as valid.
@@ -626,7 +692,7 @@ async function downloadRuntime(install: ResolvedAgentRuntimeInstall, fetchImpl: 
       if (nodeExistsSync(targetPath)) await chmod(targetPath, 0o755)
     }
     await validatePinnedRuntimeFiles(install, extractDirectory)
-    await verifyDarwinSignature(install, extractedExecutable)
+    await verifyRuntimeSignature(install, extractedExecutable)
 
     await writeFile(
       path.join(extractDirectory, '.radius-runtime.json'),

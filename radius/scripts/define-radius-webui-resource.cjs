@@ -136,11 +136,7 @@ function scaffoldInternalPage(sourcePage, title) {
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 
-import {
-  applyInternalPagePrivateState,
-  applyInternalPageTheme,
-  registerInternalPageThemeBootstrap,
-} from '@renderer/lib/internal-pages/theme'
+import { registerInternalPageThemeBootstrap } from '@renderer/lib/internal-pages/theme'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { SentryErrorBoundary } from '@renderer/lib/observability/SentryErrorBoundary'
 import '@renderer/shared/styles/browser-shell.css'
@@ -151,29 +147,7 @@ initSentryRenderer()
 registerInternalPageThemeBootstrap()
 installRadiusCoreSurfaceBrowserShellShim()
 
-function useInternalPageAppearanceBridge() {
-  React.useEffect(() => {
-    const bridge = window.contentViewPage
-    if (!bridge) return undefined
-    const offTheme = bridge.onMessage('theme:changed', (payload) => {
-      const theme = (payload as { theme?: unknown }).theme
-      if (theme === 'light' || theme === 'dark') {
-        applyInternalPageTheme(theme)
-      }
-    })
-    const offProfiles = bridge.onMessage('profiles:updated', (payload) => {
-      applyInternalPagePrivateState((payload as { offTheRecord?: unknown }).offTheRecord === true)
-    })
-    return () => {
-      offTheme()
-      offProfiles()
-    }
-  }, [])
-}
-
 function ${componentName}() {
-  useInternalPageAppearanceBridge()
-
   return (
     <main className="flex h-full min-h-screen items-center justify-center bg-white text-neutral-950 dark:bg-neutral-950 dark:text-neutral-50">
       <h1 className="text-xl font-semibold">{PAGE_TITLE}</h1>

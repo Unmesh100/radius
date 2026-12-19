@@ -11,7 +11,7 @@ const state = { status: 'no-update', currentVersion: '1.2.3', channel: 'stable',
 const updateChannels = releaseKitSelectableUpdateChannels({ appConfig: radiusReleaseKitProduct.appConfig, releaseChannel: 'stable' })
 const runtime = { openAtLogin: true, loginSupported: true, downloads: { defaultDirectory: '/Downloads', promptForDownload: false }, updateChannels }
 const channelRow = (rows: NativeSettingsInfoRowSnapshot[] | undefined) => rows?.find(row => row.id === 'update-channel')
-const selectedChannels = (rows: NativeSettingsInfoRowSnapshot[] | undefined) => channelRow(rows)?.segmentOptions?.filter(option => option.selected).map(option => option.id)
+const selectedChannels = (rows: NativeSettingsInfoRowSnapshot[] | undefined) => channelRow(rows)?.menuOptions?.filter(option => option.selected).map(option => option.id)
 test('PDF split fitting is a live configurable checkbox', () => {
   for (const fitPdfsInSplitView of [true, false]) {
     const row = buildGeneralSettingsRows({ ...preferences, fitPdfsInSplitView }, state, runtime).find(row => row.id === 'fit-pdfs-in-split-view')
@@ -32,18 +32,20 @@ test('General reflects runtime state and exposes real actions in three groups', 
   assert.equal(rows.find(row => row.id === 'finder-file-uploads')?.enabled, false)
   assert.equal(rows.find(row => row.id === 'finder-file-uploads')?.actionPayload, undefined)
 })
-test('update channel is one segmented choice between Stable, Nightly and Wrecking Ball', () => {
+test('update channel is a dropdown including ADE', () => {
   const row = channelRow(buildGeneralSettingsRows(preferences, state, runtime))
   assert.equal(row?.kind, undefined)
   assert.equal(row?.checkboxValue, undefined)
-  assert.deepEqual(row?.segmentOptions?.map(option => [option.label, option.actionPayload]), [
+  assert.deepEqual(row?.menuOptions?.map(option => [option.label, option.actionPayload]), [
     ['Stable', { type: 'set-update-channel', channel: 'stable' }],
     ['Nightly', { type: 'set-update-channel', channel: 'nightly' }],
     ['Wrecking Ball', { type: 'set-update-channel', channel: 'wrecking-ball' }],
+    ['ADE', { type: 'set-update-channel', channel: 'ade' }],
   ])
-  assert.equal(row?.segmentControlWidth, 300)
+  assert.equal(row?.segmentOptions, undefined)
+  assert.equal(row?.value, 'Stable')
   assert.equal(row?.enabled, true)
-  for (const [requestedChannel, description] of [['stable', /^Recommended/], ['nightly', /before Stable/], ['wrecking-ball', /wrecking-ball branch.*breakage/]] as const) {
+  for (const [requestedChannel, description] of [['ade', /redesigned/], ['stable', /^Recommended/], ['nightly', /before Stable/], ['wrecking-ball', /wrecking-ball branch.*breakage/]] as const) {
     const rows = buildGeneralSettingsRows(preferences, { ...state, requestedChannel }, runtime)
     assert.deepEqual(selectedChannels(rows), [requestedChannel])
     assert.match(channelRow(rows)?.description ?? '', description)
@@ -60,8 +62,8 @@ test('a channel outside the list selects no segment and switching stays gated on
   const downloading = withNativeSettingsUpdateState(snapshot, { ...state, requestedChannel: 'wrecking-ball', channel: 'wrecking-ball', status: 'downloading' })
   assert.deepEqual(selectedChannels(downloading.panes.general.rows), ['wrecking-ball'])
   assert.equal(channelRow(downloading.panes.general.rows)?.enabled, false)
-  assert.deepEqual(channelRow(downloading.panes.general.rows)?.segmentOptions?.map(option => option.actionPayload),
-    channelRow(snapshot.panes.general.rows)?.segmentOptions?.map(option => option.actionPayload))
+  assert.deepEqual(channelRow(downloading.panes.general.rows)?.menuOptions?.map(option => option.actionPayload),
+    channelRow(snapshot.panes.general.rows)?.menuOptions?.map(option => option.actionPayload))
 })
 test('policy-managed download preferences and unpackaged login remain read-only', () => {
   const rows = buildGeneralSettingsRows(preferences, state, { ...runtime, loginSupported: false,

@@ -1185,6 +1185,20 @@ test('compact_boundary completes the compaction row with Pi-shaped token stats',
   })
 })
 
+test('compact_boundary promotes the token label to the next unit after rounding', () => {
+  const summarized = (preTokens: number) => {
+    const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
+    const events = normalizer.normalize(systemMessage({
+      subtype: 'compact_boundary',
+      compact_metadata: { trigger: 'auto', pre_tokens: preTokens },
+    }))
+    return (events[1].payload.result as { success: { markdown: string } }).success.markdown
+  }
+  assert.match(summarized(999949), /^Summarized ~999\.9K tokens /)
+  assert.match(summarized(999950), /^Summarized ~1M tokens /)
+  assert.match(summarized(1000000), /^Summarized ~1M tokens /)
+})
+
 test('a compaction interrupted by a turn change never completes the stale row', () => {
   const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
   const started = normalizer.normalize(systemMessage({ subtype: 'status', status: 'compacting' }))

@@ -553,8 +553,11 @@ export function installChatCommandBridge(
       ? BrowserShellStreamingSessionService.isStreaming(context.identity.scopeId, context.identity.sessionId)
       : false)
     const isStreaming = sessionIsStreaming || radiusTurnSnapshot?.isStreaming === true
-      || (!context && storedFaviconStatus === 'streaming')
-    const faviconStatus = syncConversationFaviconStatus(chatId, isStreaming, storedFaviconStatus)
+    // Preserve tab chrome during a rebind. Only a live session or turn can
+    // tell the composer there is work to stop.
+    const faviconStatus = context || sessionState
+      ? syncConversationFaviconStatus(chatId, isStreaming, storedFaviconStatus)
+      : storedFaviconStatus
     const endMessage =
       radiusTurnSnapshot?.end && !radiusTurnSnapshot.end.ok
         ? radiusTurnSnapshot.end.message ?? null

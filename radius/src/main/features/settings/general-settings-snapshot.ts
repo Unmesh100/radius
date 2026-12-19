@@ -1,7 +1,7 @@
 import { normalizeLocalePreference, t, type LocalePreference } from '@shared/i18n'
 import type { NativeSettingsInfoRowSnapshot, NativeSettingsMenuOptionSnapshot } from '@shared/settings/types'
 import type { BrowserShellUpdateState } from '@shared/updates/contracts'
-import { WRECKING_BALL_UPDATE_CHANNEL } from '@shared/updates/channels'
+import { ADE_UPDATE_CHANNEL, WRECKING_BALL_UPDATE_CHANNEL } from '@shared/updates/channels'
 import { generalSettingsUpdateRow, UPDATE_CHANNEL_ROW_ID, withUpdateChannelSelection } from '@shared/updates/native-update-presentation'
 import type { NativeSettingsPreferences } from './settings-preferences-store'
 
@@ -9,6 +9,7 @@ const UPDATE_CHANNEL_DESCRIPTIONS: Record<string, string> = {
   stable: 'Recommended releases.',
   nightly: 'Install new builds before Stable.',
   [WRECKING_BALL_UPDATE_CHANNEL]: 'Experimental builds from the wrecking-ball branch. Expect breakage.',
+  [ADE_UPDATE_CHANNEL]: 'Early access to the redesigned Radius interface. Expect experimental changes.',
 }
 
 function buildLanguageRow(selectedPreference: LocalePreference): NativeSettingsInfoRowSnapshot {
@@ -53,8 +54,8 @@ export function buildGeneralSettingsRows(preferences: Pick<NativeSettingsPrefere
   return [
     generalSettingsUpdateRow(updates),
     // 100 pt per segment fits "Wrecking Ball" and leaves the caption more room than native auto-sizing.
-    withUpdateChannelSelection({ id: UPDATE_CHANNEL_ROW_ID, label: 'Update channel', segmentControlWidth: runtime.updateChannels.length * 100,
-      segmentOptions: runtime.updateChannels.map(({ id, label }) => ({ id, label, description: UPDATE_CHANNEL_DESCRIPTIONS[id],
+    withUpdateChannelSelection({ id: UPDATE_CHANNEL_ROW_ID, label: 'Update channel',
+      menuOptions: runtime.updateChannels.map(({ id, label }) => ({ id, label: id === ADE_UPDATE_CHANNEL ? 'ADE' : label, description: UPDATE_CHANNEL_DESCRIPTIONS[id],
         actionPayload: { type: 'set-update-channel', channel: id } })) }, updates),
     { ...toggle('update-automatically', 'Update automatically', 'updateAutomatically', 'Restart Radius to install updates while your Mac is idle.'), enabled: updates.updateChecksEnabled },
     { id: 'general-startup', label: '', kind: 'section-header' },

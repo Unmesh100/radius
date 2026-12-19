@@ -15,9 +15,16 @@ type SentryUserSynchronizerRuntime = {
   withSentryMain: (fn: (sentry: SentryUserSyncSink) => void) => void | undefined
 }
 
+const INITIAL_RETRY_DELAY_MS = 1_000
+// A keychain that is still unavailable after the first few retries usually
+// stays that way until the app restarts. Keep checking, but rarely: at the
+// old 30 second ceiling one stuck install re-read the session about a
+// hundred times an hour for days.
+const MAX_RETRY_DELAY_MS = 5 * 60_000
+
 export function createSentryUserSynchronizer(runtime: SentryUserSynchronizerRuntime): () => Promise<void> {
   let syncGeneration = 0
-  let retryDelayMs = 1_000
+  let retryDelayMs = INITIAL_RETRY_DELAY_MS
   let cancelRetry: (() => void) | undefined
   const scheduleRetry = runtime.scheduleRetry ?? ((callback, delayMs) => {
     const timer = setTimeout(callback, delayMs)
@@ -50,10 +57,10 @@ export function createSentryUserSynchronizer(runtime: SentryUserSynchronizerRunt
       cancelRetry = scheduleRetry(() => {
         if (generation === syncGeneration) void syncSentryUser()
       }, retryDelayMs)
-      retryDelayMs = Math.min(retryDelayMs * 2, 30_000)
+      retryDelayMs = Math.min(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
       return
     }
-    retryDelayMs = 1_000
+    retryDelayMs = INITIAL_RETRY_DELAY_MS
     const user = buildRadiusSentryUserContext(session, installId)
     runtime.onUserChanged?.(user)
     runtime.withSentryMain((Sentry) => {

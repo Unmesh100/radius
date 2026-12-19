@@ -31,7 +31,7 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 test('page context survives the optimistic-to-confirmed message handoff as one reference card', () => {
   const message = { clientMessageId: 'sent-1', displayText: 'How did I do?', htmlContent: '<p>How did I do?</p>',
     createdAt: 100, imageAttachments: [], pageReferences: references }
-  const entry = pendingMessageToEntry(message, 0, 0, 0)
+  const entry = pendingMessageToEntry(message, 0, 0)
   assert.deepEqual(entry.pageReferences, references)
   const confirmed: ChatMessage = { id: 'host-1', role: 'user', parts: [{ type: 'text', text: message.displayText }],
     metadata: { clientMessageId: message.clientMessageId, pageReferences: references, htmlContent: message.htmlContent } }

@@ -9,7 +9,7 @@ import type { NewtabPresentationSeed } from '../../src/shared/internal-pages/new
 
 // The chat boot shell is the static first frame painted before React loads.
 // It must already show the runtime the tab will settle on (model, effort,
-// speed, permission mode, focus hint) and the settled start screen, so the
+// speed, permission mode) and the settled start screen, so the
 // app's hydration does not visibly change the composer.
 
 registerHooks({
@@ -83,11 +83,11 @@ function label(shell: Element, ariaLabel: string): string | undefined {
   return shell.querySelector(`[aria-label="${ariaLabel}"] .t3-control-label`)?.textContent ?? undefined
 }
 
-test('boot shell shows the seeded model, effort and focus hint', () => {
+test('boot shell shows the seeded model and effort without a focus-hint signpost', () => {
   const shell = mount({ startSurface: true, presentationSeed: seed() })
   assert.equal(label(shell, 'Select model'), 'Sonnet')
   assert.equal(label(shell, 'Reasoning effort'), 'High')
-  assert.equal(shell.querySelector('[data-radius-boot-composer-focus-hint]')?.textContent, '⌘E to focus')
+  assert.equal(shell.querySelector('[data-radius-boot-composer-focus-hint]'), null)
   assert.ok(shell.querySelector('[data-radius-boot-composer-input]'), 'composer textarea is present')
 })
 
@@ -158,53 +158,18 @@ test('boot dismissal retires its window listeners without changing input or newe
     readPrelaunchComposerSnapshot,
   } = await import('../../src/renderer/internal-pages/chat/prelaunch-composer')
   const { pageFocus } = await import('../../src/renderer/internal-pages/shared/page-focus')
-  const added: Array<Parameters<Window['addEventListener']>> = []
-  const removed: Array<Parameters<Window['removeEventListener']>> = []
-  const add = window.addEventListener.bind(window)
-  const remove = window.removeEventListener.bind(window)
-  t.mock.method(window, 'addEventListener', (...args: Parameters<Window['addEventListener']>) => {
-    added.push(args)
-    add(...args)
-  })
-  t.mock.method(window, 'removeEventListener', (...args: Parameters<Window['removeEventListener']>) => {
-    removed.push(args)
-    remove(...args)
-  })
   let documentFocused = false
   t.mock.method(document, 'hasFocus', () => documentFocused)
   let unbindEditor: (() => void) | undefined
   t.after(() => { unbindEditor?.(); dismissPrelaunchBootShell() })
   const shell = mount({ startSurface: true, presentationSeed: seed() })
   const textarea = shell.querySelector<HTMLTextAreaElement>('[data-radius-boot-composer-input]')!
-  const hint = shell.querySelector<HTMLElement>('[data-radius-boot-composer-focus-hint]')!
-  const row = shell.querySelector<HTMLElement>('[data-radius-boot-composer-editor-row]')!
-  assert.ok(textarea && hint && row)
-  const ownFocus = added.filter(([type, , options]) => type === 'focus' && options === undefined)
-  const ownBlur = added.filter(([type, , options]) => type === 'blur' && options === undefined)
-  assert.equal(ownFocus.length, 1)
-  assert.equal(ownBlur.length, 1)
-  assert.equal(ownFocus[0][1], ownBlur[0][1], 'both boot events use the same owned handler')
-  const syncFocusHint = ownFocus[0][1]
-  const ownRemovals = (type: string) => removed.filter(([event, listener]) => event === type && listener === syncFocusHint)
-
-  await t.test('live boot listeners still update the focus hint', () => {
-    assert.equal(hint.style.display, '')
-    textarea.focus()
-    documentFocused = true
-    window.dispatchEvent(new Event('focus'))
-    assert.equal(hint.style.display, 'none')
-    assert.equal(row.classList.contains('[&_.chat-input-scroll]:pr-24'), false)
-    documentFocused = false
-    window.dispatchEvent(new Event('blur'))
-    assert.equal(hint.style.display, '')
-    assert.equal(row.classList.contains('[&_.chat-input-scroll]:pr-24'), true)
-  })
+  assert.ok(textarea)
 
   await t.test('text caret composition and submit intent remain available for handoff', () => {
     textarea.value = 'typed before hydration'
     textarea.setSelectionRange(2, 7)
     textarea.dispatchEvent(new Event('input'))
-    assert.equal(hint.style.display, 'none')
     textarea.dispatchEvent(new Event('compositionstart'))
     let settled = 0
     oncePrelaunchCompositionSettled(() => { settled++ })
@@ -231,33 +196,20 @@ test('boot dismissal retires its window listeners without changing input or newe
     assert.equal(snapshot?.submitRequested, true)
   })
 
-  await t.test('dismissal removes owned handlers once and cannot unbind the newer editor', () => {
+  await t.test('dismissal cleans up boot focus binding without unbinding the newer editor', () => {
     pageFocus.cancelPending()
     let editorFocusCalls = 0
     unbindEditor = pageFocus.bind(() => { editorFocusCalls++; return true })
     dismissPrelaunchBootShell()
     assert.equal(shell.isConnected, false)
     assert.equal(readPrelaunchComposerSnapshot(), null)
-    assert.equal(ownRemovals('focus').length, 1)
-    assert.equal(ownRemovals('blur').length, 1)
-
-    // A stale global handler would change these detached nodes on either event.
-    textarea.value = ''
-    hint.style.display = 'inline'
-    row.classList.remove('[&_.chat-input-scroll]:pr-24')
     documentFocused = true
-    window.dispatchEvent(new Event('focus'))
-    window.dispatchEvent(new Event('blur'))
-    assert.equal(hint.style.display, 'inline')
-    assert.equal(row.classList.contains('[&_.chat-input-scroll]:pr-24'), false)
     assert.equal(editorFocusCalls, 0, 'cancelled boot focus must not reappear')
 
     pageFocus.requestInitialComposerFocus()
     assert.equal(editorFocusCalls, 1, 'the old unbind must leave the newer binding intact')
     // Forced/duplicate dismissal uses this same idempotent cleanup boundary.
     dismissPrelaunchBootShell()
-    assert.equal(ownRemovals('focus').length, 1)
-    assert.equal(ownRemovals('blur').length, 1)
     pageFocus.requestInitialComposerFocus()
     assert.equal(editorFocusCalls, 2)
   })

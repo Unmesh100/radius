@@ -49,7 +49,9 @@
 }
 .t3-control-tooltip kbd { flex-shrink: 0; font: inherit; color: #ffffff99; }
 .t3-control-tooltip:is([data-starting-style], [data-ending-style]) { opacity: 0; }
-.t3-model-trigger { max-width: 190px; }
+/* Size to the label on a roomy row, but only reserve the icon, chevron
+   and a short label when the parent calculates whether it needs to wrap. */
+.t3-model-trigger { flex-basis: content; width: 72px; max-width: 190px; }
 .t3-effort-trigger { flex-shrink: 0; font-weight: 400; }
 .t3-speed-trigger { flex-shrink: 0; min-width: 28px; overflow: hidden; }
 .t3-speed-trigger .chat-input-speed-toggle-label[data-visible='false'] { display: none; }
@@ -129,10 +131,17 @@
 .t3-menu-radio[data-checked][data-highlighted] { background: var(--t3-active); }
 .t3-menu-radio[data-disabled] { opacity: 0.64; pointer-events: none; }
 .t3-default-badge { border: 1px solid var(--t3-border); border-radius: 4px; padding: 0 4px; font-size: 10px; line-height: 16px; color: var(--t3-muted); }
-@container (max-width: 430px) {
+@container chat-composer (max-width: 430px) {
   .t3-effort-trigger { width: 28px; padding-inline: 5px; }
   .t3-effort-trigger .t3-control-label, .t3-effort-trigger .t3-control-chevron { display: none; }
   .t3-model-trigger { max-width: 140px; }
+}
+@container chat-composer (max-width: 300px) {
+  .t3-speed-trigger .chat-input-speed-toggle-label { display: none; }
+}
+@container chat-composer (max-width: 240px) {
+  .t3-model-trigger:has(.t3-control-icon) { width: 28px; padding-inline: 5px; }
+  .t3-model-trigger:has(.t3-control-icon) :is(.t3-control-label, .t3-control-chevron) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .t3-composer-control, .t3-control-tooltip, .t3-picker-popup, .t3-picker-positioner, .t3-picker-viewport * { transition: none; }

@@ -156,6 +156,20 @@ test('numbers that are not an IPv4 address are still searched', () => {
   }
 })
 
+test('the hostname fallback does not turn decimals and version numbers into IP addresses', () => {
+  const searchProvider = getSearchProviderById('duckduckgo')
+  for (const input of ['3.14', '1.2.34', '3.14?q=pi', '192.168.010.10', '010.0.0.12:8080/path']) {
+    assert.equal(classifyNavigationInput(input).reason, 'search', input)
+    assert.equal(
+      normalizeAddressBarInput(input, isValidAddressBarUrl, { searchProvider }),
+      `https://duckduckgo.com/?q=${encodeURIComponent(input)}`,
+      input,
+    )
+  }
+  assert.equal(normalizeAddressBarInput('3.14.example.com'), 'https://3.14.example.com')
+  assert.equal(normalizeAddressBarInput('https://3.14'), 'https://3.14')
+})
+
 test('localhost and *.localhost go to http, with or without a port', () => {
   for (const input of [
     'localhost',
@@ -204,6 +218,40 @@ test('real schemes are not mistaken for host:port input', () => {
     assert.equal(intent.reason, 'explicit-scheme')
     assert.equal(intent.url, input)
   }
+})
+
+test('text that starts with a word and a colon is searched, not opened as a scheme', () => {
+  for (const input of [
+    'TypeError: Cannot read properties of undefined',
+    'error: failed to push some refs',
+    'note: buy milk',
+    're: meeting notes',
+    'c++: vectors',
+  ]) {
+    const intent = classifyNavigationInput(input)
+    assert.equal(intent.reason, 'search', input)
+    assert.equal(intent.direct, false, input)
+    const target = normalizeAddressBarInput(input, isValidAddressBarUrl)
+    assert.equal(target, intent.url, input)
+    assert.ok(target.startsWith('https://www.google.com/search?'), `${input} -> ${target}`)
+  }
+})
+
+test('URLs whose scheme allows spaces still open as typed', () => {
+  for (const input of [
+    'file:///Users/me/My Documents/notes.html',
+    'data:text/html,<h1>hello world</h1>',
+    'javascript:alert("hi there")',
+    'mailto:a@b.com?subject=hello there',
+    'https://example.com/a b',
+  ]) {
+    const intent = classifyNavigationInput(input)
+    assert.equal(intent.reason, 'explicit-scheme', input)
+    assert.equal(intent.url, input)
+  }
+  // Without spaces, any scheme still opens: an app link is not a search.
+  assert.equal(classifyNavigationInput('vscode://file/tmp/a.ts').reason, 'explicit-scheme')
+  assert.equal(classifyNavigationInput('slack://open').reason, 'explicit-scheme')
 })
 
 test('the submitted address for an invalid port is the search, not the typed text', () => {

@@ -10,7 +10,15 @@
 # when it is signed by Radius's Apple developer team and passes Gatekeeper.
 #
 # Options: --force (replace an existing install), --dry-run, --no-cli-link.
-# Environment: RADIUS_DOWNLOAD_URL, RADIUS_INSTALL_DIR, RADIUS_INSTALL_BIN_DIR.
+# Environment: RADIUS_DOWNLOAD_URL, RADIUS_INSTALL_DIR, RADIUS_INSTALL_BIN_DIR,
+# RADIUS_TELEMETRY_DISABLED.
+#
+# When an install it started ends, the script tells radiusbrowser.com how it
+# went: installed, updated or failed, the exit status, the version and the
+# architecture. It sends no identifier for this Mac or its user; like any
+# request, it arrives from this Mac's IP address. Set
+# RADIUS_TELEMETRY_DISABLED=1 to send nothing; a custom RADIUS_DOWNLOAD_URL
+# never reports either.
 #
 # The last line on stdout is machine-readable:
 #   radius-installed version=<v> arch=<arch> action=<installed|updated|existing> path=<app>
@@ -23,18 +31,33 @@ set -eu
 RADIUS_TEAM_ID="B4BHNQSDZ5"
 RADIUS_BUNDLE_ID="com.inspector.radiusbrowser"
 RADIUS_APP_NAME="Radius.app"
+RADIUS_EVENTS_URL="https://radiusbrowser.com/api/install-script/events"
 
 radius_tmp=""
 radius_mount=""
+radius_arch=""
+radius_report=0
 
 say() {
   printf '%s\n' "radius-install: $*" >&2
+}
+
+# Reports once how the install went (see the header). It runs detached with
+# every stream closed, so it can neither delay the script nor hold an ssh
+# session open, and a failure to report is ignored.
+report_outcome() {
+  [ "$radius_report" = 1 ] || return 0
+  radius_report=0
+  /usr/bin/curl --silent --max-time 5 --proto '=https' --tlsv1.2 --output /dev/null \
+    --data "outcome=$1" --data "status=$2" --data "arch=$radius_arch" --data-urlencode "version=$3" \
+    "$RADIUS_EVENTS_URL" </dev/null >/dev/null 2>&1 &
 }
 
 fail() {
   status=$1
   shift
   say "$*"
+  report_outcome failed "$status" ""
   exit "$status"
 }
 
@@ -121,7 +144,8 @@ main() {
     radius_arch=arm64
   fi
 
-  url=${RADIUS_DOWNLOAD_URL:-"https://radiusbrowser.com/download/latest/darwin/$radius_arch"}
+  # ?source= lets the download be counted as an install-script install.
+  url=${RADIUS_DOWNLOAD_URL:-"https://radiusbrowser.com/download/latest/darwin/$radius_arch?source=install-script"}
   case "$url" in
     https://*) ;;
     *) fail 2 "the download URL must use https" ;;
@@ -174,6 +198,11 @@ main() {
   trap cleanup EXIT
   trap 'exit 130' INT TERM HUP
 
+  # From here on this is a real install, and its outcome is worth reporting.
+  if [ -z "${RADIUS_DOWNLOAD_URL:-}" ] && [ "${RADIUS_TELEMETRY_DISABLED:-}" != 1 ]; then
+    radius_report=1
+  fi
+
   say "downloading Radius ($radius_arch)"
   /usr/bin/curl --fail --location --silent --show-error --retry 3 \
     --proto '=https' --proto-redir '=https' --tlsv1.2 \
@@ -215,7 +244,12 @@ main() {
   fi
   rm -rf "$previous"
 
+  # Marks the bundle so Radius knows this script installed it, not the website's
+  # disk image or Homebrew. An attribute on the bundle leaves its signature valid.
+  /usr/bin/xattr -w "$RADIUS_BUNDLE_ID.install-method" install-script "$dest" 2>/dev/null || true
+
   [ "$cli_link" = 1 ] && link_cli "$dest" "$bin_dir"
+  report_outcome "$action" 0 "$(plist_value "$dest" CFBundleShortVersionString)"
   report "$dest" "$action"
 }
 

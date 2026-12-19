@@ -26,3 +26,12 @@ test('extension install dialog does not use a transparent HTML window fallback',
   assert.doesNotMatch(installDialogSource, /did-navigate-in-page/)
   assert.doesNotMatch(installDialogSource, /data:text\/html/)
 })
+
+test('optional extension permission prompts attach to the window presenting the Space', () => {
+  const main = readFileSync(resolve(repoRoot, 'src/main/index.ts'), 'utf8')
+  const prompt = main.slice(
+    main.indexOf('async function confirmExtensionPermissionRequest('),
+    main.indexOf('function registerExtensionPermissionRequestHandlers('),
+  )
+  assert.match(prompt, /dialog\.showMessageBox\(\s*sourceWindow \? profileSpaceHost\(sourceWindow\) : undefined,/)
+})

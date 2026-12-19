@@ -9,6 +9,7 @@ import {
   SecureJsonStore,
   SecureJsonStoreDecryptFailedError,
   type SecureJsonStoreDiscardDetail,
+  type SecureJsonStoreReadRecoveredDetail,
   type SecureJsonStoreReadTransientDetail,
   type SecureJsonStoreRuntime,
 } from '../../src/main/lib/storage/secure-json-store'
@@ -491,6 +492,7 @@ test('secure JSON store treats a decrypt timeout on read as transient and retrie
           validate: isTestAuthStoreSchema,
           onExistingStateDiscarded: (detail) => discarded.push(detail),
           onReadTransientFailure: (detail) => readTimeouts.push(detail),
+          transientCooldownDelaysMs: [],
         },
         runtime,
       )
@@ -596,6 +598,7 @@ test('secure JSON store treats a decrypt failure as transient while the keychain
         onExistingStateDiscarded: (detail) => discarded.push(detail),
         onReadTransientFailure: (detail) => transients.push(detail),
         decryptRetryDelaysMs: [1],
+        transientCooldownDelaysMs: [],
       },
       runtime,
     )
@@ -655,6 +658,7 @@ test('secure JSON store recovers within a single load when the keychain denial c
         onExistingStateDiscarded: (detail) => discarded.push(detail),
         onReadTransientFailure: (detail) => transients.push(detail),
         decryptRetryDelaysMs: [1],
+        transientCooldownDelaysMs: [],
       },
       runtime,
     )
@@ -701,6 +705,185 @@ test('secure JSON store uses RADIUS_USER_DATA_PATH when Electron runtime is unav
     } else {
       process.env.RADIUS_USER_DATA_PATH = previousUserDataPath
     }
+    await fs.rm(userDataPath, { recursive: true, force: true })
+  }
+})
+
+test('secure JSON store cools down after a transient read failure and reports the streak once', async () => {
+  const userDataPath = await fs.mkdtemp(join(tmpdir(), 'radius-secure-json-store-cooldown-'))
+  const storePath = join(userDataPath, 'workos-auth-session.json')
+  await fs.writeFile(storePath, Buffer.from([0x76, 0x31, 0x30, 0xe0]))
+
+  const value: TestAuthStoreSchema = { pkce: null, session: null }
+  const transients: SecureJsonStoreReadTransientDetail[] = []
+  const recoveries: SecureJsonStoreReadRecoveredDetail[] = []
+  let keychainDenying = true
+  let fileDecryptCalls = 0
+  let clock = 1_000_000
+  const originalWarn = console.warn
+  console.warn = () => {}
+
+  try {
+    const store = new SecureJsonStore<TestAuthStoreSchema>(
+      {
+        fileName: 'workos-auth-session.json',
+        validate: isTestAuthStoreSchema,
+        onReadTransientFailure: (detail) => transients.push(detail),
+        onReadRecovered: (detail) => recoveries.push(detail),
+        decryptRetryDelaysMs: [1],
+        transientCooldownDelaysMs: [1_000, 5_000],
+      },
+      {
+        ...createTestRuntime(userDataPath, {
+          decryptStringAsync: async (buffer) => {
+            const isCanary = buffer.toString('utf8').startsWith('radius-secure-json-store-canary:')
+            if (!isCanary) fileDecryptCalls += 1
+            if (keychainDenying) throw new Error('safeStorage.decryptStringAsync is temporarily unavailable. Please try again.')
+            return { result: isCanary ? buffer.toString('utf8') : JSON.stringify(value) }
+          },
+        }),
+        now: () => clock,
+      },
+    )
+    assert.equal(store.readUnavailable, null)
+
+    // First real attempt: the file decrypt plus its one in-load retry.
+    const firstError = await store.load().then(() => assert.fail('load must reject'), (error) => error)
+    assert.ok(firstError instanceof SecureJsonStoreDecryptFailedError)
+    assert.equal(fileDecryptCalls, 2)
+    assert.equal(transients.length, 1)
+    assert.deepEqual(store.readUnavailable, { kind: 'decrypt-failed', consecutiveFailures: 1, retryAt: clock + 1_000 })
+
+    // Inside the cool-down every caller gets the same answer at once, and the
+    // keychain is left alone. This is the path a background poller takes.
+    for (let poll = 0; poll < 25; poll += 1) {
+      await assert.rejects(store.load(), (error) => error === firstError)
+    }
+    assert.equal(fileDecryptCalls, 2)
+    assert.equal(transients.length, 1)
+    assert.equal(store.readUnavailable?.consecutiveFailures, 1)
+
+    // Cool-down over: one more real attempt. It fails the same way, so it
+    // lengthens the cool-down and is not reported a second time.
+    clock += 1_000
+    await assert.rejects(store.load(), SecureJsonStoreDecryptFailedError)
+    assert.equal(fileDecryptCalls, 4)
+    assert.equal(transients.length, 1)
+    assert.deepEqual(store.readUnavailable, { kind: 'decrypt-failed', consecutiveFailures: 2, retryAt: clock + 5_000 })
+
+    clock += 4_999
+    await assert.rejects(store.load(), SecureJsonStoreTransientCryptoError)
+    assert.equal(fileDecryptCalls, 4)
+
+    // The last delay repeats once the list runs out.
+    clock += 1
+    await assert.rejects(store.load(), SecureJsonStoreDecryptFailedError)
+    assert.equal(fileDecryptCalls, 6)
+    assert.deepEqual(store.readUnavailable, { kind: 'decrypt-failed', consecutiveFailures: 3, retryAt: clock + 5_000 })
+    assert.equal(recoveries.length, 0)
+    await fs.access(storePath)
+
+    // The keychain answers again: the next attempt after the cool-down reads
+    // the untouched file and tells the owner once.
+    keychainDenying = false
+    await assert.rejects(store.load(), SecureJsonStoreTransientCryptoError)
+    clock += 5_000
+    assert.deepEqual(await store.load(), value)
+    assert.equal(store.readUnavailable, null)
+    assert.deepEqual(recoveries, [{ fileName: 'workos-auth-session.json', consecutiveFailures: 3 }])
+    assert.deepEqual(await store.load(), value)
+    assert.equal(recoveries.length, 1)
+    assert.equal(transients.length, 1)
+  } finally {
+    console.warn = originalWarn
+    await fs.rm(userDataPath, { recursive: true, force: true })
+  }
+})
+
+test('secure JSON store cools down after a decrypt timeout too', async () => {
+  await withEventLoopKeepAlive(() => withCryptoTimeoutEnv(25, async () => {
+    const userDataPath = await fs.mkdtemp(join(tmpdir(), 'radius-secure-json-store-timeout-cooldown-'))
+    await fs.writeFile(join(userDataPath, 'workos-auth-session.json'), Buffer.from([0x76, 0x31, 0x30, 0xe0]))
+
+    const readTimeouts: SecureJsonStoreReadTransientDetail[] = []
+    let decryptCalls = 0
+    let clock = 0
+    const originalWarn = console.warn
+    console.warn = () => {}
+
+    try {
+      const store = new SecureJsonStore<TestAuthStoreSchema>(
+        {
+          fileName: 'workos-auth-session.json',
+          validate: isTestAuthStoreSchema,
+          onReadTransientFailure: (detail) => readTimeouts.push(detail),
+          transientCooldownDelaysMs: [60_000],
+        },
+        {
+          ...createTestRuntime(userDataPath, {
+            decryptStringAsync: () => {
+              decryptCalls += 1
+              return new Promise<{ result: string }>(() => {})
+            },
+          }),
+          now: () => clock,
+        },
+      )
+
+      await assert.rejects(store.load(), SecureJsonStoreTimeoutError)
+      assert.deepEqual(store.readUnavailable, { kind: 'timeout', consecutiveFailures: 1, retryAt: 60_000 })
+      // A hung keychain costs the whole decrypt timeout per attempt, so the
+      // callers queued behind it must not each wait that long again.
+      await assert.rejects(store.load(), SecureJsonStoreTimeoutError)
+      assert.equal(decryptCalls, 1)
+      assert.equal(readTimeouts.length, 1)
+
+      clock = 60_000
+      await assert.rejects(store.load(), SecureJsonStoreTimeoutError)
+      assert.equal(decryptCalls, 2)
+      assert.equal(readTimeouts.length, 1)
+      assert.equal(store.readUnavailable?.consecutiveFailures, 2)
+    } finally {
+      console.warn = originalWarn
+      await fs.rm(userDataPath, { recursive: true, force: true })
+    }
+  }))
+})
+
+test('secure JSON store save ends an unavailable streak without waiting for the cool-down', async () => {
+  const userDataPath = await fs.mkdtemp(join(tmpdir(), 'radius-secure-json-store-cooldown-save-'))
+  await fs.writeFile(join(userDataPath, 'workos-auth-session.json'), Buffer.from([0x76, 0x31, 0x30, 0xe0]))
+
+  const value: TestAuthStoreSchema = { pkce: null, session: null }
+  const recoveries: SecureJsonStoreReadRecoveredDetail[] = []
+  const originalWarn = console.warn
+  console.warn = () => {}
+
+  try {
+    const store = new SecureJsonStore<TestAuthStoreSchema>(
+      {
+        fileName: 'workos-auth-session.json',
+        validate: isTestAuthStoreSchema,
+        onReadRecovered: (detail) => recoveries.push(detail),
+        decryptRetryDelaysMs: [],
+        transientCooldownDelaysMs: [3_600_000],
+      },
+      createTestRuntime(userDataPath, {
+        decryptStringAsync: async () => { throw new Error('Error while decrypting the ciphertext') },
+      }),
+    )
+
+    await assert.rejects(store.load(), SecureJsonStoreDecryptFailedError)
+    assert.equal(store.readUnavailable?.consecutiveFailures, 1)
+
+    // A fresh sign-in writes new state. That state is the truth from then on,
+    // whatever the old file held, so the cool-down no longer applies.
+    await store.save(value)
+    assert.equal(store.readUnavailable, null)
+    assert.deepEqual(await store.load(), value)
+    assert.equal(recoveries.length, 0, 'a write is not a recovered read')
+  } finally {
+    console.warn = originalWarn
     await fs.rm(userDataPath, { recursive: true, force: true })
   }
 })

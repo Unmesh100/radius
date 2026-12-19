@@ -26,20 +26,94 @@ function filterSandboxNoise(output: string): string {
   return filtered.replace(/\n{3,}/g, '\n\n').trim()
 }
 
-function extractFileFromCommand(command: string): string {
-  const inner = extractInnerCommand(command)
+const READ_COMMANDS: ReadonlySet<string> = new Set(['cat', 'head', 'tail', 'less', 'more', 'nl', 'sed'])
+// flags whose value is the next word, e.g. the 50 in `head -n 50 file`
+const FLAGS_WITH_VALUE: Partial<Record<string, ReadonlySet<string>>> = {
+  head: new Set(['-n', '-c', '--lines', '--bytes']),
+  tail: new Set(['-n', '-c', '--lines', '--bytes']),
+  sed: new Set(['-e', '-f']),
+}
 
-  const sedMatch = inner.match(/\bsed\s+-n\s+['"][^'"]+['"]\s+(.+)$/)
-  if (sedMatch) return sedMatch[1].trim()
+const OUTPUT_REDIRECT = /^(?:\d*|&)>/
 
-  const readMatch = inner.match(/\b(?:cat|head|tail|less|more)\s+(?:-[a-zA-Z0-9]+\s+)*(.+)$/)
-  if (readMatch) {
-    const args = readMatch[1].trim().split(/\s+/)
-    for (const arg of args) {
-      if (!arg.startsWith('-')) return arg
+function splitWords(segment: string): string[] {
+  return Array.from(
+    segment.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g),
+    (match) => match[1] ?? match[2] ?? match[3],
+  )
+}
+
+// split on |, ||, && and ; but not inside quotes, so `sed -n '1p;2p' file` stays whole
+function splitShellSegments(command: string): string[] {
+  const segments: string[] = []
+  let current = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]
+    if (quote) {
+      if (char === quote) quote = ''
+    } else if (char === "'" || char === '"') {
+      quote = char
+    } else if (char === ';' || char === '|' || (char === '&' && command[i + 1] === '&')) {
+      segments.push(current)
+      current = ''
+      if (command[i + 1] === char) i++
+      continue
     }
+    current += char
   }
+  segments.push(current)
+  return segments
+}
 
+function commandBaseName(word: string): string {
+  return word.split('/').pop() ?? ''
+}
+
+function fileFromSegment(segment: string): string {
+  const words = splitWords(segment)
+  // the read can follow a prefix like `command` or `env LC_ALL=C`, same as the router allows
+  const commandIndex = words.findIndex((word) => READ_COMMANDS.has(commandBaseName(word)))
+  if (commandIndex === -1) return ''
+
+  const commandName = commandBaseName(words[commandIndex])
+  const args = words.slice(commandIndex + 1)
+  const valueFlags = FLAGS_WITH_VALUE[commandName]
+  // sed takes its script as the first word unless -e or -f gave it
+  let skipScript = commandName === 'sed' && !args.some((arg) => arg === '-e' || arg === '-f')
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (valueFlags?.has(arg)) {
+      i++
+      continue
+    }
+    // heredoc or herestring: the input is inline text, not a file
+    if (arg.startsWith('<<')) return ''
+    if (arg === '<') return args[i + 1] ?? ''
+    if (arg.startsWith('<')) return arg.slice(1)
+    // output redirects (`>`, `2>`, `&>`, `2>&1`) never name the file being read
+    if (OUTPUT_REDIRECT.test(arg)) {
+      if (/^(?:\d*|&)>>?$/.test(arg)) i++
+      continue
+    }
+    // a lone `-` means stdin, so there is no file to show
+    if (arg === '-') return ''
+    if (arg.startsWith('-')) continue
+    if (skipScript) {
+      skipScript = false
+      continue
+    }
+    return arg
+  }
+  return ''
+}
+
+function extractFileFromCommand(command: string): string {
+  // for `nl -ba file | sed -n '1,40p'` or `a && b`, use the first part that names a file
+  for (const segment of splitShellSegments(extractInnerCommand(command))) {
+    const file = fileFromSegment(segment)
+    if (file) return file
+  }
   return ''
 }
 

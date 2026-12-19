@@ -5,6 +5,16 @@ import {
   resolveLowGraphicsMode,
 } from '../../src/main/windows/browser-window-options.ts'
 
+function withPlatform<T>(platform: NodeJS.Platform, run: () => T): T {
+  const original = process.platform
+  Object.defineProperty(process, 'platform', { value: platform })
+  try {
+    return run()
+  } finally {
+    Object.defineProperty(process, 'platform', { value: original })
+  }
+}
+
 test('resolveLowGraphicsMode honors explicit RADIUS_LOW_GRAPHICS overrides and falls back to native detection', () => {
   assert.equal(resolveLowGraphicsMode('1', false), true)
   assert.equal(resolveLowGraphicsMode('true', false), true)
@@ -15,7 +25,7 @@ test('resolveLowGraphicsMode honors explicit RADIUS_LOW_GRAPHICS overrides and f
   assert.equal(resolveLowGraphicsMode(undefined, false), false)
 })
 
-test('buildBrowserWindowOptions drops transparency and vibrancy in low-graphics mode while preserving hiddenInset', () => {
+test('buildBrowserWindowOptions drops transparency and vibrancy in low-graphics mode while preserving hiddenInset', () => withPlatform('darwin', () => {
   const prev = process.env.RADIUS_LOW_GRAPHICS
   const prevDebug = process.env.RADIUS_DISABLE_WINDOW_EFFECTS_FOR_RESIZE_DEBUG
   try {
@@ -76,5 +86,23 @@ test('buildBrowserWindowOptions drops transparency and vibrancy in low-graphics 
     else process.env.RADIUS_LOW_GRAPHICS = prev
     if (prevDebug === undefined) delete process.env.RADIUS_DISABLE_WINDOW_EFFECTS_FOR_RESIZE_DEBUG
     else process.env.RADIUS_DISABLE_WINDOW_EFFECTS_FOR_RESIZE_DEBUG = prevDebug
+  }
+}))
+
+test('buildBrowserWindowOptions keeps window chrome opaque off macOS', () => {
+  const prev = process.env.RADIUS_LOW_GRAPHICS
+  try {
+    // Even an explicit opt-out cannot enable transparency without vibrancy.
+    process.env.RADIUS_LOW_GRAPHICS = '0'
+    for (const platform of ['win32', 'linux'] as const) {
+      const options = withPlatform(platform, () =>
+        buildBrowserWindowOptions(undefined, '/tmp/host.js', '/tmp/content.js', false, 'sidebar'))
+      assert.equal(options.transparent, false, platform)
+      assert.equal(options.backgroundColor, '#f6f6f8', platform)
+      assert.equal(options.vibrancy, undefined, platform)
+    }
+  } finally {
+    if (prev === undefined) delete process.env.RADIUS_LOW_GRAPHICS
+    else process.env.RADIUS_LOW_GRAPHICS = prev
   }
 })

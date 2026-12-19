@@ -13,11 +13,7 @@ import {
   PROJECT_GIT_DIFF_LIVE_TURN_CHANNEL,
   PROJECT_GIT_DIFF_SET_TURN_FILES_CHANNEL,
 } from '@shared/internal-pages/contracts/diffs'
-import {
-  applyInternalPagePrivateState,
-  applyInternalPageAppearance,
-  registerInternalPageThemeBootstrap,
-} from '@renderer/lib/internal-pages/theme'
+import { registerInternalPageThemeBootstrap } from '@renderer/lib/internal-pages/theme'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { ProjectGitDiffPanel } from '@renderer/features/project-git/diff/components/project-git-diff-panel'
 import { turnFilesFromValue } from '@renderer/features/project-git/diff/lib/project-git-diff-dock-state'
@@ -51,30 +47,11 @@ function logDiffsPageDebug(event: string, details: Record<string, unknown> = {})
   })
 }
 
-function useInternalPageAppearanceBridge() {
-  React.useEffect(() => {
-    const bridge = window.contentViewPage
-    if (!bridge) return undefined
-    const offTheme = bridge.onMessage('theme:changed', (rawPayload) => {
-      applyInternalPageAppearance(rawPayload)
-    })
-    const offProfiles = bridge.onMessage('profiles:updated', (rawPayload) => {
-      const payload = rawPayload as { offTheRecord?: unknown }
-      applyInternalPagePrivateState(payload.offTheRecord === true)
-    })
-    return () => {
-      offTheme()
-      offProfiles()
-    }
-  }, [])
-}
-
 function setDiffPageTitle(title: string) {
   document.title = title
 }
 
 function DiffsPage() {
-  useInternalPageAppearanceBridge()
   const initialPayload = React.useMemo(() => parseProjectGitDiffPageUrl(window.location.href), [])
   const [payload, setPayload] = React.useState(initialPayload)
   const initialTurnFiles = React.useMemo(

@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import test from 'node:test'
-import ts from 'typescript'
+import { runNativeBrowserCurrentWindowOperation } from '../../src/preload/lib/native-browser-current-window.ts'
 
 import type { NativeBrowserTabsSnapshot, NativeBrowserTabSnapshot } from '../../src/shared/native-browser/contracts.ts'
 
@@ -52,17 +50,16 @@ type MockCurrentWindowSnapshot = {
   states: MockCurrentWindowTabState[]
 }
 
-const preloadPath = resolve(import.meta.dirname, '..', '..', 'src', 'preload', 'lib', 'browser-shell.ts')
-const preloadSource = readFileSync(preloadPath, 'utf8')
-const parsed = ts.createSourceFile('browser-shell.ts', preloadSource, ts.ScriptTarget.Latest, true)
-const invokeDeclaration = parsed.statements.find(
-  (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'invokeNativeBrowserCurrentWindow',
-)
-assert(invokeDeclaration, 'invokeNativeBrowserCurrentWindow must exist in preload/lib/browser-shell.ts')
-
-const transpiledInvoke = ts.transpileModule(invokeDeclaration.getText(parsed), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText
+function withPageWorldWindow<T>(value: unknown, run: () => T): T {
+  const previous = (globalThis as { window?: unknown }).window
+  Object.defineProperty(globalThis, 'window', { configurable: true, value })
+  try {
+    return run()
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(globalThis, 'window')
+    else Object.defineProperty(globalThis, 'window', { configurable: true, value: previous })
+  }
+}
 
 function createPreloadHarness(initialSnapshot: MockCurrentWindowSnapshot) {
   let currentSnapshot = initialSnapshot
@@ -97,21 +94,13 @@ function createPreloadHarness(initialSnapshot: MockCurrentWindowSnapshot) {
     },
   }
 
-  const contextBridge = {
-    executeInMainWorld({ func, args }: { func: (...fnArgs: unknown[]) => unknown; args: unknown[] }) {
-      return func(...args)
-    },
-  }
-
-  const invoke = new Function(
-    'contextBridge',
-    'window',
-    `${transpiledInvoke}\nreturn invokeNativeBrowserCurrentWindow;`,
-  )(contextBridge, fakeWindow) as (
+  const invoke = (
     operation: string,
     request?: unknown,
     callback?: (snapshot: NativeBrowserTabsSnapshot) => void,
-  ) => unknown
+  ): unknown => withPageWorldWindow(fakeWindow, () => (
+    runNativeBrowserCurrentWindowOperation(operation, request, callback as ((snapshot: unknown) => void) | undefined)
+  ))
 
   return {
     emitChange(nextSnapshot: MockCurrentWindowSnapshot) {

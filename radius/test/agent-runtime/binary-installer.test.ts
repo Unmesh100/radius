@@ -19,9 +19,11 @@ import {
   ensureAgentRuntimeExecutable,
   getAgentRuntimeValidationStats,
   resetAgentRuntimeValidationCache,
+  resolveAgentRuntimeDownloadPlan,
   resolveAgentRuntimeInstallMetadata,
   resolveAgentRuntimeVersion,
   resolveInstalledAgentRuntimeExecutable,
+  windowsSubjectNames,
 } from '../../src/main/lib/agent-runtime/binary-installer.ts'
 
 test('settings versions use packaged runtime metadata before development files without installing', () => {
@@ -52,7 +54,7 @@ function fixtureArchive() {
   chmodSync(executablePath, 0o755)
   chmodSync(helperPath, 0o755)
   const archivePath = path.join(root, 'runtime.tgz')
-  execFileSync('/usr/bin/tar', ['-czf', archivePath, '-C', path.dirname(packageRoot), 'package'])
+  execFileSync(process.platform === 'win32' ? 'tar' : '/usr/bin/tar', ['-czf', archivePath, '-C', path.dirname(packageRoot), 'package'])
   const integrity = `sha512-${createHash('sha512').update(readFileSync(archivePath)).digest('base64')}`
   const executableIntegrity = `sha512-${createHash('sha512').update(readFileSync(executablePath)).digest('base64')}`
   const helperIntegrity = `sha512-${createHash('sha512').update(readFileSync(helperPath)).digest('base64')}`
@@ -249,6 +251,63 @@ test('agent runtime installer rejects executable paths outside the install direc
     }),
     /must stay inside/,
   )
+})
+
+test('agent runtime installer rejects Windows drive-qualified executable paths', async () => {
+  const fixture = fixtureArchive()
+  const manifestPath = writeManifest(
+    fixture.root,
+    fixture.integrity,
+    fixture.executableIntegrity,
+    fixture.helperIntegrity,
+    'C:/Windows/System32/cmd.exe',
+  )
+  await assert.rejects(
+    () => resolveInstalledAgentRuntimeExecutable({
+      agentId: 'codex',
+      platform: 'linux',
+      arch: 'x64',
+      manifestPath,
+      runtimeRoot: path.join(fixture.root, 'cache'),
+    }),
+    /must stay inside/,
+  )
+})
+
+test('Windows signer names come from the certificate CN and O attributes', () => {
+  assert.deepEqual(
+    windowsSubjectNames('CN="Anthropic, PBC", O="Anthropic, PBC", L=San Francisco, S=California, C=US'),
+    ['Anthropic, PBC', 'Anthropic, PBC'],
+  )
+  assert.deepEqual(windowsSubjectNames('CN=Example Corp, OU=Anthropic, PBC, C=US'), ['Example Corp'])
+  assert.deepEqual(windowsSubjectNames('CN="Quote ""Inc""", C=US'), ['Quote "Inc"'])
+  assert.deepEqual(windowsSubjectNames(''), [])
+})
+
+test('the shipped manifest pins a signed Claude Code download for Windows', () => {
+  const manifestPath = path.resolve('resources/agent-binaries.yaml')
+  const manifest = readFileSync(manifestPath, 'utf8')
+  for (const arch of ['x64', 'arm64']) {
+    const plan = resolveAgentRuntimeDownloadPlan({ agentId: 'claude-code', platform: 'win32', arch, manifestPath })
+    assert.equal(plan.target, `win32-${arch}`)
+    assert.ok(plan.url.endsWith(`/claude-agent-sdk-win32-${arch}-${plan.version}.tgz`), plan.url)
+    assert.equal(plan.executablePath, 'package/claude.exe')
+    assert.match(plan.executableIntegrity, /^sha512-/)
+  }
+  assert.equal(manifest.match(/windowsSigner: "Anthropic, PBC"/g)?.length, 2)
+})
+
+test('the shipped manifest pins a signed Codex download for Windows', () => {
+  const manifestPath = path.resolve('resources/agent-binaries.yaml')
+  const manifest = readFileSync(manifestPath, 'utf8')
+  for (const [arch, triple] of [['x64', 'x86_64-pc-windows-msvc'], ['arm64', 'aarch64-pc-windows-msvc']]) {
+    const plan = resolveAgentRuntimeDownloadPlan({ agentId: 'codex', platform: 'win32', arch, manifestPath })
+    assert.equal(plan.target, `win32-${arch}`)
+    assert.ok(plan.url.endsWith(`/codex-${plan.version}-win32-${arch}.tgz`), plan.url)
+    assert.equal(plan.executablePath, `package/vendor/${triple}/bin/codex.exe`)
+    assert.match(plan.executableIntegrity, /^sha512-/)
+  }
+  assert.equal(manifest.match(/windowsSigner: "OpenAI OpCo, LLC"/g)?.length, 2)
 })
 
 test('agent runtime installer immediately recovers a lock owned by a dead process', async () => {

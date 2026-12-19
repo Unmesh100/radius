@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
+import * as i18n from '../../src/shared/i18n'
 import { getNativeUpdatePresentation } from '../../src/shared/updates/native-update-presentation'
 
 test('all application submenus use one coherent shortcut snapshot per rebuild', () => {
@@ -26,6 +27,7 @@ test('all application submenus use one coherent shortcut snapshot per rebuild', 
         menu: { menuId: 'help', order: 10 } }, { id: 'pane', label: 'Focus Next Split Pane', accelerator: 'Control+Alt+Right',
         scope: 'split-pane', menu: { menuId: 'view', order: 34 } }]
     } }
+    if (name === '@shared/i18n') return i18n
     if (name.endsWith('/native-update-presentation')) return { getNativeUpdatePresentation }
     return {}
   } })

@@ -122,6 +122,12 @@ radius/
 
 从源码构建的版本默认关闭遥测与更新检查。如需在任意版本中禁用这两项功能，可设置环境变量 `RADIUS_TELEMETRY_DISABLED=1`。
 
+使用统计中包含 Radius 的安装方式：官网下载、安装脚本或 Homebrew。安装脚本还会上报它发起的安装是否成功，以及版本号与芯片架构，不包含任何可识别你或你的 Mac 的标识。设置 `RADIUS_TELEMETRY_DISABLED=1` 同样会关闭这项上报：
+
+```bash
+curl -fsSL https://radiusbrowser.com/install.sh | RADIUS_TELEMETRY_DISABLED=1 sh
+```
+
 ## 路线图
 
 | 平台 | 状态 |

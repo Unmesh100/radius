@@ -1065,6 +1065,10 @@ describe('SharedInterleavedExploreView', () => {
     ['grep -nr needle src', 'needle'],
     ['rg -nr replacement needle src', 'needle'],
     ['rg -rreplacement needle src', 'needle'],
+    ['rg -d 2 needle src', 'needle'],
+    ['grep -d skip needle src', 'needle'],
+    ['grep -rnT needle src', 'needle'],
+    ['grep --color needle src', 'needle'],
   ])('renders the query through streaming and completion: %s', async (command, query) => {
     for (const kind of ['grep', 'terminal'] as const) {
       for (const completed of [false, true]) {

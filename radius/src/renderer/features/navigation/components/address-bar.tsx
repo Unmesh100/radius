@@ -12,6 +12,7 @@ import {
 import type { PendingPermissionPrompt } from '@renderer/features/permissions/use-permission-prompts'
 import BookmarkButton from '@renderer/features/bookmarks/components/bookmark-button'
 import Tooltip from '@renderer/components/native-tooltip'
+import { useShortcutDisplay } from '@renderer/lib/shortcuts/use-shortcut-display'
 import type { UseBookmarkStateResult } from '@renderer/features/bookmarks/hooks/use-bookmark-state'
 import type { SiteMenuAction } from '@shared/site-menu/contracts'
 import type { PageZoomIndicatorState } from '@shared/page-zoom'
@@ -791,6 +792,7 @@ function AddressBar({
       siteMenuOpen ||
       splitMenuOpen ||
       Boolean(pendingPermission))
+  const addressBarFocusShortcut = useShortcutDisplay('address-bar.focus') ?? '⌘L'
   const showAddressBarFocusHint =
     !showActionIcons &&
     !isPagePopupChrome &&
@@ -967,7 +969,7 @@ function AddressBar({
             showAddressBarFocusHint ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          ⌘L to focus
+          {addressBarFocusShortcut} to focus
         </div>
 
         <div

@@ -53,8 +53,8 @@ import {
   createAndCheckoutProjectBranch,
   getProjectGitBranchDiff,
   getProjectGitStatus,
-  openProjectGitFile,
 } from './project-git.ts'
+import { openProjectGitFile } from './open-project-git-file-native.ts'
 import { readBranchDiffFile, readBranchDiffFiles } from './branch-diff.ts'
 import {
   cancelBranchDiffInBackground,

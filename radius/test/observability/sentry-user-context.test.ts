@@ -110,7 +110,7 @@ test('Sentry user sync ignores stale WorkOS session reads', async () => {
 test('main process resyncs Sentry user context after WorkOS auth changes', () => {
   assert.match(
     MAIN_PROCESS_SOURCE,
-    /registerWorkOSAuthIpcHandlers\(\{\s*openAuthWindow: openWorkOSAuthPagePopup,\s*onChanged:\s*\(\) => \{[\s\S]*?void syncSentryUser\(\)[\s\S]*?\n {4}\},\s*\}\)/,
+    /registerWorkOSAuthIpcHandlers\(\{\s*openAuthWindow: openWorkOSAuthPagePopup,\s*(?:restartApp: \(\) => \{[\s\S]*?\n {4}\},\s*)?onChanged:\s*\(\) => \{[\s\S]*?void syncSentryUser\(\)[\s\S]*?\n {4}\},\s*\}\)/,
   )
 })
 
@@ -193,4 +193,36 @@ test('a stale failed auth read does not retry after a confirmed account change',
   await pending
   assert.deepEqual(users, ['other'])
   assert.equal(retries, 0)
+})
+
+test('auth that stays unavailable is re-read ever more rarely, up to once every five minutes', async () => {
+  const delays: number[] = []
+  let retry: (() => void) | undefined
+  let reads = 0
+  const sync = createSentryUserSynchronizer({
+    getInstallId: () => 'install_123',
+    getWorkOSAuthSession: async () => {
+      reads += 1
+      throw new Error('Keychain unavailable')
+    },
+    withSentryMain: (fn) => fn({ setUser: () => assert.fail('no identity was read'), setTag: () => {} }),
+    scheduleRetry: (callback, delayMs) => {
+      delays.push(delayMs)
+      retry = callback
+      return () => {}
+    },
+  })
+
+  await sync()
+  for (let attempt = 0; attempt < 11; attempt += 1) {
+    retry!()
+    await new Promise(setImmediate)
+  }
+  assert.deepEqual(delays, [
+    1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000, 300_000,
+  ])
+  assert.equal(reads, 12)
+  // One hour of a stuck keychain at the ceiling is 12 reads; the old 30 second
+  // ceiling made it 120.
+  assert.equal(3_600_000 / delays.at(-1)!, 12)
 })

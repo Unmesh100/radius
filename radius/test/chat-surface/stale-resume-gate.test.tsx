@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import {
+  formatStaleSessionTokens,
   useStaleResumeGate,
   type StaleResumeGate,
 } from '../../src/renderer/features/chat/hooks/use-stale-resume-gate'
@@ -136,4 +137,11 @@ it('still lets a send through when no warning is due, even if the draft changed 
 
   expect(stopped).toBe(false)
   expect(view.gate().notice).toBe(false)
+})
+
+it('formatStaleSessionTokens promotes to the next unit after rounding', () => {
+  expect(formatStaleSessionTokens(999499)).toBe('999k')
+  expect(formatStaleSessionTokens(999500)).toBe('1M')
+  expect(formatStaleSessionTokens(1000000)).toBe('1M')
+  expect(formatStaleSessionTokens(1500000)).toBe('1.5M')
 })

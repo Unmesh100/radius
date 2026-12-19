@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -78,8 +78,8 @@ test('extractCheckoutConflictedPaths reads paths from checkout failure output', 
   assert.deepEqual(
     extractCheckoutConflictedPaths([
       'error: Your local changes to the following files would be overwritten by checkout:',
-      '\tsol/src/main.ts',
-      '\tsol/src/renderer/App.tsx',
+      '\tradius/src/main.ts',
+      '\tradius/src/renderer/App.tsx',
       'Please commit your changes or stash them before you switch branches.',
       'Aborting',
     ].join('\n')),
@@ -135,6 +135,29 @@ test('getProjectGitBranchDiff scopes diffs to the attached project folder', asyn
       assert.doesNotMatch(response.patch, /outside\.txt/)
     }
   } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('checkoutProjectBranch identifies the worktree owning the branch and preserves both checkouts', async () => {
+  const repo = createCheckoutConflictRepo()
+  const parent = mkdtempSync(join(tmpdir(), 'radius-worktree-'))
+  const worktree = join(parent, 'feature checkout')
+  try {
+    git(repo, ['worktree', 'add', worktree, 'feature'])
+    writeFileSync(join(worktree, 'untracked.txt'), 'pending work')
+    for (const [from, to, branch] of [[repo, worktree, 'feature'], [worktree, repo, 'main']]) {
+      const response = await checkoutProjectBranch(from, branch)
+      assert.ok(!response.success)
+      assert.equal(response.errorType, 'branch-in-other-worktree')
+      assert.equal(response.worktreePath, realpathSync(to))
+    }
+    assert.equal(gitOutput(repo, ['branch', '--show-current']).trim(), 'main')
+    assert.match(gitOutput(repo, ['status', '--porcelain']), / M file.txt/)
+    assert.equal(gitOutput(worktree, ['branch', '--show-current']).trim(), 'feature')
+    assert.match(gitOutput(worktree, ['status', '--porcelain']), /\?\? untracked.txt/)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
     rmSync(repo, { recursive: true, force: true })
   }
 })

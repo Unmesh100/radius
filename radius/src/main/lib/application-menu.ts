@@ -2,10 +2,17 @@ import { Menu, app, webContents } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
+import {
+  en,
+  getRadiusLocale,
+  t,
+  type RadiusPlainTranslationKey,
+} from '@shared/i18n'
 import type { BrowserShellProfileRecord } from '@shared/profiles/contracts'
 import type { SettingsWindowShowOptions } from '@shared/settings/contracts'
 import type { BrowserShellWorktreeCreationDebugScenario } from '@shared/worktrees/contracts'
 import {
+  type BrowserShortcutId,
   type BrowserShortcutMenuId,
 } from '@shared/shortcuts/contracts'
 import { runBrowserShortcut } from '@main/lib/browser-shortcuts'
@@ -14,7 +21,10 @@ import { getEffectiveShortcutEntries } from '@main/lib/keybindings/keybindings-s
 import { buildReplayMenuItems } from '@main/lib/replay/replay-menu'
 import { groupChatHistoryEntriesByCreatedDate } from '@main/lib/chat/chat-history-menu-groups'
 import type { BrowserShellUpdateState } from '@shared/updates/contracts'
-import { getNativeUpdatePresentation } from '@shared/updates/native-update-presentation'
+import {
+  getNativeUpdatePresentation,
+  type NativeUpdatePresentation,
+} from '@shared/updates/native-update-presentation'
 
 export type DevNuxReplaySection =
   | 'splash'
@@ -27,7 +37,7 @@ export type DevNuxReplaySection =
   | 'default-browser'
   | 'stamp'
 
-type ApplicationMenuDeps = {
+export type ApplicationMenuDeps = {
   createWindow: (profileId?: string) => void
   createPrivateWindow: () => void
   openSettings: (options?: SettingsWindowShowOptions) => void
@@ -61,12 +71,90 @@ type ApplicationMenuDeps = {
   }
 }
 
+export type ApplicationMenuBuildOptions = {
+  appName?: string
+  isPackaged?: boolean
+  platform?: NodeJS.Platform
+  shortcutSnapshot?: ReturnType<typeof getEffectiveShortcutEntries>
+  showReplayMenu?: boolean
+  replayMenuItems?: MenuItemConstructorOptions[]
+}
+
 const RECENT_CHAT_MENU_LIMIT = 5
 const HISTORY_MENU_LABEL_LENGTH = 70
 const UPDATE_MENU_ITEM_ID = 'radius-update'
 
 let lastInstalledMenuDeps: ApplicationMenuDeps | null = null
 let menuAcceleratorsSuspended = false
+
+function formatUpdateMenuLabel(presentation: NativeUpdatePresentation): string {
+  return presentation.buttonLabelParams !== undefined
+    ? t(presentation.buttonLabelKey, presentation.buttonLabelParams)
+    : t(presentation.buttonLabelKey)
+}
+
+function roleItem(
+  role: NonNullable<MenuItemConstructorOptions['role']>,
+  localizedLabel: string,
+  localizeRoleLabels: boolean,
+): MenuItemConstructorOptions {
+  return localizeRoleLabels ? { role, label: localizedLabel } : { role }
+}
+
+const SHORTCUT_MENU_LABEL_KEYS: Partial<Record<BrowserShortcutId, RadiusPlainTranslationKey>> = {
+  'actions.open': 'shortcuts.actionsOpen',
+  'app.open-config': 'shortcuts.appOpenConfig',
+  'app.open-settings': 'shortcuts.appOpenSettings',
+  'app.new-incognito-window': 'shortcuts.appNewIncognitoWindow',
+  'app.close-window': 'shortcuts.appCloseWindow',
+  'help.contact': 'shortcuts.helpContact',
+  'help.shortcuts': 'shortcuts.helpShortcuts',
+  'chat.new': 'shortcuts.chatNew',
+  'chat.attach-project': 'shortcuts.chatAttachProject',
+  'chat.split-with-page': 'shortcuts.chatSplitWithPage',
+  'chat.focus-composer': 'shortcuts.chatFocusComposer',
+  'chat.copy-branch': 'shortcuts.chatCopyBranch',
+  'terminal.new': 'shortcuts.terminalNew',
+  'terminal.split-down': 'shortcuts.terminalSplitDown',
+  'tabs.new': 'shortcuts.tabsNew',
+  'tabs.new-in-active-group': 'shortcuts.tabsNewInActiveGroup',
+  'tabs.close': 'shortcuts.tabsClose',
+  'tabs.reopen-closed': 'shortcuts.tabsReopenClosed',
+  'tabs.reload': 'shortcuts.tabsReload',
+  'tabs.reload-bypass-cache': 'shortcuts.tabsReloadBypassCache',
+  'tabs.previous': 'shortcuts.tabsPrevious',
+  'tabs.next': 'shortcuts.tabsNext',
+  'tabs.move-left': 'shortcuts.tabsMoveLeft',
+  'tabs.move-right': 'shortcuts.tabsMoveRight',
+  'tabs.split': 'shortcuts.tabsSplit',
+  'tabs.split-left': 'shortcuts.tabsSplitLeft',
+  'tabs.split-right': 'shortcuts.tabsSplitRight',
+  'tabs.split-down': 'shortcuts.tabsSplitDown',
+  'tabs.focus-previous-pane': 'shortcuts.tabsFocusPreviousPane',
+  'tabs.focus-next-pane': 'shortcuts.tabsFocusNextPane',
+  'tabs.focus-pane-above': 'shortcuts.tabsFocusPaneAbove',
+  'tabs.focus-pane-below': 'shortcuts.tabsFocusPaneBelow',
+  'tabs.search': 'shortcuts.tabsSearch',
+  'worktrees.new': 'shortcuts.worktreesNew',
+  'sidebar.toggle': 'shortcuts.sidebarToggle',
+  'nav.back': 'shortcuts.navBack',
+  'nav.forward': 'shortcuts.navForward',
+  'nav.stop': 'shortcuts.navStop',
+  'page.find': 'shortcuts.pageFind',
+  'page.find-next': 'shortcuts.pageFindNext',
+  'page.find-prev': 'shortcuts.pageFindPrev',
+  'page.zoom-reset': 'shortcuts.pageZoomReset',
+  'page.zoom-in': 'shortcuts.pageZoomIn',
+  'page.zoom-out': 'shortcuts.pageZoomOut',
+  'address-bar.focus': 'shortcuts.addressBarFocus',
+  'bookmark.toggle': 'shortcuts.bookmarkToggle',
+  'history.open': 'shortcuts.historyOpen',
+  'dev-tools.toggle': 'shortcuts.devToolsToggle',
+  'dev-tools.toggle-rampart-preview': 'shortcuts.devToolsToggleRampartPreview',
+  'theme.toggle': 'shortcuts.themeToggle',
+  'spaces.previous': 'shortcuts.spacesPrevious',
+  'spaces.next': 'shortcuts.spacesNext',
+}
 
 /**
  * Suspends macOS/Electron application menu accelerators while the user is
@@ -83,7 +171,10 @@ export function setApplicationMenuAcceleratorsSuspended(suspended: boolean): voi
         {
           label: app.getName() || app.name,
           submenu: [
-            { label: 'Cloud Mac keyboard capture active (Shift+Esc to exit)', enabled: false },
+            {
+              label: t('appMenu.cloudMacKeyboardCaptureActive'),
+              enabled: false,
+            },
           ],
         },
       ]),
@@ -95,16 +186,21 @@ export function setApplicationMenuAcceleratorsSuspended(suspended: boolean): voi
   }
 }
 
+export function refreshApplicationMenu(): void {
+  if (!lastInstalledMenuDeps) return
+  installApplicationMenu(lastInstalledMenuDeps)
+}
+
 export function syncApplicationUpdateMenu(state: BrowserShellUpdateState): void {
   const item = Menu.getApplicationMenu()?.getMenuItemById(UPDATE_MENU_ITEM_ID)
   if (!item) return
   const presentation = getNativeUpdatePresentation(state)
-  item.label = presentation.buttonLabel
+  item.label = formatUpdateMenuLabel(presentation)
   item.enabled = presentation.enabled
 }
 
 function truncateMenuLabel(label: string): string {
-  const normalized = label.trim() || 'New Chat'
+  const normalized = label.trim() || t('appMenu.newChatFallback')
   return normalized.length > HISTORY_MENU_LABEL_LENGTH
     ? `${normalized.slice(0, HISTORY_MENU_LABEL_LENGTH - 3)}...`
     : normalized
@@ -118,12 +214,12 @@ function chatMenuLabel(entry: BrowserShellChatConversationIndexEntry): string {
 }
 
 function dateMenuLabel(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString('en-US', {
+  return new Intl.DateTimeFormat(getRadiusLocale(), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
-  })
+  }).format(new Date(timestamp))
 }
 
 function buildChatHistoryMenuItems(
@@ -133,8 +229,8 @@ function buildChatHistoryMenuItems(
   const openRecentChat = deps.openRecentChat
   if (recentChats.length === 0 || !openRecentChat) {
     return [
-      { label: 'Recent Chats', enabled: false },
-      { label: 'No Recent Chats', enabled: false },
+      { label: t('appMenu.recentChats'), enabled: false },
+      { label: t('appMenu.noRecentChats'), enabled: false },
     ]
   }
 
@@ -147,7 +243,7 @@ function buildChatHistoryMenuItems(
   const groupedHistoryItems = groupChatHistoryEntriesByCreatedDate(recentChats)
 
   const menuItems: MenuItemConstructorOptions[] = [
-    { label: 'Recent Chats', enabled: false },
+    { label: t('appMenu.recentChats'), enabled: false },
     ...topItems,
   ]
   // Only surface the grouped "See More" archive when there are more chats than
@@ -157,7 +253,7 @@ function buildChatHistoryMenuItems(
     menuItems.push(
       { type: 'separator' },
       {
-        label: 'See More',
+        label: t('appMenu.seeMore'),
         submenu: groupedHistoryItems.map(({ dayTimestamp, entries }) => ({
           label: dateMenuLabel(dayTimestamp),
           submenu: entries.map((entry) => ({
@@ -171,27 +267,30 @@ function buildChatHistoryMenuItems(
   return menuItems
 }
 
-const DEV_NUX_REPLAY_SECTIONS: { label: string; section: DevNuxReplaySection }[] = [
-  { label: 'NUX 1: Splash', section: 'splash' },
-  { label: 'NUX 2: Intro', section: 'intro' },
-  { label: 'NUX 3: Create Account', section: 'auth' },
-  { label: 'NUX 4: Envelope', section: 'welcome' },
-  { label: 'NUX 5: Postcard', section: 'postcard' },
-  { label: 'NUX 6: Import', section: 'import' },
-  { label: 'NUX 7: Subscription', section: 'subscription' },
-  { label: 'NUX 8: Default Browser', section: 'default-browser' },
+const DEV_NUX_REPLAY_SECTIONS: Array<{
+  key: RadiusPlainTranslationKey
+  section: DevNuxReplaySection
+}> = [
+  { key: 'appMenu.devMenu.nuxSplash', section: 'splash' },
+  { key: 'appMenu.devMenu.nuxIntro', section: 'intro' },
+  { key: 'appMenu.devMenu.nuxCreateAccount', section: 'auth' },
+  { key: 'appMenu.devMenu.nuxEnvelope', section: 'welcome' },
+  { key: 'appMenu.devMenu.nuxPostcard', section: 'postcard' },
+  { key: 'appMenu.devMenu.nuxImport', section: 'import' },
+  { key: 'appMenu.devMenu.nuxSubscription', section: 'subscription' },
+  { key: 'appMenu.devMenu.nuxDefaultBrowser', section: 'default-browser' },
 ]
 
 const DEV_WORKTREE_CREATION_SCENARIOS: Array<{
-  label: string
+  key: RadiusPlainTranslationKey
   scenario: BrowserShellWorktreeCreationDebugScenario
 }> = [
-  { label: 'Normal', scenario: 'normal' },
-  { label: 'Slow Success (8s)', scenario: 'slow-success' },
-  { label: 'Fail Before Tab', scenario: 'fail-before-prepared' },
-  { label: 'Fail While Preparing', scenario: 'fail-after-prepared' },
-  { label: 'Fail After Checkout', scenario: 'fail-after-checkout' },
-  { label: 'Fail Setup', scenario: 'fail-setup' },
+  { key: 'appMenu.devMenu.worktreeNormal', scenario: 'normal' },
+  { key: 'appMenu.devMenu.worktreeSlowSuccess', scenario: 'slow-success' },
+  { key: 'appMenu.devMenu.worktreeFailBeforeTab', scenario: 'fail-before-prepared' },
+  { key: 'appMenu.devMenu.worktreeFailWhilePreparing', scenario: 'fail-after-prepared' },
+  { key: 'appMenu.devMenu.worktreeFailAfterCheckout', scenario: 'fail-after-checkout' },
+  { key: 'appMenu.devMenu.worktreeFailSetup', scenario: 'fail-setup' },
 ]
 
 // Build the menu items contributed by `BROWSER_SHORTCUTS` for a given
@@ -204,13 +303,36 @@ const DEV_WORKTREE_CREATION_SCENARIOS: Array<{
 // fires the IPC trigger, `target:'main'` calls the registered main-
 // process handler. Both paths flow through one function so adding a
 // new shortcut never forks the menu and the keyboard accelerator.
+function defaultEnglishLabelForKey(key: RadiusPlainTranslationKey): string | undefined {
+  if (!en || typeof en !== 'object') return undefined
+  let cursor: unknown = en
+  for (const segment of key.split('.')) {
+    if (!cursor || typeof cursor !== 'object') return undefined
+    cursor = (cursor as Record<string, unknown>)[segment]
+  }
+  return typeof cursor === 'string' ? cursor : undefined
+}
+
+function resolveShortcutMenuLabel(
+  shortcut: ReturnType<typeof getEffectiveShortcutEntries>[number],
+): string {
+  if (shortcut.labelOverridden) return shortcut.label
+  const labelKey = SHORTCUT_MENU_LABEL_KEYS[shortcut.id]
+  if (!labelKey) return shortcut.label
+  const defaultEnLabel = defaultEnglishLabelForKey(labelKey)
+  if (defaultEnLabel !== undefined && shortcut.label !== defaultEnLabel) {
+    return shortcut.label
+  }
+  return t(labelKey)
+}
+
 function shortcutMenuItems(menuId: BrowserShortcutMenuId, snapshot: ReturnType<typeof getEffectiveShortcutEntries>): MenuItemConstructorOptions[] {
   const entries = snapshot.filter(
     (shortcut) => shortcut.menu?.menuId === menuId,
   )
   entries.sort((a, b) => (a.menu?.order ?? 0) - (b.menu?.order ?? 0))
   return entries.map((shortcut) => ({
-    label: shortcut.label,
+    label: resolveShortcutMenuLabel(shortcut),
     // Cocoa handles menu key equivalents independently of globalShortcut.
     // Keep scoped keys in the registry (and Settings), or the menu would still
     // swallow remapped editing shortcuts after leaving a split.
@@ -219,9 +341,7 @@ function shortcutMenuItems(menuId: BrowserShortcutMenuId, snapshot: ReturnType<t
   }))
 }
 
-function installDockMenu(deps: ApplicationMenuDeps): void {
-  if (process.platform !== 'darwin' || !app.dock) return
-
+export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
   const focusedProfileId = deps.getFocusedProfileId()
   const profiles = deps.listProfiles()
   const profileWindowItems: MenuItemConstructorOptions[] = profiles.map((profile) => ({
@@ -231,36 +351,47 @@ function installDockMenu(deps: ApplicationMenuDeps): void {
     click: () => deps.createWindow(profile.id),
   }))
 
-  app.dock.setMenu(Menu.buildFromTemplate([
+  return [
     {
-      label: 'New Window',
+      label: t('appMenu.dock.newWindow'),
       submenu: profileWindowItems.length > 0
         ? profileWindowItems
         : [
             {
-              label: 'New Window',
+              label: t('appMenu.dock.newWindow'),
               click: () => deps.createWindow(focusedProfileId ?? undefined),
             },
           ],
     },
     {
-      label: 'New Incognito Window',
+      label: t('appMenu.dock.newIncognitoWindow'),
       click: () => deps.createPrivateWindow(),
     },
-  ]))
+  ]
 }
 
-export function installApplicationMenu(deps: ApplicationMenuDeps): void {
-  lastInstalledMenuDeps = deps
-  if (menuAcceleratorsSuspended) return
+function installDockMenu(deps: ApplicationMenuDeps): void {
+  if (process.platform !== 'darwin' || !app.dock) return
+  app.dock.setMenu(Menu.buildFromTemplate(buildDockMenuTemplate(deps)))
+}
+
+export function buildApplicationMenuTemplate(
+  deps: ApplicationMenuDeps,
+  options: ApplicationMenuBuildOptions = {},
+): MenuItemConstructorOptions[] {
   // One coherent configuration read for the entire menu, not one full shortcut
   // projection (and filesystem validation) per submenu.
-  const shortcutSnapshot = getEffectiveShortcutEntries()
-  const isMac = process.platform === 'darwin'
-  const updatePresentation = getNativeUpdatePresentation(deps.getUpdateState())
+  const shortcutSnapshot = options.shortcutSnapshot ?? getEffectiveShortcutEntries()
+  const platform = options.platform ?? process.platform
+  const isMac = platform === 'darwin'
+  const localizeRoleLabels = getRadiusLocale() !== 'en'
+  const resolvedAppName = options.appName ?? ((typeof app === 'object' && (app.getName?.() || app.name)) || 'Radius')
+  const isPackaged = options.isPackaged ?? (typeof app === 'object' ? Boolean(app.isPackaged) : false)
+  const updateState = deps.getUpdateState()
+  const updatePresentation = getNativeUpdatePresentation(updateState)
   const updateMenuItem: MenuItemConstructorOptions = {
     id: UPDATE_MENU_ITEM_ID,
-    label: updatePresentation.buttonLabel,
+    label: formatUpdateMenuLabel(updatePresentation),
     enabled: updatePresentation.enabled,
     click: () => deps.runUpdateAction(),
   }
@@ -278,11 +409,11 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   profilesSubmenu.push(
     { type: 'separator' },
     {
-      label: 'Create Space...',
+      label: t('appMenu.createSpace'),
       click: deps.createSpace,
     },
     {
-      label: 'Manage Profiles...',
+      label: t('appMenu.manageProfiles'),
       click: () => deps.openSettings({ section: 'profiles', profileId: focusedProfileId ?? undefined }),
     },
   )
@@ -291,13 +422,13 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
 
   if (isMac) {
     template.push({
-      label: app.getName() || app.name,
+      label: resolvedAppName,
       submenu: [
         {
           // Not `role: 'about'`: a plain item lets us log what opened the
           // panel. Agent key presses on background tabs used to open it (see
           // synthetic-key-log.ts); the log names the keys sent just before.
-          label: `About ${app.getName() || app.name}`,
+          label: t('appMenu.about', { name: resolvedAppName }),
           click: (_item, _window, event) => {
             console.info('[about-panel] opened', JSON.stringify({
               triggeredByAccelerator: event.triggeredByAccelerator ?? false,
@@ -313,41 +444,41 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
         // gives it the registry-driven Cmd+, accelerator.
         ...shortcutMenuItems('app', shortcutSnapshot),
         {
-          label: 'Set as Default Browser',
+          label: t('appMenu.setDefaultBrowser'),
           enabled: !isDefaultBrowser,
           click: () => deps.setDefaultBrowser(),
         },
         {
-          label: 'Keep Radius in Dock…',
-          enabled: app.isPackaged,
+          label: t('appMenu.keepInDock'),
+          enabled: isPackaged,
           click: () => deps.keepInDock(),
         },
         { type: 'separator' },
-        { role: 'services' },
+        roleItem('services', t('appMenu.role.services'), localizeRoleLabels),
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
+        roleItem('hide', t('appMenu.role.hide', { name: resolvedAppName }), localizeRoleLabels),
+        roleItem('hideOthers', t('appMenu.role.hideOthers'), localizeRoleLabels),
+        roleItem('unhide', t('appMenu.role.showAll'), localizeRoleLabels),
         { type: 'separator' },
-        { role: 'quit' },
+        roleItem('quit', t('appMenu.role.quit', { name: resolvedAppName }), localizeRoleLabels),
       ],
     })
   }
 
   template.push({
-    label: 'File',
+    label: t('appMenu.file'),
     submenu: [
       // Tab actions come from the shortcut registry. The "New Window for
       // Current Profile" item below is intentionally menu-only.
       ...shortcutMenuItems('file', shortcutSnapshot),
       {
-        label: 'New Window for Current Profile',
+        label: t('appMenu.newWindowForCurrentProfile'),
         click: () => {
           deps.createWindow(focusedProfileId ?? undefined)
         },
       },
       {
-        label: 'Open Profile...',
+        label: t('appMenu.openProfile'),
         submenu: profilesSubmenu,
       },
       ...(isMac
@@ -361,43 +492,47 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
             ...shortcutMenuItems('app', shortcutSnapshot),
             updateMenuItem,
             { type: 'separator' as const },
-            { role: 'quit' as const },
+            roleItem('quit', t('appMenu.role.quitShort'), localizeRoleLabels),
           ]),
     ],
   })
 
   template.push({
     role: 'editMenu',
+    ...(localizeRoleLabels ? { label: t('appMenu.edit') } : {}),
     submenu: [
-      { role: 'undo' },
-      { role: 'redo' },
+      roleItem('undo', t('appMenu.role.undo'), localizeRoleLabels),
+      roleItem('redo', t('appMenu.role.redo'), localizeRoleLabels),
       { type: 'separator' },
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
+      roleItem('cut', t('appMenu.role.cut'), localizeRoleLabels),
+      roleItem('copy', t('appMenu.role.copy'), localizeRoleLabels),
+      roleItem('paste', t('appMenu.role.paste'), localizeRoleLabels),
       ...(isMac ? [
-        { role: 'pasteAndMatchStyle' as const },
-        { role: 'delete' as const },
-        { role: 'selectAll' as const },
+        roleItem('pasteAndMatchStyle', t('appMenu.role.pasteAndMatchStyle'), localizeRoleLabels),
+        roleItem('delete', t('appMenu.role.delete'), localizeRoleLabels),
+        roleItem('selectAll', t('appMenu.role.selectAll'), localizeRoleLabels),
         { type: 'separator' as const },
         {
-          label: 'Substitutions',
+          label: t('appMenu.substitutions'),
           submenu: [
-            { role: 'showSubstitutions' as const },
+            roleItem('showSubstitutions', t('appMenu.role.showSubstitutions'), localizeRoleLabels),
             { type: 'separator' as const },
-            { role: 'toggleSmartQuotes' as const },
-            { role: 'toggleSmartDashes' as const },
-            { role: 'toggleTextReplacement' as const },
+            roleItem('toggleSmartQuotes', t('appMenu.role.toggleSmartQuotes'), localizeRoleLabels),
+            roleItem('toggleSmartDashes', t('appMenu.role.toggleSmartDashes'), localizeRoleLabels),
+            roleItem('toggleTextReplacement', t('appMenu.role.toggleTextReplacement'), localizeRoleLabels),
           ],
         },
         {
-          label: 'Speech',
-          submenu: [{ role: 'startSpeaking' as const }, { role: 'stopSpeaking' as const }],
+          label: t('appMenu.speech'),
+          submenu: [
+            roleItem('startSpeaking', t('appMenu.role.startSpeaking'), localizeRoleLabels),
+            roleItem('stopSpeaking', t('appMenu.role.stopSpeaking'), localizeRoleLabels),
+          ],
         },
       ] : [
-        { role: 'delete' as const },
+        roleItem('delete', t('appMenu.role.delete'), localizeRoleLabels),
         { type: 'separator' as const },
-        { role: 'selectAll' as const },
+        roleItem('selectAll', t('appMenu.role.selectAll'), localizeRoleLabels),
       ]),
       { type: 'separator' },
       // The guest's native unhandled-key path covers focused child frames,
@@ -414,7 +549,7 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   // contentview tabs is the host shell — i.e. it would reload the
   // chrome instead of the page.
   template.push({
-    label: 'View',
+    label: t('appMenu.view'),
     submenu: [
       ...shortcutMenuItems('view', shortcutSnapshot),
       ...(showDevMenu
@@ -427,14 +562,14 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
       // the focused host webContents, which scales the Radius shell instead of
       // the active contentview tab.
       { type: 'separator' },
-      { role: 'togglefullscreen' },
+      roleItem('togglefullscreen', t('appMenu.role.toggleFullScreen'), localizeRoleLabels),
     ],
   })
 
   const browserHistoryMenuItems = shortcutMenuItems('history', shortcutSnapshot)
   const chatHistoryMenuItems = buildChatHistoryMenuItems(deps)
   template.push({
-    label: 'History',
+    label: t('appMenu.history'),
     submenu: [
       ...browserHistoryMenuItems,
       ...(browserHistoryMenuItems.length > 0 && chatHistoryMenuItems.length > 0
@@ -446,10 +581,10 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
 
   if (showDevMenu) {
     template.push({
-      label: 'Dev',
+      label: t('appMenu.dev'),
       submenu: [
         {
-          label: 'Override to Show Update Button',
+          label: t('appMenu.devMenu.overrideUpdateButton'),
           type: 'checkbox',
           checked: deps.dev?.forceUpdateButtonVisible === true,
           click: (menuItem) => {
@@ -459,17 +594,17 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
         ...(deps.dev?.showUpdateProgressWindowPreview
           ? [
               {
-                label: 'Show Update Progress Window Preview',
+                label: t('appMenu.devMenu.updateProgressPreview'),
                 click: () => {
                   deps.dev?.showUpdateProgressWindowPreview?.()
                 },
               },
             ]
           : []),
-        ...(process.platform === 'darwin' && deps.dev?.setDownloadsPreviewVisible
+        ...(platform === 'darwin' && deps.dev?.setDownloadsPreviewVisible
           ? [
               {
-                label: 'Show Downloads Popover Preview',
+                label: t('appMenu.devMenu.downloadsPopoverPreview'),
                 type: 'checkbox' as const,
                 checked: deps.dev.downloadsPreviewVisible === true,
                 click: (menuItem) => {
@@ -482,7 +617,7 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
           ? [
               { type: 'separator' as const },
               {
-                label: 'Dialog Playground',
+                label: t('appMenu.devMenu.dialogPlayground'),
                 click: () => {
                   deps.dev?.openJavaScriptDialogPlayground?.()
                 },
@@ -490,9 +625,9 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
             ]
           : []),
         {
-          label: 'Worktree Creation',
-          submenu: DEV_WORKTREE_CREATION_SCENARIOS.map(({ label, scenario }) => ({
-            label,
+          label: t('appMenu.devMenu.worktreeCreation'),
+          submenu: DEV_WORKTREE_CREATION_SCENARIOS.map(({ key, scenario }) => ({
+            label: t(key),
             type: 'radio',
             checked: deps.dev?.worktreeCreationDebugScenario === scenario,
             click: () => {
@@ -501,7 +636,7 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
           })),
         },
         {
-          label: 'Populate New User Education Tabs',
+          label: t('appMenu.devMenu.populateEducationTabs'),
           click: () => {
             deps.dev?.populateNewUserEducationTabs()
           },
@@ -509,7 +644,7 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
         ...(deps.dev?.openFileViewerLab
           ? [
               {
-                label: 'Open File Viewer Lab',
+                label: t('appMenu.devMenu.openFileViewerLab'),
                 click: () => {
                   deps.dev?.openFileViewerLab?.()
                 },
@@ -520,7 +655,7 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
           ? [
               { type: 'separator' as const },
               {
-                label: 'NUX Unboxing',
+                label: t('appMenu.devMenu.nuxUnboxing'),
                 click: () => {
                   deps.dev?.unboxNux?.()
                 },
@@ -531,9 +666,9 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
           ? [
               ...(deps.dev?.unboxNux ? [] : [{ type: 'separator' as const }]),
               {
-                label: 'Replay NUX',
+                label: t('appMenu.devMenu.replayNux'),
                 submenu: DEV_NUX_REPLAY_SECTIONS.map((item) => ({
-                  label: item.label,
+                  label: t(item.key),
                   click: () => {
                     deps.dev?.replayNux?.(item.section)
                   },
@@ -544,7 +679,7 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
         ...(isMac && deps.dev?.setForceChromeImportAccess
           ? [
               {
-                label: 'Always Show Chrome Import Access',
+                label: t('appMenu.devMenu.alwaysShowChromeImportAccess'),
                 type: 'checkbox' as const,
                 checked: deps.dev.forceChromeImportAccess === true,
                 click: (item: Electron.MenuItem) => {
@@ -567,10 +702,12 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   // chat UI is unchanged regardless; this menu just toggles whether
   // the chat runtime talks to the local replay proxy or the real
   // upstream API.
-  if (process.env.BROWSER_SHELL_REPLAY_MENU === '1' || process.env.BROWSER_SHELL_REPLAY_MODE) {
+  const showReplayMenu = options.showReplayMenu
+    ?? (process.env.BROWSER_SHELL_REPLAY_MENU === '1' || Boolean(process.env.BROWSER_SHELL_REPLAY_MODE))
+  if (showReplayMenu) {
     template.push({
-      label: 'Replay',
-      submenu: buildReplayMenuItems(),
+      label: t('appMenu.replay'),
+      submenu: options.replayMenuItems ?? buildReplayMenuItems(),
     })
   }
   // Custom Window menu so we can omit macOS's default "Show Next Tab" /
@@ -579,19 +716,19 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   // before `before-input-event` ever fires — making it impossible to
   // drive our own tab switcher from those shortcuts.
   template.push({
-    label: 'Window',
+    label: t('appMenu.window'),
     role: 'window',
     submenu: [
-      { role: 'minimize' },
-      { role: 'zoom' },
+      roleItem('minimize', t('appMenu.role.minimize'), localizeRoleLabels),
+      roleItem('zoom', t('appMenu.role.zoom'), localizeRoleLabels),
       ...(isMac
         ? [
             { type: 'separator' as const },
             ...shortcutMenuItems('window', shortcutSnapshot),
             { type: 'separator' as const },
-            { role: 'front' as const },
+            roleItem('front', t('appMenu.role.bringAllToFront'), localizeRoleLabels),
             { type: 'separator' as const },
-            { role: 'window' as const },
+            roleItem('window', t('appMenu.window'), localizeRoleLabels),
           ]
         : [
             // Non-Mac: do not let Electron bind Cmd/Ctrl+W to "Close
@@ -610,9 +747,16 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   if (helpItems.length) {
     // Explicit registry accelerator also handles AppKit's usual Cmd+? Help
     // chord when a native ContentView owns the first responder.
-    template.push({ label: 'Help', role: 'help', submenu: helpItems })
+    template.push({ label: t('appMenu.help'), role: 'help', submenu: helpItems })
   }
 
+  return template
+}
+
+export function installApplicationMenu(deps: ApplicationMenuDeps): void {
+  lastInstalledMenuDeps = deps
+  if (menuAcceleratorsSuspended) return
+  const template = buildApplicationMenuTemplate(deps)
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
   installDockMenu(deps)
 }

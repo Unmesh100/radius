@@ -4,6 +4,7 @@ import * as React from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
+import { isMacKeyboard } from '../../../packages/chat-core/src/composerKeybindings'
 import { ModelSelector } from '../../../packages/chat-ui/src/composer/ModelSelector'
 import { applyAgentHarnessModelPresentationPolicy } from '../../src/shared/agent-runtime/harness-model-presentation-policy'
 
@@ -87,7 +88,8 @@ it('applies revoked models and credential changes while holding additions until 
   const key = (key: string, extra = {}) => act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...extra })))
   try {
     render(models)
-    key('p', { metaKey: true })
+    // ⌘P on Mac keyboards, Ctrl+P elsewhere (jsdom on Linux CI reports a non-Mac platform).
+    key('p', isMacKeyboard() ? { metaKey: true } : { ctrlKey: true })
     expect(document.querySelector('#model-selector-dropdown')?.textContent).toContain('More Models')
     const added = { ...models[0], id: 'codex-bridge/Five', label: 'Five' }
     render([added, ...models])

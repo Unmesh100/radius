@@ -2330,7 +2330,9 @@ declare global {
         request: BrowserShellAuthDialogRequest,
       ) => Promise<BrowserShellAuthDialogResponse>
       dialogPlayground: {
-        // The internal-page shim supplies ownership through the trusted host.
+        // Merged view of two surfaces: the host preload requires the owner tab
+        // (DialogPlaygroundHostApi); the playground page omits it and the trusted
+        // host adds it (DialogPlaygroundPageApi). Both live in @shared/dialogs/playground.
         show: (request: DialogPlaygroundRequest & { ownerBrowserTabId?: number }) => Promise<DialogPlaygroundResult>
         cancel: (request?: { ownerBrowserTabId: number }) => Promise<boolean>
       }
@@ -2737,6 +2739,8 @@ declare global {
       }
 
       agentHarness: {
+        /** Host shell only; the eval task recorder calls it over CDP. Not forwarded to internal pages. */
+        getRecordingTransport: () => Promise<import('@shared/browser-harness/agent-harness-contracts').AgentHarnessRecordingTransport>
         createBrowserHarnessSession: (
           request?: AgentHarnessCreateSessionRequest,
         ) => Promise<AgentHarnessCreateSessionResponse>
@@ -2766,6 +2770,7 @@ declare global {
         passwordSignUp: (request: BrowserShellWorkOSAuthPasswordRequest) => Promise<BrowserShellWorkOSAuthPasswordResult>
         verifyEmail: (request: BrowserShellWorkOSAuthVerifyEmailRequest) => Promise<BrowserShellWorkOSAuthPasswordResult>
         signOut: () => Promise<BrowserShellWorkOSAuthActionResult>
+        restartToRecover: () => Promise<boolean>
         onChanged: (callback: (session: BrowserShellWorkOSAuthSession) => void) => () => void
       }
       isAgentHarnessEnabled: boolean

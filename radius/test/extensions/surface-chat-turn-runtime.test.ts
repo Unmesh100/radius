@@ -937,6 +937,7 @@ test('a live end supersedes an older resume and duplicate ends share one final d
   await flush()
   assert.equal(runtime.getSnapshot().isStreaming, false)
   assert.deepEqual(runtime.getSnapshot().end, COMPLETED_END)
+  assert.equal(runtime.getSnapshot().endedTurnId, 'turn-final')
   assert.equal(runtime.getSnapshot().agentRuns.length, 1)
   assert.equal(api.isSubscribed('turn-final'), false)
 })

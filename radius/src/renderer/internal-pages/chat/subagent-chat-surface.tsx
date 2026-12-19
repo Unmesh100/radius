@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Lock, Plus } from 'lucide-react'
 import { providerIcon } from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
-import { COMPOSER_FOCUS_HINT, useComposerFocusShortcut } from './chat-composer-focus'
+import { useComposerFocusShortcut } from './chat-composer-focus'
 import { connectPageFocus, pageFocus } from '../shared/page-focus'
 import { focusPageEditor } from '../shared/page-editor-focus'
 import type { SendSubagentMessage, SubagentDetail } from '@inspector/chat-core'
@@ -138,7 +138,6 @@ export function SubagentChatSurface({ conversationId, detail, send, style }: {
       groups: [{ id: provider, label: providerLabel, icon: providerIcon(provider), options: [model] }] },
     intelligence: effort ? { value: effort, options: [{ id: effort, label: formatSubagentModel(undefined, effort) }] } : false, speed: false, contextUsage: false, attachments: false,
     queue: false, promptHistory: false, shortcuts: undefined, showBranchDropdown: false,
-    focusHint: COMPOSER_FOCUS_HINT,
     editor: {
       onEditorReady: ref => {
         connectPageFocus()

@@ -21,6 +21,14 @@ type BatchInfo = {
 export interface GroupInterleavedOptions {
   /** Skip Bash tool items whose command arg is not yet populated */
   skipBashWithoutCommand?: boolean
+  /** Optional precomputed numeric key order map to avoid parsing `prefix-<n>` keys */
+  keyNumByKey?: ReadonlyMap<string, number>
+}
+
+export function parseItemKeyNum(key: string): number {
+  const dash = key.lastIndexOf('-')
+  const tail = dash >= 0 ? key.slice(dash + 1) : key
+  return Number.parseInt(tail || '0', 10)
 }
 
 /**
@@ -44,6 +52,7 @@ export function groupInterleavedBatches(
   options?: GroupInterleavedOptions,
 ): AgentEventItem[] {
   const grouped: AgentEventItem[] = []
+  const keyNumByKey = options?.keyNumByKey
 
   const allBatches: BatchInfo[] = []
   for (const [runId, batches] of batchesByRunId) {
@@ -56,7 +65,17 @@ export function groupInterleavedBatches(
   }
   allBatches.sort((a, b) => a.batch.startKeyNum - b.batch.startKeyNum)
 
-  const emittedBatches = new Set<string>()
+  const batchCount = allBatches.length
+  const emitted = new Uint8Array(batchCount)
+  let promotedByKey: Map<string, number[]> | null = null
+  for (let i = 0; i < batchCount; i++) {
+    const promoteKey = allBatches[i].batch.promoteBeforeKey
+    if (!promoteKey) continue
+    if (!promotedByKey) promotedByKey = new Map()
+    const list = promotedByKey.get(promoteKey)
+    if (list) list.push(i)
+    else promotedByKey.set(promoteKey, [i])
+  }
 
   const createInterleavedExplore = (info: BatchInfo): InterleavedExploreItem => {
     const { runId, batchIndex, batch } = info
@@ -75,33 +94,42 @@ export function groupInterleavedBatches(
     }
   }
 
+  // `allBatches` is sorted ascending by `startKeyNum`, so a monotonic cursor
+  // emits the exact same prefix of pending batches in O(M + B) instead of O(M * B).
+  // Even if a floating in-progress tool at the end of `items` has a lower keyNum
+  // than an earlier non-floating item, any batch with startKeyNum < that lower
+  // keyNum was already < the larger earlier keyNum and has already been emitted.
+  let nextPendingCursor = 0
   const emitPendingBatches = (beforeKeyNum: number) => {
-    for (const info of allBatches) {
-      const batchId = `${info.runId}-${info.batchIndex}`
-      if (emittedBatches.has(batchId)) continue
-      if (info.batch.startKeyNum < beforeKeyNum) {
-        emittedBatches.add(batchId)
-        grouped.push(createInterleavedExplore(info))
+    while (nextPendingCursor < batchCount) {
+      if (emitted[nextPendingCursor]) {
+        nextPendingCursor++
+        continue
       }
-    }
-  }
-
-  const emitPromotedBatches = (beforeKey: string) => {
-    for (const info of allBatches) {
-      if (info.batch.promoteBeforeKey !== beforeKey) continue
-      const batchId = `${info.runId}-${info.batchIndex}`
-      if (emittedBatches.has(batchId)) continue
-      emittedBatches.add(batchId)
+      const info = allBatches[nextPendingCursor]
+      if (info.batch.startKeyNum >= beforeKeyNum) break
+      emitted[nextPendingCursor] = 1
+      nextPendingCursor++
       grouped.push(createInterleavedExplore(info))
     }
   }
 
-  const getKeyNum = (key: string): number => {
-    const parts = key.split('-')
-    return parseInt(parts[parts.length - 1] ?? '0', 10)
+  const emitPromotedBatches = (beforeKey: string) => {
+    if (!promotedByKey) return
+    const indices = promotedByKey.get(beforeKey)
+    if (!indices) return
+    for (let i = 0; i < indices.length; i++) {
+      const idx = indices[i]
+      if (emitted[idx]) continue
+      emitted[idx] = 1
+      grouped.push(createInterleavedExplore(allBatches[idx]))
+    }
   }
 
-  for (const item of items) {
+  const getKeyNum = (key: string): number => keyNumByKey?.get(key) ?? parseItemKeyNum(key)
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
     if (item.kind === 'tool' && toolsInInterleaved.has(item.key)) {
       emitPendingBatches(getKeyNum(item.key))
       continue
@@ -125,11 +153,10 @@ export function groupInterleavedBatches(
     grouped.push(item)
   }
 
-  for (const info of allBatches) {
-    const batchId = `${info.runId}-${info.batchIndex}`
-    if (!emittedBatches.has(batchId)) {
-      emittedBatches.add(batchId)
-      grouped.push(createInterleavedExplore(info))
+  for (let i = nextPendingCursor; i < batchCount; i++) {
+    if (!emitted[i]) {
+      emitted[i] = 1
+      grouped.push(createInterleavedExplore(allBatches[i]))
     }
   }
 

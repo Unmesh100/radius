@@ -12,6 +12,7 @@ import type {
   BrowserShellExtensionActionContextMenuShowRequest,
   BrowserShellExtensionActionContextMenuShowResponse,
 } from '@shared/browser-extensions/action-contracts'
+import { t } from '@shared/i18n'
 import { createMacNativeSettingsBridge } from '@main/features/settings/native-settings-bridge'
 
 import { finiteNumberOrDefault } from './action-normalization'
@@ -88,6 +89,74 @@ export function showExtensionActionsMenu(
   }
 }
 
+export function buildExtensionActionContextMenuItems(
+  request: BrowserShellExtensionActionContextMenuShowRequest,
+  resolveAction: (
+    action: BrowserShellExtensionActionContextMenuAction | null,
+    selectedExtensionId?: string,
+  ) => void,
+): MenuItemConstructorOptions[] {
+  const extensionId = typeof request?.extensionId === 'string'
+    ? request.extensionId.trim()
+    : ''
+  const extensionName = contextMenuLabel(request?.extensionName, t('contextMenu.extension.fallbackName'))
+  const pinned = request?.pinned === true
+  const canInspectPopup = request?.canInspectPopup === true
+  const canReadSiteData = request?.canReadSiteData === true
+  const actionItems = normalizeMenuActions(request?.actions)
+
+  return [
+    {
+      label: extensionName,
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: pinned ? t('contextMenu.extension.unpinFromToolbar') : t('contextMenu.extension.pinToToolbar'),
+      click: () => resolveAction(pinned ? 'unpin' : 'pin', extensionId),
+    },
+    ...(actionItems.length > 0
+      ? [
+          {
+            label: t('contextMenu.extension.extensions'),
+            submenu: actionItems.map((item) => ({
+              label: contextMenuLabel(item.extensionName || item.title, item.extensionId),
+              type: 'checkbox' as const,
+              checked: item.pinned,
+              click: () => resolveAction(item.pinned ? 'unpin' : 'pin', item.extensionId),
+            })),
+          },
+        ]
+      : []),
+    { type: 'separator' },
+    {
+      label: canReadSiteData
+        ? t('contextMenu.extension.canReadSiteData')
+        : t('contextMenu.extension.cannotReadSiteData'),
+      enabled: false,
+    },
+    {
+      label: t('contextMenu.extension.removeFromRadius'),
+      click: () => resolveAction('remove', extensionId),
+    },
+    { type: 'separator' },
+    {
+      label: t('contextMenu.extension.manageExtension'),
+      click: () => resolveAction('manage', extensionId),
+    },
+    {
+      label: t('contextMenu.extension.viewWebPermissions'),
+      click: () => resolveAction('view-web-permissions', extensionId),
+    },
+    { type: 'separator' },
+    {
+      label: t('contextMenu.extension.inspectPopup'),
+      enabled: canInspectPopup,
+      click: () => resolveAction('inspect-popup', extensionId),
+    },
+  ]
+}
+
 export function showExtensionActionContextMenu(
   sourceWindow: BrowserWindow,
   request: BrowserShellExtensionActionContextMenuShowRequest,
@@ -95,11 +164,6 @@ export function showExtensionActionContextMenu(
   const extensionId = typeof request?.extensionId === 'string'
     ? request.extensionId.trim()
     : ''
-  const extensionName = contextMenuLabel(request?.extensionName, 'Extension')
-  const pinned = request?.pinned === true
-  const canInspectPopup = request?.canInspectPopup === true
-  const canReadSiteData = request?.canReadSiteData === true
-  const actionItems = normalizeMenuActions(request?.actions)
 
   return new Promise<BrowserShellExtensionActionContextMenuShowResponse>((resolve) => {
     let didResolve = false
@@ -114,56 +178,7 @@ export function showExtensionActionContextMenu(
         ...(action && selectedExtensionId ? { extensionId: selectedExtensionId } : {}),
       })
     }
-    const items: MenuItemConstructorOptions[] = [
-      {
-        label: extensionName,
-        enabled: false,
-      },
-      { type: 'separator' },
-      {
-        label: pinned ? 'Unpin from Toolbar' : 'Pin to Toolbar',
-        click: () => resolveAction(pinned ? 'unpin' : 'pin'),
-      },
-      ...(actionItems.length > 0
-        ? [
-            {
-              label: 'Extensions',
-              submenu: actionItems.map((item) => ({
-                label: contextMenuLabel(item.extensionName || item.title, item.extensionId),
-                type: 'checkbox' as const,
-                checked: item.pinned,
-                click: () => resolveAction(item.pinned ? 'unpin' : 'pin', item.extensionId),
-              })),
-            },
-          ]
-        : []),
-      { type: 'separator' },
-      {
-        label: canReadSiteData
-          ? "Can Read and Change Site's Data"
-          : "Can't Read or Change Site's Data",
-        enabled: false,
-      },
-      {
-        label: 'Remove from Radius',
-        click: () => resolveAction('remove'),
-      },
-      { type: 'separator' },
-      {
-        label: 'Manage Extension',
-        click: () => resolveAction('manage'),
-      },
-      {
-        label: 'View Web Permissions',
-        click: () => resolveAction('view-web-permissions'),
-      },
-      { type: 'separator' },
-      {
-        label: 'Inspect Popup',
-        enabled: canInspectPopup,
-        click: () => resolveAction('inspect-popup'),
-      },
-    ]
+    const items = buildExtensionActionContextMenuItems(request, resolveAction)
 
     const menu = Menu.buildFromTemplate(items)
     menu.popup({

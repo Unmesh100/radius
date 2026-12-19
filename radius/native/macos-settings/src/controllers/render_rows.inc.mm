@@ -404,6 +404,7 @@
         if (menuOptions.count > 0) {
           CGFloat popupWidth = MIN(210.0, MAX(132.0, innerWidth * 0.48));
           NSPopUpButton* popup = [[RadiusSettingsPopUpButton alloc] initWithFrame:NSMakeRect(rightEdge - popupWidth, centerY - 5.0, popupWidth, 26.0) pullsDown:NO];
+          popup.enabled = !row[@"enabled"] || [row[@"enabled"] boolValue];
           popup.target = self;
           popup.action = @selector(settingsPopupSelectionChanged:);
           popup.controlSize = NSControlSizeRegular;

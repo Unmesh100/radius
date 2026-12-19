@@ -1,8 +1,9 @@
 import type { NativeBrowserShellContextMenuRequest } from '../features/native-shell/native-browser-shell-bridge'
-import type { NativeBrowserShellIntent, NativeBrowserShellState } from '@shared/native-shell/contracts'
-import type { TabContextMenuAction, TabContextMenuActionItem } from '@shared/tabs/tab-context-menu'
 import type { BrowserWindowCommand } from '@shared/browser-runtime/window-session'
+import { t } from '@shared/i18n'
+import type { NativeBrowserShellIntent, NativeBrowserShellState } from '@shared/native-shell/contracts'
 import { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
+import type { TabContextMenuAction, TabContextMenuActionItem } from '@shared/tabs/tab-context-menu'
 
 /** Inexpensive browser command descriptions. Rich app menus are optional UI. */
 export function basicSectionMenu(state: NativeBrowserShellState,
@@ -13,7 +14,7 @@ export function basicSectionMenu(state: NativeBrowserShellState,
   return {
     appearance: state.dark ? 'dark' : 'light', sectionId: intent.sectionId,
     presentationTarget: 'native-shell-section', nativeAnchorPoint: intent.point,
-    items: [{ kind: 'action', action: 'create-worktree', label: 'New Worktree',
+    items: [{ kind: 'action', action: 'create-worktree', label: t('contextMenu.basicTab.newWorktree'),
       identifier: 'radius.context-menu.action.create-worktree', enabled: true }],
   }
 }
@@ -28,18 +29,26 @@ export function basicTabMenu(state: NativeBrowserShellState,
     appearance: state.dark ? 'dark' : 'light', tabId: tab.tabId,
     presentationTarget: 'native-shell-tab', nativeAnchorPoint: intent.point,
     items: [
-      action('reload-tab', 'Reload', 'arrow.clockwise'),
-      action('duplicate-tab', 'Duplicate'),
-      ...(!isChatComposerSurfaceUrl(tab.url) ? [action('rename-tab', 'Rename Tab')] : []),
-      { ...action('new-group-with-tab', 'New Group with Tab'),
+      action('reload-tab', t('contextMenu.basicTab.reload'), 'arrow.clockwise'),
+      action('duplicate-tab', t('contextMenu.basicTab.duplicate')),
+      ...(!isChatComposerSurfaceUrl(tab.url) ? [action('rename-tab', t('contextMenu.basicTab.renameTab'))] : []),
+      { ...action('new-group-with-tab', t('contextMenu.basicTab.newGroupWithTab')),
         enabled: !tab.pinned && !state.tabGroups.some(group => group.managed && group.tabIds.includes(tab.tabId)) },
       { kind: 'separator' },
-      action(tab.pinned ? 'unpin-tab' : 'pin-tab', tab.pinned ? 'Unpin' : 'Pin', tab.pinned ? 'pin.slash' : 'pin'),
-      action(tab.muted ? 'unmute-tab' : 'mute-tab', tab.muted ? 'Unmute' : 'Mute', tab.muted ? 'speaker.wave.2' : 'speaker.slash'),
+      action(
+        tab.pinned ? 'unpin-tab' : 'pin-tab',
+        tab.pinned ? t('contextMenu.basicTab.unpin') : t('contextMenu.basicTab.pin'),
+        tab.pinned ? 'pin.slash' : 'pin',
+      ),
+      action(
+        tab.muted ? 'unmute-tab' : 'mute-tab',
+        tab.muted ? t('contextMenu.basicTab.unmute') : t('contextMenu.basicTab.mute'),
+        tab.muted ? 'speaker.wave.2' : 'speaker.slash',
+      ),
       { kind: 'separator' },
-      action('close-tab', 'Close Tab', 'xmark'),
-      action('close-other-tabs', 'Close Other Tabs'),
-      action('close-tabs-to-right', 'Close Tabs to the Right'),
+      action('close-tab', t('contextMenu.basicTab.closeTab'), 'xmark'),
+      action('close-other-tabs', t('contextMenu.basicTab.closeOtherTabs')),
+      action('close-tabs-to-right', t('contextMenu.basicTab.closeTabsToRight')),
     ],
   }
 }
@@ -63,17 +72,21 @@ export function basicGroupMenu(state: NativeBrowserShellState,
   canRenameManagedProject = false): NativeBrowserShellContextMenuRequest {
   const group = state.tabGroups.find(group => group.id === intent.groupId)
   if (!group) throw Error('Context-menu group is no longer owned by this window')
+  const entries: ReadonlyArray<readonly [TabContextMenuAction, string]> = [
+    ['rename-group', t('contextMenu.basicTab.renameGroup')],
+    [
+      group.pinned ? 'unpin-group' : 'pin-group',
+      group.pinned ? t('contextMenu.basicTab.unpinGroup') : t('contextMenu.basicTab.pinGroup'),
+    ],
+    ['ungroup-group', t('contextMenu.basicTab.ungroup')],
+    ['close-other-tabs', t('contextMenu.basicTab.closeTabsOutsideGroup')],
+    ['close-tabs-to-right', t('contextMenu.basicTab.closeTabsToRightOfGroup')],
+    ['delete-group', t('contextMenu.basicTab.deleteGroup')],
+  ]
   return {
     appearance: state.dark ? 'dark' : 'light', groupId: intent.groupId,
     presentationTarget: 'native-shell-group', nativeAnchorPoint: intent.point,
-    items: ([
-      ['rename-group', 'Rename Group'],
-      [group.pinned ? 'unpin-group' : 'pin-group', group.pinned ? 'Unpin Group' : 'Pin Group'],
-      ['ungroup-group', 'Ungroup'],
-      ['close-other-tabs', 'Close Tabs Outside Group'],
-      ['close-tabs-to-right', 'Close Tabs to the Right of Group'],
-      ['delete-group', 'Delete Group'],
-    ] as const).map(([action, label]) => ({ kind: 'action', action, label,
+    items: entries.map(([action, label]) => ({ kind: 'action', action, label,
       identifier: `radius.context-menu.action.${action}`, enabled: action === 'rename-group'
         ? !group.managed || canRenameManagedProject
         : ['delete-group', 'pin-group', 'unpin-group', 'ungroup-group'].includes(action) ? !group.managed : group.tabIds.length > 0 })),

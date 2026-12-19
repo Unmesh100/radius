@@ -3,6 +3,7 @@ import * as React from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
+import type { PendingUserMessage } from '../../src/renderer/internal-pages/chat/pending-user-message-reconciliation'
 import type { ChatMessage } from '@inspector/contracts'
 import type { AgentRunEntry } from '@inspector/chat-core'
 import { createChatBootstrapSnapshot } from '../../src/renderer/internal-pages/chat/bootstrap-snapshot'
@@ -21,7 +22,7 @@ vi.mock('../../src/renderer/features/chat/input/browser-shell-image-attachments'
 
 const turns = {
   ensureRichTurns: vi.fn(), preloadLayoutPlans: vi.fn(),
-  isStreaming: true, agentRuns: [] as AgentRunEntry[], planProgress: [],
+  endedTurnId: null as string | null, isStreaming: true, agentRuns: [] as AgentRunEntry[], planProgress: [],
   viewportProjectionUnavailableTurnIndexes: [] as number[],
   viewportRenderManifestsByTurnIndex: new Map(), viewportLayoutPlansByTurnIndex: new Map(),
 }
@@ -45,7 +46,7 @@ it('skips settled message work on deltas and reconciles projections, retries and
   const bridge = {
     confirmedMessages, resolvedChatId: 'chat', snapshot: { session },
     firstChatSubmit: { finishStarting: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
-    setPendingUserMessages: vi.fn(), pendingUserMessages: [], isInternalChatPageVisible: true,
+    setPendingUserMessages: vi.fn(), pendingUserMessages: [] as PendingUserMessage[], isInternalChatPageVisible: true,
     pageContextBootstrap: {},
   }
   const composerState = { firstMessageSourceTopRef: { current: null }, setRecoveryRetryError: vi.fn() }
@@ -102,6 +103,11 @@ it('skips settled message work on deltas and reconciles projections, retries and
     expect(retry.surfaceAgentRuns).toEqual([rich, replacement])
     expect(retry.userMessageEntries.map(entry => entry.turnId)).toEqual(['prior', 'retry', 'prior', 'retry'])
     expect(retry.userMessageEntries[2].turnIndex).toBe(0)
+    bridge.pendingUserMessages = [{
+      clientMessageId: 'queue-steer-next', displayText: 'Next', delivery: 'steer', createdAt: 100, imageAttachments: [],
+    }]
+    const pending = await render(rich, replacement)
+    expect(pending.userMessageEntries.at(-1)).toMatchObject({ turnIndex: 1, text: 'Next' })
     const final = run(1, '', 'retry')
     const item = final.items[0]
     if (item.kind === 'assistant') item.isFinal = true
@@ -177,6 +183,40 @@ it('reuses settled rows on a final reply patch and invalidates them on viewport 
     receive({ route, session: { messageRevision: 'c', messageCount: 4,
       messagePatch: { baseRevision: 'b', start: 3, messages: [reply('')] } } })
     expect((await render()).visibleTranscriptAgentRuns).toHaveLength(1)
+  } finally {
+    await act(async () => root.unmount())
+    Object.assign(turns, saved)
+  }
+})
+
+it('releases the composer when the journal ends the turn named by a stale host snapshot', async () => {
+  const root = createRoot(document.createElement('div'))
+  const saved = { ...turns }
+  const session = { isStreaming: true, activeTurnId: 'remote' as string | null }
+  const bridge = {
+    confirmedMessages: [], resolvedChatId: 'chat', snapshot: { session },
+    firstChatSubmit: { finishStarting: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
+    setPendingUserMessages: vi.fn(), pendingUserMessages: [], isInternalChatPageVisible: true,
+    isStartingChat: false, pageContextBootstrap: {},
+  }
+  const composerState = { firstMessageSourceTopRef: { current: null }, setRecoveryRetryError: vi.fn() }
+  let streaming: boolean | undefined
+  function Probe() {
+    streaming = useChatHistory({ bridge, composerState } as unknown as Parameters<typeof useChatHistory>[0]).isStreaming
+    return null
+  }
+  const render = () => act(async () => root.render(<Probe />))
+  try {
+    turns.isStreaming = false
+    turns.endedTurnId = 'remote'
+    await render()
+    expect(streaming).toBe(false)
+    session.activeTurnId = null // The next send is accepted before it has a turn ID.
+    await render()
+    expect(streaming).toBe(true)
+    session.activeTurnId = 'next'
+    await render()
+    expect(streaming).toBe(true)
   } finally {
     await act(async () => root.unmount())
     Object.assign(turns, saved)

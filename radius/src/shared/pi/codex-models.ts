@@ -189,8 +189,8 @@ function rankForPiRuntimeModel(providerId: PiInferenceProviderId, modelId: strin
 
 function formatCompactCount(value: number | undefined): string | null {
   if (!Number.isFinite(value) || !value) return null
-  if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}M`
-  if (value >= 1_000) return `${Math.round(value / 1_000)}K`
+  if (value >= 1_000 && Math.round(value / 1_000) < 1_000) return `${Math.round(value / 1_000)}K`
+  if (value >= 1_000) return `${Math.round(value / 100_000) / 10}M`
   return String(value)
 }
 

@@ -12,8 +12,7 @@ import { isWorktreeWorkspace } from '@renderer/features/workspaces/lib/workspace
  *   - `ChatSurfaceLayout` fullscreen frame  (features/chat/components/chat-surface-layout.tsx)
  *   - the start-screen greeting              (use-chat-transcript.tsx `startScreenContent`)
  *   - the composer card + toolbar replicas  (packages/chat-ui/src/composer/ChatInput.tsx:
- *     plus button, model pill, speed toggle, effort indicator, ⌘E focus hint,
- *     send button)
+ *     plus button, model pill, speed toggle, effort indicator, send button)
  *   - the "Work in a project" control row   (use-chat-project.tsx `startComposerProjectControls`)
  *
  * Destination-specific branch and default-browser presentation come from the
@@ -55,12 +54,6 @@ const DEFAULT_INTERNAL_CHAT_ACCENT = '#8ddfba'
 
 // Mirrors the ChatInput default placeholder (packages/chat-ui/src/composer/ChatInput.tsx).
 const COMPOSER_PLACEHOLDER = 'Plan, @ for context, / for skills, ...'
-
-// Mirrors `focusHint` in use-chat-composer.tsx (composerController.focusHint). Shown while
-// the composer is empty and the guest document does not own keyboard focus —
-// the same condition ChatInput uses (its editor-focus event only fires once
-// the document has focus, and Cmd+T focuses the address bar in the chrome).
-const COMPOSER_FOCUS_HINT = '⌘E to focus'
 
 // Static replicas of the settled composer toolbar's runtime controls
 // (ModelSelector pill + speed toggle + thinking-level indicator in
@@ -269,14 +262,12 @@ function composerCardMarkup(presentationSeed?: BootRuntimePresentation | null, p
     + `<div class="flex flex-col">`
     + `<div class="flex flex-col gap-1">`
     + pageContextCardMarkup(pageContext)
-    + `<div data-radius-boot-composer-editor-row="" class="relative [&_.chat-input-scroll]:pr-24">`
-    + `<div data-radius-boot-composer-focus-hint="" aria-hidden="true" `
-    + `class="pointer-events-none absolute right-1 top-2.5 z-10 select-none whitespace-nowrap text-[11px] leading-4 text-[var(--chat-input-placeholder)]">${COMPOSER_FOCUS_HINT}</div>`
+    + `<div data-radius-boot-composer-editor-row="" class="relative">`
     + `<textarea data-radius-boot-composer-input="" rows="1" class="${COMPOSER_EDITOR_CLASS}" `
     + `style="min-height:${COMPOSER_BASE_HEIGHT_PX}px;max-height:${COMPOSER_MAX_HEIGHT_PX}px" `
     + `placeholder="${COMPOSER_PLACEHOLDER}" aria-label="Message" autocomplete="off" spellcheck="true"></textarea>`
     + `</div></div>`
-    + `<div class="overflow-visible transition-all duration-120 ease-in-out mt-1.5 max-h-10 opacity-100">`
+    + `<div class="overflow-visible transition-all duration-120 ease-in-out mt-1.5 opacity-100">`
     + `<div class="chat-input-toolbar flex items-center justify-between gap-3 px-0.5">`
     + `<div class="chat-input-toolbar-leading flex min-w-0 items-center gap-2">`
     + `<div class="-ml-1 shrink-0">`
@@ -365,37 +356,15 @@ function wireComposerTextarea(container: HTMLElement, initialComposerFocus: bool
   const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-radius-boot-composer-input]')
   if (!textarea) return
   const sendButton = container.querySelector<HTMLButtonElement>('button[data-radius-boot-composer-send]')
-  const editorRow = container.querySelector<HTMLElement>('[data-radius-boot-composer-editor-row]')
-  const focusHint = container.querySelector<HTMLElement>('[data-radius-boot-composer-focus-hint]')
-
-  const syncFocusHint = () => {
-    if (!focusHint) return
-    // Mirrors ChatInput's showFocusHint: hidden once the composer has real
-    // keyboard focus (guest document focused) or holds any text. Cmd+T leaves
-    // keyboard focus in the browser chrome's address bar, so the hint shows
-    // on the settled newtab frame.
-    const editorFocused = document.hasFocus() && document.activeElement === textarea
-    const show = !editorFocused && textarea.value.trim().length === 0
-    focusHint.style.display = show ? '' : 'none'
-    // ChatInput pads the editor under the hint ([&_.chat-input-scroll]:pr-24).
-    if (editorRow) {
-      editorRow.classList.toggle('[&_.chat-input-scroll]:pr-24', show)
-    }
-  }
 
   const syncAffordances = () => {
     // Auto-grow like the TipTap editor (base 32px, scrolls past the cap).
     textarea.style.height = 'auto'
     textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, COMPOSER_BASE_HEIGHT_PX), COMPOSER_MAX_HEIGHT_PX)}px`
     if (sendButton) sendButton.disabled = textarea.value.trim().length === 0
-    syncFocusHint()
   }
 
   textarea.addEventListener('input', syncAffordances)
-  textarea.addEventListener('focus', syncFocusHint)
-  textarea.addEventListener('blur', syncFocusHint)
-  window.addEventListener('focus', syncFocusHint)
-  window.addEventListener('blur', syncFocusHint)
   textarea.addEventListener('compositionstart', () => setPrelaunchComposerComposing(true))
   textarea.addEventListener('compositionend', () => setPrelaunchComposerComposing(false))
   textarea.addEventListener('keydown', (event) => {
@@ -419,14 +388,10 @@ function wireComposerTextarea(container: HTMLElement, initialComposerFocus: bool
     return document.activeElement === textarea
   })
   onPrelaunchBootShellDismiss(() => {
-    // These listeners retain the boot textarea after its container is removed.
-    // Only retire this shell's handlers; pageFocus may already own the editor.
-    window.removeEventListener('focus', syncFocusHint)
-    window.removeEventListener('blur', syncFocusHint)
+    // Only retire this shell's focus binding; pageFocus may already own the editor.
     unbindFocus()
   })
   if (initialComposerFocus) pageFocus.requestInitialComposerFocus()
-  syncFocusHint()
 }
 
 function syncBootShellInputFrameGeometry(container: HTMLElement): void {

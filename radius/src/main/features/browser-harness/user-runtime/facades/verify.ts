@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { BrowserOperationCanceledError } from '../../page-session/operation-scope.ts'
 
 import { isRegExpLike } from '../locators/descriptors.ts'
 import { descriptorTargetSummary } from '../action-trace.ts'
@@ -496,7 +497,7 @@ export function createVerifyFacade(options: VerifyFacadeOptions) {
 
   const checkpoint = async (input: CheckpointInput = {}) => {
     if (signal?.aborted) {
-      throw new Error('browser_run cell ended before this checkpoint ran; it was not recorded.')
+      throw new BrowserOperationCanceledError('browser_run cell ended before this checkpoint ran; it was not recorded.')
     }
     extendDeadline?.(CHECKPOINT_DEADLINE_BUDGET_MS)
     const claim = typeof input.claim === 'string' && input.claim.trim() ? input.claim.trim() : 'checkpoint'
@@ -518,7 +519,7 @@ export function createVerifyFacade(options: VerifyFacadeOptions) {
     )
 
     if (signal?.aborted) {
-      throw new Error('browser_run cell ended while this checkpoint was evaluating; it was not recorded. Re-run the checkpoint if it is still needed.')
+      throw new BrowserOperationCanceledError('browser_run cell ended while this checkpoint was evaluating; it was not recorded. Re-run the checkpoint if it is still needed.')
     }
 
     const observed = await compactObserve().catch(() => undefined)

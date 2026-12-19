@@ -1,9 +1,20 @@
 import type { BrowserShellUpdateState } from './contracts'
+import type { RadiusPlainTranslationKey } from '../i18n'
 import type { NativeSettingsInfoRowSnapshot, NativeSettingsSnapshot } from '../settings/contracts'
 
 export type NativeUpdateAction = 'check-for-updates' | 'download-update' | 'install-update'
 
-export type NativeUpdatePresentation = {
+export type NativeUpdateButtonTranslation =
+  | {
+      buttonLabelKey: RadiusPlainTranslationKey
+      buttonLabelParams?: undefined
+    }
+  | {
+      buttonLabelKey: 'appMenu.updates.downloadingUpdateProgress'
+      buttonLabelParams: { progress: number }
+    }
+
+export type NativeUpdatePresentation = NativeUpdateButtonTranslation & {
   action: NativeUpdateAction
   buttonLabel: string
   enabled: boolean
@@ -39,6 +50,7 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
   const base: NativeUpdatePresentation = {
     action: 'check-for-updates',
     buttonLabel: 'Check for Updates…',
+    buttonLabelKey: 'appMenu.updates.checkForUpdates',
     enabled: state.updateChecksEnabled,
     detail: '',
   }
@@ -46,13 +58,32 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
     return { ...base, detail: 'Updates are unavailable in this build.' }
   }
   if (state.status === 'checking' || state.status === 'downloading' || state.status === 'installing') {
-    const progress = typeof state.progress === 'number' && Number.isFinite(state.progress)
-      ? ` ${Math.round(Math.max(0, Math.min(100, state.progress)))}%`
-      : ''
+    const hasProgress = typeof state.progress === 'number' && Number.isFinite(state.progress)
+    const progressValue = hasProgress
+      ? Math.round(Math.max(0, Math.min(100, state.progress as number)))
+      : undefined
     const label = state.status === 'checking'
       ? 'Checking for Updates…'
-      : state.status === 'downloading' ? `Downloading Update${progress}…` : 'Installing Update…'
-    return { ...base, buttonLabel: label, enabled: false, detail: state.message ?? label }
+      : state.status === 'downloading'
+        ? `Downloading Update${progressValue !== undefined ? ` ${progressValue}%` : ''}…`
+        : 'Installing Update…'
+    const translation: NativeUpdateButtonTranslation = state.status === 'checking'
+      ? { buttonLabelKey: 'appMenu.updates.checkingForUpdates' }
+      : state.status === 'downloading'
+        ? (progressValue !== undefined
+            ? {
+                buttonLabelKey: 'appMenu.updates.downloadingUpdateProgress',
+                buttonLabelParams: { progress: progressValue },
+              }
+            : { buttonLabelKey: 'appMenu.updates.downloadingUpdate' })
+        : { buttonLabelKey: 'appMenu.updates.installingUpdate' }
+    return {
+      ...base,
+      buttonLabel: label,
+      ...translation,
+      enabled: false,
+      detail: state.message ?? label,
+    }
   }
   // Never offer an artifact from a previously selected channel.
   if (state.channel !== state.requestedChannel) return base
@@ -61,6 +92,7 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
       ...base,
       action: 'install-update',
       buttonLabel: 'Restart to Update',
+      buttonLabelKey: 'appMenu.updates.restartToUpdate',
       // A cancelled restart keeps canInstall=true. Do not replace the reason
       // supplied by the updater with generic download-ready copy.
       detail: (state.status === 'error' && state.error?.trim()) || state.message?.trim()
@@ -72,6 +104,9 @@ export function getNativeUpdatePresentation(state: BrowserShellUpdateState): Nat
       ...base,
       action: 'download-update',
       buttonLabel: state.status === 'error' ? 'Retry Update and Restart' : 'Update and Restart',
+      buttonLabelKey: state.status === 'error'
+        ? 'appMenu.updates.retryUpdateAndRestart'
+        : 'appMenu.updates.updateAndRestart',
       detail: state.status === 'error'
         ? state.error || state.message || 'The update failed. Try again.'
         : state.forceReason || (state.version ? `Version ${state.version} is available.` : 'A new version is available.'),
@@ -105,9 +140,10 @@ export const UPDATE_CHANNEL_ROW_ID = 'update-channel'
 // Main owns the channel list and its copy (this module cannot import it).
 // Update events only move the selection; a channel outside the list selects nothing.
 export function withUpdateChannelSelection(row: NativeSettingsInfoRowSnapshot, state: BrowserShellUpdateState): NativeSettingsInfoRowSnapshot {
-  const segmentOptions = row.segmentOptions?.map(option => ({ ...option, selected: option.id === state.requestedChannel }))
-  return { ...row, segmentOptions, enabled: getNativeUpdatePresentation(state).enabled,
-    description: segmentOptions?.find(option => option.selected)?.description ?? '' }
+  const menuOptions = row.menuOptions?.map(option => ({ ...option, selected: option.id === state.requestedChannel }))
+  const selected = menuOptions?.find(option => option.selected)
+  return { ...row, menuOptions, value: selected?.label ?? state.requestedChannel, enabled: getNativeUpdatePresentation(state).enabled,
+    description: selected?.description ?? '' }
 }
 
 // Progress must not rebuild Settings data or launch harness/auth probes.

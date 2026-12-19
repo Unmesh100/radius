@@ -63,7 +63,7 @@ final class RadiusEmptyPinnedDragLayoutTests: XCTestCase {
         tabs: (1...3).map { .init(tabId: $0, title: "Tab \($0)", active: $0 == 3) })
       let controller = RadiusNativeBrowserShellController(sourceView: host, state: state,
         intentDelivery: .legacyJSON { intents.append($0) },
-        motionCoordinator: .init(rowClock: clock), selectionAnimationClock: clock)
+        motionCoordinator: .init(rowClock: clock))
       controller.debugSetReducedMotion(reducedMotion)
       XCTAssertTrue(controller.attach())
       defer { controller.detach() }

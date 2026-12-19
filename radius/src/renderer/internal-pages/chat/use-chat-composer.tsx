@@ -4,7 +4,6 @@ import React from 'react'
 import { X } from 'lucide-react'
 import type { useChatPageDraft } from './use-chat-page-draft'
 import { focusPageEditor } from '../shared/page-editor-focus'
-import { COMPOSER_FOCUS_HINT } from './chat-composer-focus'
 import { connectPageFocus, pageFocus } from '../shared/page-focus'
 import {
   ChatComposerCore, type ChatComposerController,
@@ -289,7 +288,6 @@ export function useChatComposer({
     connectBanner: <AgentConnectBanner banner={agentConnectGate.banner} />,
     editor: editorFeature,
     shortcuts: undefined,
-    focusHint: COMPOSER_FOCUS_HINT,
     showBranchDropdown: false,
     branchLifecycleStatus: isWorktreeCreating
       ? 'loading'

@@ -1,4 +1,4 @@
-import { WRECKING_BALL_UPDATE_CHANNEL } from '../updates/channels.ts'
+import { ADE_UPDATE_CHANNEL, WRECKING_BALL_UPDATE_CHANNEL } from '../updates/channels.ts'
 
 export const RADIUS_BROWSER_APP_ID = 'radiusbrowser'
 export const RADIUS_BROWSER_SENTRY_DSN =
@@ -65,6 +65,7 @@ export function getRadiusBrowserSentryEnvironment(
   if (metadata.releaseLane?.trim() === 'development') return 'local'
   if (metadata.version?.includes('-nightly.')) return 'nightly'
   if (metadata.version?.includes(`-${WRECKING_BALL_UPDATE_CHANNEL}.`)) return WRECKING_BALL_UPDATE_CHANNEL
+  if (metadata.version?.includes(`-${ADE_UPDATE_CHANNEL}.`)) return ADE_UPDATE_CHANNEL
   const env = metadata.releaseChannel?.trim()
   if (env) return env
   return 'stable'

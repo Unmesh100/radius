@@ -60,7 +60,7 @@ test('alternate function-key labels match primary bindings after comparison norm
     const normalized = normalizeAcceleratorForCompare(accelerator, 'darwin')!
     const snapshot = {
       version: 1, platform: 'darwin', commands: [{
-        ...getShortcut('tabs.new'), accelerator, display: formatShortcutForDisplay(accelerator),
+        ...getShortcut('tabs.new'), accelerator, display: formatShortcutForDisplay(accelerator, 'darwin'),
         normalizedAlternateAccelerators: [normalized],
       }],
     } as BrowserKeybindingsSnapshot

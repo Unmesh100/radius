@@ -1,6 +1,6 @@
 import { releaseKitProduct } from '@sandbox-technologies/release-kit/desktop'
 // Relative: build/radius-build-metadata.ts loads this file outside the app's path aliases.
-import { WRECKING_BALL_UPDATE_CHANNEL } from '../../../shared/updates/channels.ts'
+import { ADE_UPDATE_CHANNEL, WRECKING_BALL_UPDATE_CHANNEL } from '../../../shared/updates/channels.ts'
 
 export const radiusReleaseKitProduct = releaseKitProduct({
   key: 'radiusbrowser',
@@ -12,6 +12,7 @@ export const radiusReleaseKitProduct = releaseKitProduct({
     stable: { public: true, requireConfirmation: true },
     nightly: { public: true },
     [WRECKING_BALL_UPDATE_CHANNEL]: { public: true },
+    [ADE_UPDATE_CHANNEL]: { public: true },
     internal: { public: false },
   },
 })

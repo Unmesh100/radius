@@ -315,7 +315,7 @@ import XCTest
     XCTAssertNil(fixture.ghost)
     let landed = fixture.row(1)
     XCTAssertEqual(landed.layer?.opacity, 1)
-    XCTAssertNotNil(fixture.controller.debugSelectionGlideFrame)
+    XCTAssertNotNil(fixture.controller.debugSelectionHighlightFrame)
     XCTAssertEqual(landed.layer?.zPosition, 1,
       "At z 0 the shared selection glass (z 0.5) paints over the row's icon and title")
   }

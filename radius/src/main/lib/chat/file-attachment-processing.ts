@@ -336,7 +336,7 @@ export async function prepareFileAttachmentsForAgent(
 function formatBytes(size: number | undefined): string | undefined {
   if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return undefined
   if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  if (Number((size / 1024).toFixed(1)) < 1024) return `${(size / 1024).toFixed(1)} KB`
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 

@@ -123,6 +123,12 @@ Official releases collect basic usage metrics and crash reports so we can catch 
 
 Source builds have telemetry and update checks off by default. To disable both in any build, set `RADIUS_TELEMETRY_DISABLED=1`.
 
+Usage metrics include how Radius was installed: the website download, the install script or Homebrew. The install script also reports whether an install it started succeeded, with the version and architecture and no identifier for you or your Mac. `RADIUS_TELEMETRY_DISABLED=1` turns that report off too:
+
+```bash
+curl -fsSL https://radiusbrowser.com/install.sh | RADIUS_TELEMETRY_DISABLED=1 sh
+```
+
 ## Roadmap
 
 | Platform | Status |

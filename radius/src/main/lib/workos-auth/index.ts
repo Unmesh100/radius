@@ -24,8 +24,10 @@ import {
   handleCallbackUrl,
   isWorkOSAuthCallbackUrl,
   isWorkOSAuthConfigured,
+  isWorkOSAuthSavedSignInUnreadable,
   passwordSignIn,
   passwordSignUp,
+  setWorkOSAuthStoreReadRecoveredListener,
   verifyEmail,
   WORKOS_AUTH_PROTOCOL,
   workOSAuthUserFacingErrorMessage,
@@ -68,6 +70,8 @@ export type WorkOSAuthWindowOptions = WorkOSAuthDebugContext & {
 
 type WorkOSAuthRuntime = {
   onChanged?: () => void
+  /** Quit and reopen Radius. Only called while the saved sign-in is unreadable. */
+  restartApp?: () => void
   openAuthWindow?: (
     authorizationUrl: string,
     options?: WorkOSAuthWindowOptions,
@@ -682,6 +686,22 @@ export function registerWorkOSAuthIpcHandlers(options: WorkOSAuthRuntime = {}): 
     passwordSignUp: passwordSignUpToWorkOSAuth,
     verifyEmail: verifyWorkOSAuthEmail,
     signOut: signOutOfWorkOSAuth,
+    restartToRecover: () => {
+      // The gate offers this only for an unreadable saved sign-in. Check here
+      // too, so no page can restart the browser for any other reason.
+      if (!runtime.restartApp || !isWorkOSAuthSavedSignInUnreadable()) return false
+      authDebug('restart-to-recover:requested')
+      runtime.restartApp()
+      return true
+    },
   }
+  // The gate fell back to the sign-in screen when the saved session could not
+  // be read. Once the keychain answers, tell every window so it lets the user
+  // back in without a restart or a fresh sign-in.
+  setWorkOSAuthStoreReadRecoveredListener(() => {
+    void emitWorkOSAuthChanged().catch((error) => {
+      authDebug('auth-changed:store-read-recovered:failed', describeActionError(error))
+    })
+  })
   registerWorkOSAuthIpcAdapters(handlers)
 }

@@ -18,7 +18,6 @@ import {
   parseNumstatFiles,
   parsePorcelainStatusFiles,
 } from './status-parsing.ts'
-export { openProjectGitFile } from './open-project-git-file-native.ts'
 
 export {
   parseGitBranchNames,
@@ -115,6 +114,7 @@ function failure(
   errorType: ProjectGitErrorType = 'git-command-failed',
   options: {
     isGitRepository?: boolean
+    worktreePath?: string
     conflictedPaths?: string[]
     changedFiles?: ProjectGitChangedFile[]
   } = {},
@@ -130,6 +130,7 @@ function failure(
     branches: [],
     error: message,
     errorType,
+    ...(options.worktreePath ? { worktreePath: options.worktreePath } : {}),
     ...(options.conflictedPaths ? { conflictedPaths: options.conflictedPaths } : {}),
     ...(options.changedFiles ? { changedFiles: options.changedFiles } : {}),
     ...(error instanceof GitCommandError ? { execOutput: error.output } : {}),
@@ -374,6 +375,16 @@ async function checkoutDirect(projectPath: string, branchName: string): Promise<
   try {
     await git(projectPath, ['checkout', branchName])
   } catch (error) {
+    // Resolve ownership from Git, independently of the wording or locale of stderr.
+    const worktrees = await git(projectPath, ['worktree', 'list', '--porcelain', '-z']).catch(() => null)
+    for (const record of worktrees?.stdout.split('\0\0') ?? []) {
+      const [header, ...fields] = record.split('\0')
+      if (!fields.includes(`branch refs/heads/${branchName}`) || fields.some(field => field.startsWith('prunable'))) continue
+      const worktreePath = header.slice('worktree '.length)
+      if (worktreePath !== projectPath && isDirectory(worktreePath)) {
+        return failure(projectPath, error, 'branch-in-other-worktree', { isGitRepository: true, worktreePath })
+      }
+    }
     return await checkoutFailure(projectPath, error)
   }
   return getProjectGitStatus(projectPath)

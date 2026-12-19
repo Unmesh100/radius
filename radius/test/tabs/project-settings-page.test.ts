@@ -28,7 +28,7 @@ const openButtonSource = readFileSync(
 test('project section menu opens the restorable project settings surface', () => {
   assert.match(
     menuModelSource,
-    /if \(request\.sectionId\) \{(?:(?!\} else if)[\s\S])*items\.push\(actionItem\('open-project-settings', 'Settings'\)\)/,
+    /if \(request\.sectionId\) \{(?:(?!\} else if)[\s\S])*items\.push\(actionItem\('open-project-settings', t\('contextMenu\.tab\.projectSettings'\)\)\)/,
     'project section menus should offer Settings as the open-project-settings action',
   )
   assert.match(sidebarSource, /result\.action === 'open-project-settings'/)

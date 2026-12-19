@@ -1,4 +1,4 @@
-import { ipcMain, webContents, type WebContents } from 'electron'
+import { ipcMain, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { SubagentStore } from '@main/lib/chat/subagent-store.ts'
 
@@ -6,7 +6,6 @@ import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime
 import {
   AGENT_HARNESS_CREATE_SESSION_CHANNEL,
   AGENT_HARNESS_RELEASE_SESSION_CHANNEL,
-  AGENT_HARNESS_RECORDING_GEOMETRY_CHANNEL,
   AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL,
   BROWSER_HARNESS_CONVERSATION_DISPOSED_CHANNEL,
   type AgentHarnessCreateSessionRequest,
@@ -17,7 +16,6 @@ import {
 } from '@shared/browser-harness/agent-harness-contracts'
 
 import { browserSessions } from '../session/index.ts'
-import { getBrowserPageSession } from '../page-session/index.ts'
 
 import {
   createBrowserHarnessControlLease,
@@ -81,12 +79,6 @@ export function registerAgentHarnessIpcHandlers(): void {
   ipcMain.handle(AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL, () => {
     if (!isAgentHarnessIpcEnabled()) throw new Error('Recording transport is disabled.')
     return ensureBrowserHarnessRpcStarted()
-  })
-  ipcMain.handle(AGENT_HARNESS_RECORDING_GEOMETRY_CHANNEL, (_event, targetId: unknown) => {
-    if (!isAgentHarnessIpcEnabled() || typeof targetId !== 'string' || !targetId) return null
-    const target = webContents.fromDevToolsTargetId(targetId)
-    if (!target || target.isDestroyed()) return null
-    return getBrowserPageSession(target).recordingGeometry
   })
   ipcMain.handle(
     AGENT_HARNESS_CREATE_SESSION_CHANNEL,

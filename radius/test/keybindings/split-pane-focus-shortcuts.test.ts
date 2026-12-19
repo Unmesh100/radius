@@ -19,7 +19,7 @@ for (const [id, direction, accelerator, display] of [
   test(`${id} exposes a remappable Mac shortcut in settings and View`, () => {
     const shortcut = getShortcut(id)!
     assert.equal(getDefaultShortcutAccelerator(id, 'darwin'), accelerator)
-    assert.equal(formatShortcutForDisplay(accelerator), display)
+    assert.equal(formatShortcutForDisplay(accelerator, 'darwin'), display)
     // Alt+arrows remain browser history navigation on other platforms.
     assert.equal(getDefaultShortcutAccelerator(id, 'win32'), null)
     assert.equal(getDefaultShortcutAccelerator(id, 'linux'), null)

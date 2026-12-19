@@ -193,6 +193,7 @@ export interface SurfaceChatTurns {
   viewportLayoutPlansByTurnIndex: ReadonlyMap<number, ChatTurnLayoutPlan>
   viewportProjectionUnavailableTurnIndexes: number[]
   isStreaming: boolean
+  endedTurnId: string | null
   end: BrowserShellChatEndPayload | null
 }
 
@@ -366,6 +367,7 @@ const EMPTY_SNAPSHOT: SurfaceChatTurns = {
   viewportLayoutPlansByTurnIndex: EMPTY_LAYOUT_PLANS,
   viewportProjectionUnavailableTurnIndexes: [],
   isStreaming: false,
+  endedTurnId: null,
   end: null,
 }
 
@@ -1520,6 +1522,7 @@ export class SurfaceChatTurnRuntime {
       prev.viewportLayoutPlansByTurnIndex === this.viewportLayoutPlansByTurnIndex &&
       prev.viewportProjectionUnavailableTurnIndexes === viewportProjectionUnavailableTurnIndexes &&
       prev.isStreaming === isStreaming &&
+      prev.endedTurnId === this.endedTurnId &&
       prev.end === this.end
     ) {
       return
@@ -1531,6 +1534,7 @@ export class SurfaceChatTurnRuntime {
       viewportLayoutPlansByTurnIndex: this.viewportLayoutPlansByTurnIndex,
       viewportProjectionUnavailableTurnIndexes,
       isStreaming,
+      endedTurnId: this.endedTurnId,
       end: this.end,
     })
   }

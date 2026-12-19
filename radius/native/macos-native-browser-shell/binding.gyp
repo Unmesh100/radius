@@ -96,7 +96,7 @@
             "src/swift/Sources/RadiusNativeTabs/RadiusNativeTabPrimitives.swift",
             "src/swift/Sources/RadiusNativeTabs/RadiusNativeTabFaviconView.swift",
             "src/swift/Sources/RadiusNativeTabs/RadiusNativeTabSelectionSurface.swift",
-            "src/swift/Sources/RadiusNativeTabs/RadiusNativeTabSelectionGlide.swift",
+            "src/swift/Sources/RadiusNativeTabs/RadiusNativeTabSelectionHighlight.swift",
             "src/swift/Sources/RadiusNativeTabs/RadiusNativeTabShortcutHints.swift",
             "src/swift/Sources/RadiusNativeTabs/RadiusNativeSpaces.swift",
             "src/swift/Sources/RadiusNativeTabs/RadiusNativeSidebarTooltips.swift",

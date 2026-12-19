@@ -38,8 +38,8 @@ export function formatStaleSessionAge(idleMinutes: number): string {
 }
 
 export function formatStaleSessionTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`
+  if (tokens >= 1_000 && Math.round(tokens / 1_000) < 1_000) return `${Math.round(tokens / 1_000)}k`
+  if (tokens >= 1_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
   return `${Math.max(0, Math.round(tokens))}`
 }
 

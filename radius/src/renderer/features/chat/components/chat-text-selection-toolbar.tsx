@@ -91,6 +91,10 @@ function readSelection(root: HTMLElement): ActiveSelection | null {
   return { text, range: range.cloneRange(), rect }
 }
 
+function selectionRectsEqual(a: SelectionRect, b: SelectionRect): boolean {
+  return a.left === b.left && a.top === b.top && a.bottom === b.bottom
+}
+
 function clearDocumentSelection(): void {
   window.getSelection()?.removeAllRanges()
 }
@@ -106,20 +110,51 @@ export function ChatTextSelectionToolbar({
   const draggingRef = React.useRef(false)
   const [selection, setSelection] = React.useState<ActiveSelection | null>(null)
   const [position, setPosition] = React.useState<{ left: number; top: number } | null>(null)
+  const selectionRectRef = React.useRef<SelectionRect | null>(null)
+  selectionRectRef.current = selection?.rect ?? null
+  const positionRef = React.useRef<{ left: number; top: number } | null>(null)
+  positionRef.current = position
+  const hasSideChatAction = Boolean(onAskInSideChat)
+
+  const cancelScheduledSelectionRead = React.useCallback(() => {
+    if (frameRef.current === null) return
+    window.cancelAnimationFrame(frameRef.current)
+    frameRef.current = null
+  }, [])
 
   const scheduleSelectionRead = React.useCallback(() => {
-    if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
+    cancelScheduledSelectionRead()
     frameRef.current = window.requestAnimationFrame(() => {
       frameRef.current = null
       const root = rootRef.current
       setSelection(root ? readSelection(root) : null)
     })
+  }, [cancelScheduledSelectionRead])
+
+  const updateToolbarPosition = React.useCallback((rect: SelectionRect) => {
+    const toolbar = toolbarRef.current
+    if (!toolbar) {
+      if (positionRef.current !== null) setPosition(null)
+      return
+    }
+    const toolbarRect = toolbar.getBoundingClientRect()
+    const nextPosition = positionChatTextSelectionToolbar(
+      rect,
+      { width: toolbarRect.width, height: toolbarRect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+    )
+    const current = positionRef.current
+    if (current && current.left === nextPosition.left && current.top === nextPosition.top) {
+      return
+    }
+    setPosition(nextPosition)
   }, [])
 
   React.useEffect(() => {
     const root = rootRef.current
     if (!root) return undefined
     const handlePointerDown = () => {
+      cancelScheduledSelectionRead()
       draggingRef.current = true
       setSelection(null)
     }
@@ -150,54 +185,69 @@ export function ChatTextSelectionToolbar({
       document.removeEventListener('pointerup', handlePointerUp)
       document.removeEventListener('pointercancel', handlePointerCancel)
       document.removeEventListener('selectionchange', dismissCollapsedSelection)
-      if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
+      cancelScheduledSelectionRead()
     }
-  }, [scheduleSelectionRead])
+  }, [cancelScheduledSelectionRead, scheduleSelectionRead])
+
+  const selectionRange = selection?.range ?? null
 
   React.useEffect(() => {
-    if (!selection) return undefined
+    if (!selectionRange) return undefined
+    let rectFrame: number | null = null
+    let pendingResize = false
     const updateRangeRect = () => {
+      rectFrame = null
+      const resized = pendingResize
+      pendingResize = false
       const root = rootRef.current
-      if (!root || !nodeInside(root, selection.range.commonAncestorContainer)) {
+      if (!root || selectionRange.collapsed || !nodeInside(root, selectionRange.commonAncestorContainer)) {
         setSelection(null)
         return
       }
-      const rect = firstVisibleRangeRect(selection.range)
+      const rect = firstVisibleRangeRect(selectionRange)
       if (!rect) {
         setSelection(null)
         return
       }
-      setSelection((current) => current ? { ...current, rect } : null)
+      if (selectionRectRef.current && selectionRectsEqual(selectionRectRef.current, rect)) {
+        if (resized) updateToolbarPosition(rect)
+        return
+      }
+      setSelection((current) => (
+        current && !selectionRectsEqual(current.rect, rect) ? { ...current, rect } : current
+      ))
     }
+    const scheduleRectUpdate = (fromResize: boolean) => {
+      if (fromResize) pendingResize = true
+      if (rectFrame !== null) return
+      rectFrame = window.requestAnimationFrame(updateRangeRect)
+    }
+    const handleResize = () => scheduleRectUpdate(true)
+    const handleScroll = () => scheduleRectUpdate(false)
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       clearDocumentSelection()
       setSelection(null)
     }
 
-    window.addEventListener('resize', updateRangeRect)
-    document.addEventListener('scroll', updateRangeRect, true)
+    window.addEventListener('resize', handleResize)
+    document.addEventListener('scroll', handleScroll, true)
     document.addEventListener('keydown', dismissOnEscape)
     return () => {
-      window.removeEventListener('resize', updateRangeRect)
-      document.removeEventListener('scroll', updateRangeRect, true)
+      window.removeEventListener('resize', handleResize)
+      document.removeEventListener('scroll', handleScroll, true)
       document.removeEventListener('keydown', dismissOnEscape)
+      if (rectFrame !== null) window.cancelAnimationFrame(rectFrame)
     }
-  }, [selection])
+  }, [selectionRange, updateToolbarPosition])
 
   React.useLayoutEffect(() => {
-    const toolbar = toolbarRef.current
-    if (!selection || !toolbar) {
-      setPosition(null)
+    if (!selection) {
+      if (positionRef.current !== null) setPosition(null)
       return
     }
-    const toolbarRect = toolbar.getBoundingClientRect()
-    setPosition(positionChatTextSelectionToolbar(
-      selection.rect,
-      { width: toolbarRect.width, height: toolbarRect.height },
-      { width: window.innerWidth, height: window.innerHeight },
-    ))
-  }, [selection])
+    updateToolbarPosition(selection.rect)
+  }, [selection, hasSideChatAction, updateToolbarPosition])
 
   const runAction = React.useCallback((action: (text: string) => void) => {
     if (!selection) return

@@ -2,9 +2,14 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, stable, wrecking-ball]
+    branches: [main, stable, wrecking-ball, ade]
   push:
-    branches: [main, stable, wrecking-ball]
+    branches: [main, stable, wrecking-ball, ade]
+  # The main-branch merge queue runs CI on main plus the queued pull requests
+  # before it merges them. The turnstile job runs only for pull_request, so a
+  # queue run skips test selection and runs every job on its default runner.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -51,6 +56,7 @@ jobs:
         run: |
           pnpm verify:terminal-engine
           pnpm check:native-shell-protocol
+          pnpm typecheck:browser-shell-contract
           pnpm generate:agent-harness-manifests
           pnpm build:radius-cli
           pnpm exec electron-vite build
@@ -93,12 +99,13 @@ jobs:
   # ESLint reads only source files, so it runs beside the build instead of after it.
   lint:
     name: ESLint
-    if: >-
-      !(github.event_name == 'pull_request' &&
+    needs: [turnstile]
+    if: |-
+      ${{ !cancelled() && (!(github.event_name == 'pull_request' &&
         github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
-        startsWith(github.head_ref, 'release-kit/version/'))
-    runs-on: ubuntu-24.04
+        startsWith(github.head_ref, 'release-kit/version/'))) && !contains(fromJSON(needs.turnstile.outputs.skip || '[]'), 'lint') }}
+    runs-on: ${{ fromJSON(needs.turnstile.outputs.runner || '{}')['lint'] || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -129,12 +136,13 @@ jobs:
       contents: read
       id-token: write
     name: Chat Surface Tests (Vitest)
-    if: >-
-      !(github.event_name == 'pull_request' &&
+    needs: [turnstile]
+    if: |-
+      ${{ !cancelled() && (!(github.event_name == 'pull_request' &&
         github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
-        startsWith(github.head_ref, 'release-kit/version/'))
-    runs-on: ubuntu-24.04
+        startsWith(github.head_ref, 'release-kit/version/'))) && !contains(fromJSON(needs.turnstile.outputs.skip || '[]'), 'chat-surface-tests') }}
+    runs-on: ${{ fromJSON(needs.turnstile.outputs.runner || '{}')['chat-surface-tests'] || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       RADIUS_TELEMETRY_DISABLED: '1'
@@ -174,11 +182,12 @@ jobs:
 
   radius-tests-linux:
     name: Radius Tests (Linux ${{ matrix.shard }}/4)
-    if: >-
-      !(github.event_name == 'pull_request' &&
+    needs: [turnstile]
+    if: |-
+      ${{ !cancelled() && (!(github.event_name == 'pull_request' &&
         github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
-        startsWith(github.head_ref, 'release-kit/version/'))
+        startsWith(github.head_ref, 'release-kit/version/'))) && !contains(fromJSON(needs.turnstile.outputs.skip || '[]'), 'radius-tests-linux') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -223,4 +232,17 @@ jobs:
           RADIUS_TEST_SHARD: ${{ matrix.shard }}/4
           ELECTRON_OVERRIDE_DIST_PATH: ${{ runner.temp }}/no-electron-on-linux
         run: node scripts/run-test-suites.mjs
-
+  turnstile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      TURNSTILE_GATE_DEADLINE_S: "150"
+    if: github.event_name == 'pull_request'
+    permissions:
+      id-token: write
+    outputs:
+      skip: ${{ steps.t.outputs.skip }}
+      runner: ${{ steps.t.outputs.runner }}
+    steps:
+      - id: t
+        uses: withturnstile/ci@9dbdbbd9f9218bfa237fcd5ae09d02b4000db59e # v1

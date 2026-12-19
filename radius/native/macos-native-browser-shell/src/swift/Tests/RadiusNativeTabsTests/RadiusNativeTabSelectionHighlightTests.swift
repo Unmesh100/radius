@@ -3,11 +3,10 @@ import XCTest
 @testable import RadiusNativeTabs
 
 @MainActor
-final class RadiusNativeTabSelectionGlideTests: XCTestCase {
+final class RadiusNativeTabSelectionHighlightTests: XCTestCase {
   private final class Canvas: NSView { override var isFlipped: Bool { true } }
-  private final class Time { var now: Double = 0 }
 
-  private func fixture(_ body: (RadiusNativeTabSelectionGlide, Time, RadiusRowAnimationClock, NSView, NSScrollView) throws -> Void) rethrows {
+  private func fixture(_ body: (RadiusNativeTabSelectionHighlight, NSView, NSScrollView) throws -> Void) rethrows {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 700),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -20,20 +19,17 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     document.wantsLayer = true
     scroll.documentView = document
     sidebar.addSubview(scroll)
-    let time = Time()
-    let clock = RadiusRowAnimationClock(now: { time.now }, automaticallyDriven: false)
-    let glide = RadiusNativeTabSelectionGlide(clock: clock)
-    glide.attach(sidebar: sidebar, document: document, scrollView: scroll)
-    defer { glide.detach() }
-    try body(glide, time, clock, sidebar, scroll)
+    let highlight = RadiusNativeTabSelectionHighlight()
+    highlight.attach(sidebar: sidebar, document: document, scrollView: scroll)
+    defer { highlight.detach() }
+    try body(highlight, sidebar, scroll)
     XCTAssertFalse(window.isVisible)
   }
 
-  private func select(_ glide: RadiusNativeTabSelectionGlide, _ id: String, y: CGFloat,
-    pinned: Bool = false, reduced: Bool = false) {
-    glide.select(id: id, frame: .init(x: 10, y: y, width: pinned ? 56 : 280, height: 34),
-      pinned: pinned, cornerRadius: pinned ? 10 : 12, dark: false, appearance: .radiusDefaults,
-      animated: true, reducedMotion: reduced)
+  private func select(_ highlight: RadiusNativeTabSelectionHighlight, _ id: String, y: CGFloat,
+    pinned: Bool = false) {
+    highlight.select(id: id, frame: .init(x: 10, y: y, width: pinned ? 56 : 280, height: 34),
+      pinned: pinned, cornerRadius: pinned ? 10 : 12, dark: false, appearance: .radiusDefaults)
   }
 
   func testLiveSelectionCompositeMatchesStandaloneNativeGlass() throws {
@@ -65,13 +61,13 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     rowFill.layer?.zPosition = 0.25
     document.addSubview(baseline)
     document.addSubview(rowFill)
-    let glide = RadiusNativeTabSelectionGlide()
-    glide.attach(sidebar: sidebar, document: document, scrollView: scroll)
-    glide.onPresentationChanged = { [weak glide] in
-      guard let glide else { return }
-      rowFill.excludeFill(under: glide.documentSurface, cornerRadius: glide.cornerRadius)
+    let highlight = RadiusNativeTabSelectionHighlight()
+    highlight.attach(sidebar: sidebar, document: document, scrollView: scroll)
+    highlight.onPresentationChanged = { [weak highlight] in
+      guard let highlight else { return }
+      rowFill.excludeFill(under: highlight.documentSurface, cornerRadius: highlight.cornerRadius)
     }
-    defer { glide.detach() }
+    defer { highlight.detach() }
     try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
     window.orderFront(nil)
     for dark in [false, true] {
@@ -80,8 +76,8 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
         : NSColor(srgbRed: 228.0/255, green: 228.0/255, blue: 228.0/255, alpha: 1)).cgColor
       baseline.configure(selected: true, dark: dark, cornerRadius: 12, appearance: .radiusDefaults, style: .selectedTab)
       rowFill.configure(selected: true, dark: dark, cornerRadius: 12, appearance: .radiusDefaults, components: .fill)
-      glide.select(id: "selected", frame: rowFill.frame, pinned: false, cornerRadius: 12,
-        dark: dark, appearance: .radiusDefaults, animated: false, reducedMotion: true)
+      highlight.select(id: "selected", frame: rowFill.frame, pinned: false, cornerRadius: 12,
+        dark: dark, appearance: .radiusDefaults)
       sidebar.layoutSubtreeIfNeeded()
       sidebar.displayIfNeeded()
       CATransaction.flush()
@@ -189,191 +185,109 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
   }
 
-  func testShortAndLongTripsHaveTheSameDeadlineAndProportionalSpeed() {
-    for distance: CGFloat in [34, 340] {
-      fixture { glide, time, clock, _, _ in
-        select(glide, "first", y: 120)
-        XCTAssertFalse(glide.isAnimating, "Initial selection snaps")
-        select(glide, "second", y: 120 + distance)
-        XCTAssertEqual(glide.frame.minY, 120, "Selection starts at the currently displayed glass")
-        time.now = 0.04; clock.advance()
-        XCTAssertEqual(glide.frame.minY, 120 + distance * 0.875, accuracy: 0.00001)
-        time.now = 0.079; clock.advance()
-        XCTAssertTrue(glide.isAnimating)
-        time.now = 0.08; clock.advance()
-        XCTAssertFalse(glide.isAnimating)
-        XCTAssertEqual(glide.frame.minY, 120 + distance)
-        XCTAssertEqual(clock.activeCount, 0)
-      }
-    }
-  }
-
-  func testRapidSwitchRetargetsWithoutJumpingAndRepeatedStateDoesNotRestart() {
-    fixture { glide, time, clock, _, _ in
-      select(glide, "first", y: 120)
-      select(glide, "second", y: 460)
-      time.now = 0.03; clock.advance()
-      let interrupted = glide.frame
-      select(glide, "third", y: 180)
-      XCTAssertEqual(glide.frame, interrupted)
-      time.now = 0.07; clock.advance()
-      let midway = glide.frame
-      select(glide, "third", y: 180)
-      XCTAssertEqual(glide.frame, midway)
-      glide.select(id: "third", frame: .init(x: 10, y: 180, width: 280, height: 34),
-        pinned: false, cornerRadius: 12, dark: true, appearance: .radiusDefaults,
-        animated: false, reducedMotion: false)
-      XCTAssertTrue(glide.isAnimating, "Unanimated metadata updates must not cut a switch short")
-      time.now = 0.11; clock.advance()
-      XCTAssertFalse(glide.isAnimating)
-      XCTAssertEqual(glide.frame.minY, 180)
-    }
-  }
-
-  func testHoverExclusionFollowsPartialCoverageRetargetingAndClear() throws {
-    try fixture { glide, time, clock, _, scroll in
+  func testHoverExclusionFollowsImmediateSelectionAndClear() throws {
+    try fixture { highlight, _, scroll in
       let hover = RadiusNativeTabSelectionSurface(frame: .init(x: 10, y: 120, width: 280, height: 34))
       try XCTUnwrap(scroll.documentView).addSubview(hover)
       hover.configure(selected: true, dark: false, cornerRadius: 12,
         appearance: .radiusDefaults, components: .fill)
       hover.layoutSubtreeIfNeeded()
       let fill = try XCTUnwrap(hover.layer?.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
-      glide.onPresentationChanged = { [weak glide] in
-        guard let glide else { return }
-        hover.excludeFill(under: glide.documentSurface, cornerRadius: glide.cornerRadius)
+      highlight.onPresentationChanged = { [weak highlight] in
+        guard let highlight else { return }
+        hover.excludeFill(under: highlight.documentSurface, cornerRadius: highlight.cornerRadius)
       }
-      select(glide, "source", y: 120)
-      select(glide, "destination", y: 220)
-      XCTAssertNil(fill.mask, "The distant destination keeps its entire hover fill")
-      time.now = 0.04; clock.advance()
-      let partial = try XCTUnwrap((fill.mask as? CAShapeLayer)?.path)
-      XCTAssertFalse(partial.contains(.init(x: 140, y: 5), using: .evenOdd))
-      XCTAssertTrue(partial.contains(.init(x: 140, y: 30), using: .evenOdd),
-        "Hover remains visible below the advancing selection edge")
-      select(glide, "source", y: 120)
-      XCTAssertEqual((fill.mask as? CAShapeLayer)?.path, partial,
-        "Retargeting preserves the currently displayed footprint")
-      time.now = 0.12; clock.advance()
-      XCTAssertNil(fill.mask, "A departing selection restores the entire hover fill")
-      select(glide, "destination", y: 220, reduced: true)
+      select(highlight, "source", y: 120)
+      XCTAssertNil(fill.mask)
+      select(highlight, "destination", y: 220)
       let landed = try XCTUnwrap((fill.mask as? CAShapeLayer)?.path)
       XCTAssertFalse(landed.contains(.init(x: 140, y: 17), using: .evenOdd),
         "The landed selection replaces the hover without stacking translucent fills")
-      glide.clear()
+      highlight.clear()
       XCTAssertNil(fill.mask, "Clearing selection must not leave a hole in hover")
     }
   }
 
   func testPinnedCrossingUsesComplementaryClipsAndNoHitTargets() throws {
-    try fixture { glide, time, clock, sidebar, scroll in
-      select(glide, "pinned", y: 54, pinned: true)
-      XCTAssertTrue(glide.documentSurface.isHidden)
-      XCTAssertFalse(glide.pinnedSurface.superview!.isHidden)
-      select(glide, "normal", y: 150)
-      XCTAssertFalse(glide.documentSurface.isHidden)
-      XCTAssertFalse(glide.pinnedSurface.superview!.isHidden)
-      time.now = 0.02; clock.advance()
-      let pinnedFrame = glide.pinnedSurface.convert(glide.pinnedSurface.bounds, to: sidebar)
-      let normalFrame = glide.documentSurface.convert(glide.documentSurface.bounds, to: sidebar)
+    try fixture { highlight, sidebar, scroll in
+      select(highlight, "pinned", y: 54, pinned: true)
+      XCTAssertTrue(highlight.documentSurface.isHidden)
+      XCTAssertFalse(highlight.pinnedSurface.superview!.isHidden)
+      select(highlight, "normal", y: 150)
+      XCTAssertFalse(highlight.documentSurface.isHidden)
+      XCTAssertTrue(highlight.pinnedSurface.superview!.isHidden)
+      let pinnedFrame = highlight.pinnedSurface.convert(highlight.pinnedSurface.bounds, to: sidebar)
+      let normalFrame = highlight.documentSurface.convert(highlight.documentSurface.bounds, to: sidebar)
       XCTAssertEqual(pinnedFrame, normalFrame, "Two clip spaces, one logical rectangle")
-      XCTAssertNil(glide.pinnedSurface.debugFillColors)
-      XCTAssertNil(glide.documentSurface.debugFillColors)
-      let pinnedGlass = try XCTUnwrap(glide.pinnedSurface.glassView)
-      let documentGlass = try XCTUnwrap(glide.documentSurface.glassView)
+      XCTAssertNil(highlight.pinnedSurface.debugFillColors)
+      XCTAssertNil(highlight.documentSurface.debugFillColors)
+      let pinnedGlass = try XCTUnwrap(highlight.pinnedSurface.glassView)
+      let documentGlass = try XCTUnwrap(highlight.documentSurface.glassView)
       XCTAssertFalse(pinnedGlass.isHidden)
       XCTAssertFalse(documentGlass.isHidden)
       XCTAssertEqual(pinnedGlass.cornerRadius, documentGlass.cornerRadius,
-        "Both projections carry the same native material geometry throughout the crossing")
-      XCTAssertGreaterThan(try XCTUnwrap(glide.documentSurface.layer?.zPosition), 0.25)
-      XCTAssertEqual(glide.pinnedSurface.superview!.frame.maxY, scroll.frame.minY)
-      XCTAssertNil(glide.pinnedSurface.hitTest(.zero))
-      XCTAssertNil(glide.documentSurface.hitTest(.zero))
-      XCTAssertNil(glide.pinnedSurface.superview!.hitTest(.zero))
-      XCTAssertFalse(glide.documentSurface.isAccessibilityElement())
-      time.now = 0.08; clock.advance()
-      XCTAssertTrue(glide.pinnedSurface.superview!.isHidden)
-      XCTAssertEqual(glide.documentSurface.layer?.zPosition, 0.5)
-      XCTAssertEqual(try XCTUnwrap(glide.documentSurface.layer?.sublayers?.compactMap { $0 as? CAGradientLayer }.first).cornerRadius, 12)
+        "Both projections use the selected row’s corner radius")
+      XCTAssertGreaterThan(try XCTUnwrap(highlight.documentSurface.layer?.zPosition), 0.25)
+      XCTAssertEqual(highlight.pinnedSurface.superview!.frame.maxY, scroll.frame.minY)
+      XCTAssertNil(highlight.pinnedSurface.hitTest(.zero))
+      XCTAssertNil(highlight.documentSurface.hitTest(.zero))
+      XCTAssertNil(highlight.pinnedSurface.superview!.hitTest(.zero))
+      XCTAssertFalse(highlight.documentSurface.isAccessibilityElement())
+      XCTAssertTrue(highlight.pinnedSurface.superview!.isHidden)
+      XCTAssertEqual(highlight.documentSurface.layer?.zPosition, 0.5)
+      XCTAssertEqual(try XCTUnwrap(highlight.documentSurface.layer?.sublayers?.compactMap { $0 as? CAGradientLayer }.first).cornerRadius, 12)
     }
   }
 
   func testScrollingAndResizeTrackWithoutStartingAnotherAnimation() {
-    fixture { glide, time, clock, sidebar, scroll in
-      select(glide, "normal", y: 320)
+    fixture { highlight, sidebar, scroll in
+      select(highlight, "normal", y: 320)
       scroll.contentView.scroll(to: .init(x: 0, y: 180))
-      glide.track(frame: .init(x: 10, y: 140, width: 220, height: 34))
-      XCTAssertEqual(glide.frame.minY, 140)
-      XCTAssertEqual(glide.frame.width, 220)
-      XCTAssertFalse(glide.isAnimating)
-      XCTAssertEqual(glide.documentSurface.convert(glide.documentSurface.bounds, to: sidebar), glide.frame)
-      XCTAssertTrue(glide.pinnedSurface.superview!.isHidden)
-      select(glide, "next", y: 340)
-      time.now = 0.04; clock.advance()
-      let midway = glide.frame
-      glide.track(frame: .init(x: 10, y: 320, width: 280, height: 34))
-      XCTAssertEqual(glide.frame.minY, midway.minY - 20)
-      time.now = 0.08; clock.advance()
-      XCTAssertEqual(glide.frame.minY, 320)
-      XCTAssertFalse(glide.isAnimating)
-    }
-  }
-
-  func testInterruptingACrossClipTripKeepsBothProjectionsUntilLanding() {
-    fixture { glide, time, clock, _, _ in
-      select(glide, "pin", y: 54, pinned: true)
-      select(glide, "normal", y: 460)
-      time.now = 0.01; clock.advance()
-      let frame = glide.frame
-      select(glide, "other-normal", y: 150)
-      XCTAssertEqual(glide.frame, frame)
-      XCTAssertFalse(glide.pinnedSurface.superview!.isHidden)
-      XCTAssertFalse(glide.documentSurface.isHidden)
-      time.now = 0.09; clock.advance()
-      XCTAssertTrue(glide.pinnedSurface.superview!.isHidden)
-      XCTAssertFalse(glide.documentSurface.isHidden)
+      highlight.track(frame: .init(x: 10, y: 140, width: 220, height: 34))
+      XCTAssertEqual(highlight.frame.minY, 140)
+      XCTAssertEqual(highlight.frame.width, 220)
+      XCTAssertEqual(highlight.documentSurface.convert(highlight.documentSurface.bounds, to: sidebar), highlight.frame)
+      XCTAssertTrue(highlight.pinnedSurface.superview!.isHidden)
+      select(highlight, "next", y: 340)
+      XCTAssertEqual(highlight.frame.minY, 340)
+      highlight.track(frame: .init(x: 10, y: 320, width: 280, height: 34))
+      XCTAssertEqual(highlight.frame.minY, 320)
     }
   }
 
   func testPinningTheSelectedSlotUpdatesItsClipWithoutChangingIdentity() {
-    fixture { glide, _, _, _, _ in
-      select(glide, "same-slot", y: 320)
-      select(glide, "same-slot", y: 54, pinned: true, reduced: true)
-      XCTAssertTrue(glide.documentSurface.isHidden)
-      XCTAssertFalse(glide.pinnedSurface.superview!.isHidden)
-      XCTAssertEqual(glide.frame.width, 56)
-      select(glide, "same-slot", y: 320, reduced: true)
-      XCTAssertFalse(glide.documentSurface.isHidden)
-      XCTAssertTrue(glide.pinnedSurface.superview!.isHidden)
-      XCTAssertEqual(glide.frame.width, 280)
+    fixture { highlight, _, _ in
+      select(highlight, "same-slot", y: 320)
+      select(highlight, "same-slot", y: 54, pinned: true)
+      XCTAssertTrue(highlight.documentSurface.isHidden)
+      XCTAssertFalse(highlight.pinnedSurface.superview!.isHidden)
+      XCTAssertEqual(highlight.frame.width, 56)
+      select(highlight, "same-slot", y: 320)
+      XCTAssertFalse(highlight.documentSurface.isHidden)
+      XCTAssertTrue(highlight.pinnedSurface.superview!.isHidden)
+      XCTAssertEqual(highlight.frame.width, 280)
     }
   }
 
-  func testReducedMotionClearAndDetachLeaveNoAnimationBehind() {
-    fixture { glide, time, clock, _, _ in
-      select(glide, "first", y: 120)
-      select(glide, "second", y: 460)
-      time.now = 0.02; clock.advance()
-      select(glide, "second", y: 460, reduced: true)
-      XCTAssertEqual(glide.frame.minY, 460)
-      XCTAssertEqual(clock.activeCount, 0)
-      select(glide, "third", y: 120)
-      glide.clear()
-      XCTAssertNil(glide.selectedID)
-      XCTAssertTrue(glide.documentSurface.isHidden)
-      XCTAssertTrue(glide.pinnedSurface.superview!.isHidden)
-      XCTAssertEqual(clock.activeCount, 0)
-      select(glide, "fourth", y: 300)
-      XCTAssertFalse(glide.isAnimating)
-      select(glide, "fifth", y: 180)
-      glide.detach()
-      XCTAssertEqual(clock.activeCount, 0)
-      XCTAssertNil(glide.documentSurface.superview)
-      XCTAssertNil(glide.pinnedSurface.superview?.superview)
+  func testClearAndDetachRemoveSelection() {
+    fixture { highlight, _, _ in
+      select(highlight, "first", y: 120)
+      select(highlight, "second", y: 460)
+      XCTAssertEqual(highlight.frame.minY, 460)
+      select(highlight, "third", y: 120)
+      highlight.clear()
+      XCTAssertNil(highlight.selectedID)
+      XCTAssertTrue(highlight.documentSurface.isHidden)
+      XCTAssertTrue(highlight.pinnedSurface.superview!.isHidden)
+      select(highlight, "fourth", y: 300)
+      highlight.detach()
+      XCTAssertNil(highlight.documentSurface.superview)
+      XCTAssertNil(highlight.pinnedSurface.superview?.superview)
     }
   }
 
   func testProductionRowBackgroundStaysBelowGlassAndIsRemovedWithItsRow() throws {
-    try fixture { _, _, _, sidebar, _ in
+    try fixture { _, sidebar, _ in
       let row = RadiusNativeTabRowView(item: .init(id: "pinned", kind: .pinnedTab,
         tabIds: [1], groupId: nil, title: "Pin", active: true, pinned: true, collapsed: false,
         frame: .init(x: 10, y: 40, width: 56, height: 34)))
@@ -386,7 +300,7 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
       XCTAssertEqual(background.frame, row.frame)
       XCTAssertEqual(background.layer?.zPosition, 0.25)
       XCTAssertEqual(try XCTUnwrap(background.layer?.sublayers).filter { !$0.isHidden }.count, 1,
-        "The row owns the hover fill; the glide owns the complete selection surface")
+        "The row owns the hover fill; the highlight owns the complete selection surface")
       XCTAssertTrue(row.isAccessibilitySelected(), "Semantic selection does not wait for animation")
       row.frame.origin.y += 40
       XCTAssertEqual(background.frame, row.frame)
@@ -405,9 +319,7 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     }
   }
 
-  func testControllerPreservesHoverUntilSelectionGlidesIntoPlaceWithoutMovingRows() throws {
-    let time = Time()
-    let clock = RadiusRowAnimationClock(now: { time.now }, automaticallyDriven: false)
+  func testClickSnapsSelectionToTheRowWithoutMovingRows() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1000, height: 760),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -424,12 +336,12 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     }
     let controller = RadiusNativeBrowserShellController(sourceView: source,
       state: state(1, revision: 1), intentDelivery: .legacyJSON { _ in },
-      sidebarPreferenceStore: .init(defaults: defaults), selectionAnimationClock: clock)
+      sidebarPreferenceStore: .init(defaults: defaults))
     controller.debugSetReducedMotion(false)
     XCTAssertTrue(controller.attach())
     defer { controller.detach() }
     root.layoutSubtreeIfNeeded()
-    let original = try XCTUnwrap(controller.debugSelectionGlideFrame)
+    let original = try XCTUnwrap(controller.debugSelectionHighlightFrame)
     let scene = RadiusSidebarSceneBuilder.build(state: state(10, revision: 2), style: .sidebarBrowser)
     let last = try XCTUnwrap(scene.rows.first { $0.tabIds == [10] })
     let lastFrame = controller.debugRowFrameInRoot(for: last.id)
@@ -450,23 +362,11 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     controller.update(state: state(10, revision: 2), animated: true)
     root.layoutSubtreeIfNeeded()
     XCTAssertEqual(controller.state.activeTabId, 10)
-    XCTAssertEqual(controller.debugSelectionGlideFrame, original)
-    XCTAssertTrue(controller.debugSelectionGlideAnimating)
-    XCTAssertEqual(lastRow.debugBackgroundFillColors, hoverColors,
-      "Native selection must not clear hover before the glass arrives")
+    XCTAssertNotEqual(controller.debugSelectionHighlightFrame, original)
     let selection = try XCTUnwrap(descendants(root).first {
       $0.identifier?.rawValue == "radius.tab.selection-glide.document"
     })
     let destination = lastRow.selectionFrame(in: try XCTUnwrap(selection.superview))
-    XCTAssertNotEqual(selection.frame, destination)
-    XCTAssertFalse(selection.isHidden)
-    XCTAssertEqual(selection.alphaValue, 1)
-    XCTAssertEqual(controller.debugRowFrameInRoot(for: last.id), lastFrame)
-    time.now = 0.04; clock.advance()
-    XCTAssertNotEqual(controller.debugSelectionGlideFrame, original)
-    XCTAssertEqual(lastRow.debugBackgroundFillColors, hoverColors)
-    time.now = 0.08; clock.advance()
-    XCTAssertFalse(controller.debugSelectionGlideAnimating)
     XCTAssertEqual(selection.frame, destination)
     XCTAssertEqual(lastRow.debugBackgroundFillColors, hoverColors,
       "The landed selection must have exactly the hover fill")
@@ -476,6 +376,5 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
       "Native glass replaces covered hover pixels without another painted fill")
     XCTAssertEqual(controller.debugRowFrameInRoot(for: last.id), lastFrame)
     controller.detach()
-    XCTAssertEqual(clock.activeCount, 0)
   }
 }

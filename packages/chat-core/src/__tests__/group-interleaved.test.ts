@@ -143,4 +143,39 @@ describe('groupInterleavedBatches', () => {
 
     expect(kinds).toEqual(['assistant', 'interleaved-explore'])
   })
+
+  it('preserves ordering with floating trailing tools, promotions, and keyNumByKey', () => {
+    const batch0 = makeBatch({ startKeyNum: 0 })
+    const batch1 = makeBatch({ startKeyNum: 6, promoteBeforeKey: 'assistant-3' })
+    const batch2 = makeBatch({ startKeyNum: 8 })
+    const batchesByRunId = new Map([['run-1', [batch0, batch1, batch2]]])
+    // Trailing tool-2 simulates a floating in-progress tool with a lower keyNum
+    // than earlier completed items.
+    const items: AgentEventItem[] = [
+      makeAssistant('assistant-3'),
+      makeAssistant('assistant-9'),
+      makeTool('tool-2', { toolName: 'Bash', command: 'pnpm test' }),
+    ]
+    const keyNumByKey = new Map<string, number>([
+      ['assistant-3', 3],
+      ['assistant-9', 9],
+      ['tool-2', 2],
+    ])
+
+    const withoutMap = groupInterleavedBatches(items, batchesByRunId, new Set(), { skipBashWithoutCommand: true })
+    const withMap = groupInterleavedBatches(items, batchesByRunId, new Set(), {
+      skipBashWithoutCommand: true,
+      keyNumByKey,
+    })
+
+    expect(withMap).toEqual(withoutMap)
+    expect(withMap.map((item) => item.key)).toEqual([
+      'interleaved-explore-run-1-0',
+      'interleaved-explore-run-1-1',
+      'assistant-3',
+      'interleaved-explore-run-1-2',
+      'assistant-9',
+      'tool-2',
+    ])
+  })
 })

@@ -6,14 +6,14 @@ import { fileURLToPath } from 'node:url'
 export const EXPECTED_BOT_LOGIN = 'releasekit-cloud[bot]'
 export const ALLOWED_COMMITTER_LOGINS = new Set(['web-flow', EXPECTED_BOT_LOGIN])
 // Base branch -> the prerelease label its versions carry (null: final X.Y.Z only).
-const BRANCH_PRERELEASE_LABEL = new Map([['main', 'nightly'], ['stable', null], ['wrecking-ball', 'wrecking-ball']])
+const BRANCH_PRERELEASE_LABEL = new Map([['main', 'nightly'], ['stable', null], ['wrecking-ball', 'wrecking-ball'], ['ade', 'ade']])
 export const ALLOWED_BASE_BRANCHES = new Set(BRANCH_PRERELEASE_LABEL.keys())
 export const ALLOWED_FILE_PATH = 'radius/package.json'
 export const REQUIRED_CHECK_NAME = 'Verify ReleaseKit Version Bump'
 
-const BRANCH_RE = /^release-kit\/version\/(main|stable|wrecking-ball)\/([^/]+)\/([0-9a-f]{12})$/
+const BRANCH_RE = /^release-kit\/version\/(main|stable|wrecking-ball|ade)\/([^/]+)\/([0-9a-f]{12})$/
 const CORE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const PRERELEASE_RE = /^(nightly|wrecking-ball)\.(0|[1-9]\d*)$/
+const PRERELEASE_RE = /^(nightly|wrecking-ball|ade)\.(0|[1-9]\d*)$/
 
 // Split at the first hyphen only: a prerelease label may itself contain one.
 function parseSemver(version) {

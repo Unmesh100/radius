@@ -94,7 +94,14 @@ function assertSafeArchive(archivePath) {
   if (verbose.split('\n').some((line) => /^[lh]/u.test(line))) throw new Error(`${path.basename(archivePath)} contains a link entry`)
 }
 
-export async function stageAmikaRuntime({ root = radiusRoot, fetchImpl = fetch, log = console.log } = {}) {
+export async function stageAmikaRuntime({ root = radiusRoot, fetchImpl = fetch, log = console.log, platform = process.platform } = {}) {
+  if (platform !== 'darwin') {
+    // Amika publishes macOS builds only, and the staging needs /usr/bin/tar.
+    // Leave an empty folder so electron-builder's extraResources entry resolves.
+    mkdirSync(path.join(root, 'resources', 'amika'), { recursive: true })
+    log(`[stage-amika-runtime] skipped: no Amika builds for ${platform}`)
+    return false
+  }
   const manifest = readAmikaRuntimeManifest(root)
   if (amikaRuntimeIsStaged(root, manifest)) {
     log('[stage-amika-runtime] already staged')
@@ -140,7 +147,7 @@ export async function stageAmikaRuntime({ root = radiusRoot, fetchImpl = fetch, 
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--check')) {
-    const ok = amikaRuntimeIsStaged()
+    const ok = process.platform !== 'darwin' || amikaRuntimeIsStaged()
     console.log(ok ? '[stage-amika-runtime] staged' : '[stage-amika-runtime] NOT staged: run `pnpm stage:amika-runtime`')
     process.exit(ok ? 0 : 1)
   }

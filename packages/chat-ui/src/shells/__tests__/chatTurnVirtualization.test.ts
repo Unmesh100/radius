@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX,
   ChatRowOffsets,
+  ChatVirtualAnchorCorrectionGuard,
   computeChatVirtualOffsets,
   dropStaleChatVirtualMeasurements,
   estimateChatTurnRenderManifestHeight,
@@ -338,5 +339,108 @@ describe('chat turn virtualization', () => {
     }, 80)
 
     expect(withMarkdownStructure).toBe(withoutMarkdownStructure)
+  })
+
+  describe('ChatVirtualAnchorCorrectionGuard', () => {
+    const rowKeys = ['u0', 'u1', 'u2', 'u3']
+
+    it('allows a one-time revert but trips and latches on the repeating bounce', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
+
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1000, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1000, appliedScrollTop: 1000, rowKeys })
+
+      // Repeating target 1200 trips the guard and latches off subsequent bounces
+      // even if skipping shifted the anchor onto a new target offset.
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 940, rowKeys, clamped: false })).toBe(false)
+    })
+
+    it('catches clamped target self-loops and preserves the guard across clamped shrink steps', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      // Target 3650 clamps to 3500.
+      expect(guard.shouldApply({ currentScrollTop: 3500, target: 3650, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 3500, target: 3650, appliedScrollTop: 3500, rowKeys })
+
+      // Re-requesting the clamped target immediately trips the guard.
+      expect(guard.shouldApply({ currentScrollTop: 3500, target: 3650, rowKeys, clamped: false })).toBe(false)
+      guard.reset()
+
+      // Clamped shrink step followed by bounce back to the previously clamped appliedTop.
+      expect(guard.shouldApply({ currentScrollTop: 3500, target: 3650, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 3500, target: 3650, appliedScrollTop: 3500, rowKeys })
+      guard.noteClampedScrollTop(3300)
+      expect(guard.shouldApply({ currentScrollTop: 3300, target: 3500, rowKeys, clamped: false })).toBe(false)
+
+      // A further browser clamp while already tripped must not look like a user scroll
+      // on the subsequent growth pass.
+      expect(guard.shouldApply({ currentScrollTop: 3100, target: 3200, rowKeys, clamped: true })).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 3100, target: 3400, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+    })
+
+    it('allows monotonic measurement cascades while stopping drifting direction reversals', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      // Monotonic shrinking cascade across 20 waves stays allowed.
+      let top = 5000
+      for (let step = 0; step < 20; step += 1) {
+        const next = top - 120
+        expect(guard.shouldApply({ currentScrollTop: top, target: next, rowKeys, clamped: false })).toBe(true)
+        guard.recordApplied({ previousScrollTop: top, target: next, appliedScrollTop: next, rowKeys })
+        top = next
+      }
+
+      // Drifting oscillation (+100, -95, +90, -85) stops on the 3rd reversal.
+      guard.reset()
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1100, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1100, appliedScrollTop: 1100, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1100, target: 1005, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1100, target: 1005, appliedScrollTop: 1005, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1005, target: 1095, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1005, target: 1095, appliedScrollTop: 1095, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1095, target: 1010, rowKeys, clamped: false })).toBe(false)
+    })
+
+    it('resets automatically on structural row-list changes or unobserved user scroll deltas', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+
+      // Structural prepend resets the tripped guard.
+      const prependedKeys = ['older', ...rowKeys]
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1200, rowKeys: prependedKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1350, appliedScrollTop: 1350, rowKeys: prependedKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1350, target: 1350, rowKeys: prependedKeys, clamped: false })).toBe(false)
+
+      // Unobserved user scroll delta (!clamped) also resets the tripped guard.
+      expect(guard.shouldApply({ currentScrollTop: 1410, target: 1350, rowKeys: prependedKeys, clamped: false })).toBe(true)
+    })
+
+    it('wouldApply peeks without mutating guard state and matches shouldApply', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      expect(guard.wouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      expect(guard.hasHistory).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
+
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1000, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1000, appliedScrollTop: 1000, rowKeys })
+
+      // Repeating target 1200 must predict false without flipping isTripped early.
+      expect(guard.wouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+    })
   })
 })

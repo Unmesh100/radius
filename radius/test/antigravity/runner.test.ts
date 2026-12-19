@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -106,7 +106,7 @@ test('a saved variant switches the live model even if the legacy snapshot alread
   assert.deepEqual(familyA.configOptions, config('family-a'))
 })
 
-test('Antigravity reuses ACP for the next turn, then loads a saved session after shutdown', async (t) => {
+test('Antigravity reuses ACP for the next turn, then loads a saved session after shutdown', { timeout: 10_000 }, async (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'radius-antigravity-turn-'))
   const previousHome = process.env.RADIUS_HOME
   process.env.RADIUS_HOME = join(cwd, 'radius-home')
@@ -117,7 +117,8 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
     rmSync(cwd, { recursive: true, force: true })
   })
 
-  let spawns = 0
+  const peers: ChildProcessWithoutNullStreams[] = []
+  const backgroundReplies: unknown[] = []
   const { promise: backgroundEnded, resolve: finishBackground } = Promise.withResolvers<boolean>()
   async function send(requestId: string, sessionMethod: 'session/new' | 'session/load' | null, model = 'antigravity-default') {
     const events: RuntimeAgentCanonicalEventInput[] = []
@@ -169,24 +170,23 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
       startAgentTurn({ conversationId, reason }) {
         assert.equal(conversationId, 'antigravity')
         assert.equal(reason, 'task-notification')
-        let received = false
         return {
           requestId: 'background', runId: 'run-background', turnId: 'turn-background',
           controlLease: { requestId: 'background', turnId: 'turn-background', token: 'browser-lease' },
           sink: {
             emitEvent() {}, authFallback() {},
             emitCanonicalEvents(events) {
-              received ||= events.some(event => event.kind === 'message.completed'
-                && event.payload?.text === 'Antigravity follow-up')
+              for (const event of events) {
+                if (event.kind === 'message.completed') backgroundReplies.push(event.payload?.text)
+              }
             },
-            end(result) { finishBackground(result.ok && received) },
+            end(result) { finishBackground(result.ok) },
           },
         }
       },
       spawnAcp: () => {
         assert.ok(sessionMethod, 'The turn should reuse the existing CLI')
-        spawns++
-        return spawn(process.execPath, ['--input-type=module', '-e', `
+        const peer = spawn(process.execPath, ['--input-type=module', '-e', `
         import { createInterface } from 'node:readline'
         let currentModelId = 'gemini-test-high'
         let firstId
@@ -272,11 +272,14 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
               update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Antigravity reply' } },
             } })
             send({ id: blockedPrompt.id, result: { stopReason: 'end_turn' } })
-            if (currentModelId === 'gemini-test-high') setTimeout(() => {
-              const update = update => send({ method: 'session/update', params: { sessionId: blockedPrompt.sessionId, update } })
-              update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Antigravity follow-up' } })
-              update({ sessionUpdate: 'usage_update', size: 1000, used: 2 })
-            }, 25)
+          } else if (method === 'fixture/follow-up') {
+            const updates = [
+              { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Antigravity follow-up' } },
+              { sessionUpdate: 'usage_update', size: 1000, used: 2 },
+            ]
+            console.log(updates.map(update => JSON.stringify({
+              jsonrpc: '2.0', method: 'session/update', params: { sessionId: blockedPrompt.sessionId, update },
+            })).join('\\n'))
           } else if (id === 1000) {
             if (result?.outcome?.optionId !== 'allow') process.exit(1)
             approved = true
@@ -286,6 +289,8 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
           }
         }
         `, sessionMethod], { stdio: ['pipe', 'pipe', 'pipe'] })
+        peers.push(peer)
+        return peer
       },
     })
     await steer
@@ -299,8 +304,11 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
   await send('follow-up', null, 'antigravity:gemini-test-low')
   await closeAllAntigravitySessions()
   await send('cold', 'session/load')
-  assert.equal(spawns, 2)
+  assert.equal(peers.length, 2)
+  // Wake the parked session with the reply and its terminating usage update in one write.
+  peers[1].stdin.write('{"method":"fixture/follow-up"}\n')
   assert.equal(await backgroundEnded, true)
+  assert.deepEqual(backgroundReplies, ['Antigravity follow-up'])
 })
 
 

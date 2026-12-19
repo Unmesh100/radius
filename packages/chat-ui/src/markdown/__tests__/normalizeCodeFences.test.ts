@@ -44,4 +44,48 @@ describe('normalizeCodeFences', () => {
     // A line starting with "```fences" would open a block that swallows the rest of the message.
     expect(normalizeCodeFences('Wrap code in ```fences``` like this.')).toContain('```fences``` like this.')
   })
+
+  it.each([
+    ['Python', '```Python\nprint(1)\n```'],
+    ['JSON', '```JSON\n{}\n```'],
+    ['Mermaid', '```Mermaid\ngraph TD\n```'],
+    ['Bash', '```Bash\nls\n```'],
+    ['capitalised prose content', '```\nHello world\n```'],
+  ])('leaves a fence with %s opening content unchanged', (_name, markdown) => {
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('still splits prose glued right after a closing fence', () => {
+    expect(normalizeCodeFences('```\nx\n```Then more text')).toBe('```\nx\n```\n\nThen more text')
+    expect(normalizeCodeFences('```Python\nx\n```Next step')).toBe('```Python\nx\n```\n\nNext step')
+  })
+
+  it('keeps a shorter fence inside a longer one as code', () => {
+    const markdown = '````md\n```Python\nx\n```\n````'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('keeps a capitalised tag on a block opened after a closed one', () => {
+    const markdown = '```ts\nx\n```\n\n```Python\nprint(1)\n```'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('keeps a capitalised tag on an indented fence inside a list item', () => {
+    const markdown = '- step\n  ```Python\n  x\n  ```'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('keeps a bare 3-backtick fence inside a 4-backtick fence unchanged', () => {
+    const markdown = '````md\n```\n````'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('splits prose glued after a closing fence in CRLF text', () => {
+    expect(normalizeCodeFences('```ts\r\nx\r\n```Then more\r\n')).toBe('```ts\r\nx\r\n```\n\nThen more\r\n')
+  })
+
+  it('keeps a capitalised tag in CRLF text unchanged', () => {
+    const markdown = '```Python\r\nx\r\n```'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
 })

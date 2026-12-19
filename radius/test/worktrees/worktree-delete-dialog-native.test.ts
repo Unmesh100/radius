@@ -134,7 +134,7 @@ test('Dev menu owns the worktree creation scenarios and packaged IPC ignores ren
   const ipcSource = readSource('src/main/features/worktrees/worktree-ipc.ts')
   const setupSource = readSource('src/main/features/worktrees/worktree-setup-service.ts')
 
-  assert.match(menuSource, /label: 'Worktree Creation'[\s\S]*type: 'radio'/)
+  assert.match(menuSource, /label: t\('appMenu\.devMenu\.worktreeCreation'\)[\s\S]*type: 'radio'/)
   assert.match(menuSource, /setWorktreeCreationDebugScenario\(scenario\)/)
   assert.match(mainSource, /worktreeCreationDebugScenario: getWorktreeCreationDebugScenario\(\)/)
   assert.match(mainSource, /setWorktreeCreationDebugScenario\(scenario\)[\s\S]*refreshApplicationMenu\(\)/)

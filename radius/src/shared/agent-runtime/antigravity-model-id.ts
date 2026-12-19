@@ -1,11 +1,16 @@
-const MODEL_PREFIX = 'antigravity:'
-export const ANTIGRAVITY_DEFAULT_MODEL = 'antigravity-default'
+import {
+  acpDefaultModelId,
+  acpNativeModelId,
+  acpRuntimeModelId,
+} from './acp-model-id.ts'
+
+const ANTIGRAVITY_PROVIDER = 'antigravity'
+export const ANTIGRAVITY_DEFAULT_MODEL = acpDefaultModelId(ANTIGRAVITY_PROVIDER)
 
 export function antigravityRuntimeModelId(modelId: string): string {
-  return MODEL_PREFIX + modelId
+  return acpRuntimeModelId(ANTIGRAVITY_PROVIDER, modelId)
 }
 
 export function antigravityNativeModelId(model?: string | null): string | undefined {
-  if (!model?.startsWith(MODEL_PREFIX)) return undefined
-  return model.slice(MODEL_PREFIX.length) || undefined
+  return acpNativeModelId(ANTIGRAVITY_PROVIDER, model)
 }

@@ -38,7 +38,7 @@ final class RadiusNativeTabCloseLayoutTests: XCTestCase {
     let initialState = state(ids: ids, active: active, pinned: pinned, revision: 1, width: width)
     let controller = RadiusNativeBrowserShellController(sourceView: source, state: initialState,
       intentDelivery: .legacyJSON({ _ in }), sidebarPreferenceStore: .init(defaults: defaults),
-      motionCoordinator: .init(rowClock: clock), selectionAnimationClock: clock)
+      motionCoordinator: .init(rowClock: clock))
     controller.debugSetReducedMotion(reducedMotion)
     XCTAssertTrue(controller.attach())
     defer { controller.detach() }

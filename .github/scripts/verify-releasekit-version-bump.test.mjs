@@ -237,3 +237,11 @@ test('orders hyphenated prerelease labels by build number, not by text', () => {
   assert.ok(compareSemver('0.1.104-nightly.10', '0.1.104-nightly.9') > 0)
   assert.equal(compareSemver('0.1.104-beta.1', '0.1.104'), null)
 })
+
+test('ADE accepts its own forward bumps and rejects other lanes', () => {
+  const check = version => validateReleaseKitVersionBump(makeFixture({
+    baseBranch: 'ade', fromVersion: '0.1.111-ade.0', version,
+  })).ok
+  assert.equal(check('0.1.111-ade.1'), true)
+  assert.equal(check('0.1.111-nightly.1'), false)
+})

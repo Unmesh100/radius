@@ -35,6 +35,10 @@ Use `pnpm` everywhere (never `npm install` or `npm run` inside workspace package
 
 Task-specific instructions live in `.agents/skills/` (index: `.agents/skills/README.md`). Read the matching skill before changing tabs, chat surfaces, agent harnesses or overlays. Tab existence is decided by the Electron fork, not the renderer's tab list; see `radius-native-tabs`.
 
+## Terminology
+
+- **Radius server** (process `radiusd`) is the planned headless process that owns agent sessions and survives app restarts; see `specs/radius-server.md`. Do not call it "app server": that means the Codex app-server or a project's dev server.
+
 ## Key Engineering Rules
 
 - **Local-first / zero-env builds must always work.** Never make `electron-vite build` or app startup require hosted WorkOS, backend API, Sentry, sync, or cloud-agent credentials. Keep all hosted services opt-in and default **off**.

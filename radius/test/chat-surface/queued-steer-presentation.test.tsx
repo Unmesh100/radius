@@ -33,7 +33,7 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
     }, [messages]) // Same host-snapshot reconciliation as the page.
     const entries = buildUserMessageEntryRecords(messages).map(record => record.entry)
     const visible = [...entries, ...pending.filter(message => !isPendingUserMessageConfirmed(message, confirmedIds))
-      .map((message, index) => pendingMessageToEntry(message, index, messages.length, entries.length))]
+      .map((message, index) => pendingMessageToEntry(message, messages.length + index, entries.length))]
     const queueFeature = createHostQueueFeature({
       hostQueuedMessages: queue, pendingUserMessages: pending, setPendingUserMessages: setPending,
       isStreaming: true, canSteerActiveTurn: true, resolvedChatId: 'chat',
@@ -53,6 +53,7 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
     expect(postChatCommand).toHaveBeenCalledExactlyOnceWith({ type: 'queue-steer', chatId: 'chat', queuedMessageId: 'queued' })
     expect(container.querySelector('[data-chat-queued-message]')).toBeNull()
     expect(container.querySelectorAll('[data-user="queue-steer-queued"]')).toHaveLength(1)
+    expect(container.querySelector('[data-user="queue-steer-queued"]')?.textContent).toBe(queued.text)
     expect(container.querySelector('[data-chat-steer-intent]')?.textContent).toBe('Steer')
     if (result === 'accepted') {
       const steer: ChatMessage = { id: 'confirmed', role: 'user', parts: [{ type: 'text', text: queued.text }], metadata: { clientMessageId: 'queue-steer-queued', delivery: 'steer' } }

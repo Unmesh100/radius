@@ -974,4 +974,201 @@ describe('IncrementalAgentProcessor', () => {
       expect(result.runs.map((run) => run.runId)).toEqual(['run-1', 'run-2', 'run-1'])
     })
   })
+
+  describe('incremental streaming cache patching', () => {
+    it('preserves untouched historical run and item references while cloning mutated streaming items', () => {
+      const processor = new IncrementalAgentProcessor()
+      const events: AgentEvent[] = [
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'read-1',
+          toolName: 'Read', toolLabel: 'Read a.ts', args: { file_path: '/a.ts' }, timestampMs: 100,
+        } as AgentToolCallEvent,
+        {
+          type: 'tool_call', subtype: 'completed', runId: 'run-1', callId: 'read-1',
+          toolName: 'Read', toolLabel: 'Read a.ts', result: { ok: true }, timestampMs: 110,
+        } as AgentToolCallEvent,
+        {
+          type: 'assistant', runId: 'run-1', modelCallId: 'msg-1', text: 'Done with turn 1.', isFinal: true, timestampMs: 120,
+        } as AgentAssistantEvent,
+        { type: 'result', runId: 'run-1', timestampMs: 130 },
+        {
+          type: 'thinking', subtype: 'started', runId: 'run-2', text: '', timestampMs: 200,
+        } as AgentThinkingEvent,
+        {
+          type: 'thinking', subtype: 'delta', runId: 'run-2', text: 'Plan ', timestampMs: 210,
+        } as AgentThinkingEvent,
+      ]
+
+      const first = processor.processEvents(events, { adapterId: 'codex', isStreaming: true })
+      const historicalRun = first.runs[0]
+      const historicalExplore = first.items[0]
+      const historicalAssistant = first.items[1]
+      const initialLiveExplore = first.items[2]
+
+      // Streaming a thinking delta inside run-2's existing interleaved batch
+      // should clone run-2 and its explore batch (plus items array) without cloning run-1.
+      const withThinkingDelta: AgentEvent[] = [
+        ...events,
+        { type: 'thinking', subtype: 'delta', runId: 'run-2', text: 'more.', timestampMs: 220 } as AgentThinkingEvent,
+      ]
+      const second = processor.processEvents(withThinkingDelta, { adapterId: 'codex', isStreaming: true })
+      expect(second.runs[0]).toBe(historicalRun)
+      expect(second.items[0]).toBe(historicalExplore)
+      expect(second.items[1]).toBe(historicalAssistant)
+      expect(second.runs[1]).not.toBe(first.runs[1])
+      expect(second.items[2]).not.toBe(initialLiveExplore)
+      expect(second.items[2].kind).toBe('interleaved-explore')
+      if (second.items[2].kind === 'interleaved-explore' && initialLiveExplore.kind === 'interleaved-explore') {
+        expect(second.items[2].items).not.toBe(initialLiveExplore.items)
+        expect(second.items[2].items[0]).toMatchObject({ kind: 'thinking-segment', text: 'Plan more.' })
+      }
+
+      // Start assistant text (structural change), then stream a text delta (O(1) patch path).
+      const withAssistantStart: AgentEvent[] = [
+        ...withThinkingDelta,
+        { type: 'assistant', runId: 'run-2', modelCallId: 'msg-2', text: 'Hello', isFinal: false, timestampMs: 230 } as AgentAssistantEvent,
+      ]
+      const third = processor.processEvents(withAssistantStart, { adapterId: 'codex', isStreaming: true })
+      const thirdHistoricalRun = third.runs[0]
+      const thirdLiveAssistant = third.items[third.items.length - 1]
+
+      const withAssistantDelta: AgentEvent[] = [
+        ...withAssistantStart,
+        { type: 'assistant', runId: 'run-2', modelCallId: 'msg-2', text: ' world', isFinal: false, timestampMs: 240 } as AgentAssistantEvent,
+      ]
+      const fourth = processor.processEvents(withAssistantDelta, { adapterId: 'codex', isStreaming: true })
+      expect(fourth.runs[0]).toBe(thirdHistoricalRun)
+      expect(fourth.runs[1]).not.toBe(third.runs[1])
+      expect(fourth.items[fourth.items.length - 1]).not.toBe(thirdLiveAssistant)
+      expect(fourth.items[fourth.items.length - 1]).toMatchObject({ kind: 'assistant', text: 'Hello world' })
+
+      // Must match a fresh one-shot build identically.
+      const replay = new IncrementalAgentProcessor().processEvents(withAssistantDelta, { adapterId: 'codex', isStreaming: true })
+      expect(fourth.items).toEqual(replay.items)
+      expect(fourth.runs).toEqual(replay.runs)
+    })
+
+    it('falls back to full rebuild when a commandless Bash tool is retroactively absorbed into a batch', () => {
+      const processor = new IncrementalAgentProcessor()
+      const step1: AgentEvent[] = [
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'bash-1',
+          toolName: 'Bash', toolLabel: 'Running command', args: {}, timestampMs: 100,
+        } as AgentToolCallEvent,
+      ]
+      const first = processor.processEvents(step1, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      expect(first.items).toHaveLength(0)
+
+      const step2: AgentEvent[] = [
+        ...step1,
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'bash-1',
+          toolName: 'Bash', toolLabel: 'ls -la', args: { command: 'ls -la' }, timestampMs: 110,
+        } as AgentToolCallEvent,
+      ]
+      const second = processor.processEvents(step2, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      const replay = new IncrementalAgentProcessor().processEvents(step2, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      expect(second.items).toEqual(replay.items)
+      expect(second.items).toHaveLength(1)
+      expect(second.items[0].kind).toBe('interleaved-explore')
+    })
+
+    it('falls back to full rebuild when a generic tool is renamed to a commandless Bash tool', () => {
+      const processor = new IncrementalAgentProcessor()
+      const step1: AgentEvent[] = [
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'call-1',
+          toolName: 'tool', toolLabel: 'Running tool', args: {}, timestampMs: 100,
+        } as AgentToolCallEvent,
+      ]
+      const first = processor.processEvents(step1, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      expect(first.items).toHaveLength(1)
+      expect(first.items[0]).toMatchObject({ kind: 'tool', callId: 'call-1', toolName: 'tool' })
+
+      // Renaming the generic tool to a commandless Bash tool hides it in full rebuilds;
+      // the incremental fast path must detect the hidden-state transition and match.
+      const step2: AgentEvent[] = [
+        ...step1,
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'call-1',
+          toolName: 'Bash', toolLabel: 'Running command', args: {}, timestampMs: 110,
+        } as AgentToolCallEvent,
+      ]
+      const second = processor.processEvents(step2, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      const replay2 = new IncrementalAgentProcessor().processEvents(step2, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      expect(second.items).toEqual(replay2.items)
+      expect(second.runs).toEqual(replay2.runs)
+      expect(second.items).toHaveLength(0)
+
+      // Once a non-explore command arrives, the tool becomes visible again.
+      const step3: AgentEvent[] = [
+        ...step2,
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'call-1',
+          toolName: 'Bash', toolLabel: 'Running pnpm test', args: { command: 'pnpm test' }, timestampMs: 120,
+        } as AgentToolCallEvent,
+      ]
+      const third = processor.processEvents(step3, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      const replay3 = new IncrementalAgentProcessor().processEvents(step3, { interleavedToolGrouping: 'explore-and-edits', isStreaming: true })
+      expect(third.items).toEqual(replay3.items)
+      expect(third.runs).toEqual(replay3.runs)
+      expect(third.items).toHaveLength(1)
+      expect(third.items[0]).toMatchObject({ kind: 'tool', callId: 'call-1', toolName: 'Bash' })
+    })
+
+    it('does not prematurely finalize active batches when only grouping options change with no new events', () => {
+      const processor = new IncrementalAgentProcessor()
+      const events: AgentEvent[] = [
+        { type: 'thinking', subtype: 'started', runId: 'run-1', text: '', timestampMs: 100 } as AgentThinkingEvent,
+        { type: 'thinking', subtype: 'delta', runId: 'run-1', text: 'working', timestampMs: 110 } as AgentThinkingEvent,
+      ]
+
+      const streaming = processor.processEvents(events, {
+        isStreaming: true,
+        interleavedToolGroupingByRunId: { 'run-1': 'all' },
+      })
+      expect(streaming.items[0]).toMatchObject({ kind: 'interleaved-explore', isActive: true })
+
+      // Simulates `turn.started` for run-2 updating grouping options without producing AgentEvents.
+      const unchanged = processor.processEvents(events, {
+        isStreaming: false,
+        interleavedToolGroupingByRunId: { 'run-1': 'all', 'run-2': 'all' },
+      })
+      expect(unchanged.items[0]).toMatchObject({ kind: 'interleaved-explore', isActive: true })
+    })
+
+    it('picks up in-place mutations to a caller-reused interleavedToolGroupingByRunId record', () => {
+      const processor = new IncrementalAgentProcessor()
+      const modes: Record<string, 'all' | 'explore-and-edits' | 'off'> = { 'run-1': 'all' }
+      const step1: AgentEvent[] = [
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-1', callId: 'cmd-1',
+          toolName: 'Bash', toolLabel: 'pnpm test', args: { command: 'pnpm test' }, timestampMs: 100,
+        } as AgentToolCallEvent,
+      ]
+      const first = processor.processEvents(step1, {
+        isStreaming: true,
+        interleavedToolGroupingByRunId: modes,
+      })
+      expect(first.items).toHaveLength(1)
+      expect(first.items[0].kind).toBe('interleaved-explore')
+
+      // Mutate the same record object in place before a new run starts.
+      modes['run-2'] = 'explore-and-edits'
+      const step2: AgentEvent[] = [
+        ...step1,
+        {
+          type: 'tool_call', subtype: 'started', runId: 'run-2', callId: 'cmd-2',
+          toolName: 'Bash', toolLabel: 'pnpm build', args: { command: 'pnpm build' }, timestampMs: 200,
+        } as AgentToolCallEvent,
+      ]
+      const second = processor.processEvents(step2, {
+        isStreaming: true,
+        interleavedToolGroupingByRunId: modes,
+      })
+      const run2 = second.runs.find((run) => run.runId === 'run-2')
+      expect(run2?.items).toHaveLength(1)
+      expect(run2?.items[0]).toMatchObject({ kind: 'tool', callId: 'cmd-2', toolName: 'Bash' })
+    })
+  })
 })

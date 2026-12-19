@@ -17,11 +17,13 @@ import {
   type AgentRunEntry,
 } from '@inspector/chat-core'
 
+import { FileChangesSummaryCard } from '../ChatFileChangesSummary'
 import { SystemNoticeView } from '../../components/SystemNoticeView'
 import { UserMessage } from '../../UserMessage/UserMessage'
 import { CHAT_TURN_LAYOUT_PLAN_VERSION, getCachedChatTurnLayoutPlanFromSource, getCachedChatUserMessageHeight } from '../chatTurnDeterministicLayout'
 import { SharedInterleavedExploreView } from '../../agent-items/SharedInterleavedExploreView'
 import { SharedAgentItemRenderer } from '../../agent-items/SharedAgentItemRenderer'
+import { ToolHostProvider } from '../../tools/ToolHostContext'
 import { AsyncQuestionProvider } from '../../tools/AsyncQuestionChip'
 import {
   agentItemMeasurementIdentity,
@@ -3391,6 +3393,61 @@ describe('ChatScrollableTranscript assistant actions', () => {
 
     const shell = divider?.parentElement
     expect(shell?.className).toContain('py-4')
+  })
+
+  it('hides zero-change counts in the summary and individual rows while retaining one-sided counts', async () => {
+    const run = assistantRunWithPiEditFileList('run-1', 0, 2)
+    const image = { path: 'overview.png', additions: 0, deletions: 0 }
+    const onReviewFileChanges = vi.fn()
+    await act(async () => root.render(
+      <FileChangesSummaryCard run={run} files={[image]} onReviewFileChanges={onReviewFileChanges} />,
+    ))
+
+    expect(container.textContent).toContain('Edited 1 file')
+    expect(container.textContent).toContain(image.path)
+    expect(container.querySelector('.chat-diff-stat-values')).toBeNull()
+
+    const text = { path: 'notes.md', additions: 2, deletions: 0 }
+    await act(async () => root.render(
+      <FileChangesSummaryCard run={run} files={[image, text]} onReviewFileChanges={onReviewFileChanges} />,
+    ))
+
+    expect(container.querySelector('[aria-label="Review changes in overview.png"]')?.textContent).toBe(image.path)
+    expect(Array.from(
+      container.querySelectorAll('.chat-diff-stat-rolling-number'),
+      (element) => element.getAttribute('aria-label'),
+    )).toEqual(['2', '0', '2', '0'])
+  })
+
+  it('opens files with no line changes in the viewer and keeps diff review for other rows and the card', async () => {
+    const openInEditor = vi.fn()
+    const onReviewFileChanges = vi.fn()
+    const image = { path: 'designs/overview.png', projectPath: '/worktree///', additions: 0, deletions: 0 }
+    const text = { path: 'notes.md', additions: 0, deletions: 1 }
+    await act(async () => root.render(
+      <ToolHostProvider value={{
+        isGlobalStreaming: false, pendingMcpToolCalls: [], approvalMode: 'run_everything',
+        workspacePath: '/repo', openInEditor,
+      }}>
+        <FileChangesSummaryCard
+          run={assistantRunWithPiEditFileList('run-1', 0, 2)}
+          files={[image, text]}
+          onReviewFileChanges={onReviewFileChanges}
+        />
+      </ToolHostProvider>,
+    ))
+
+    const [imageRow, textRow] = container.querySelectorAll<HTMLButtonElement>('[data-streaming-style-part="files-changed-row"]')
+    await act(async () => imageRow.click())
+    expect(openInEditor).toHaveBeenCalledWith('/worktree/designs/overview.png', { workspacePath: image.projectPath })
+    expect(onReviewFileChanges).not.toHaveBeenCalled()
+    expect(imageRow.getAttribute('aria-label')).toBe('Open designs/overview.png')
+
+    await act(async () => textRow.click())
+    expect(onReviewFileChanges.mock.calls[0][0].selectedFile).toEqual(text)
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-streaming-style-part="files-changed-review"]')?.click())
+    expect(onReviewFileChanges.mock.calls[1][0].selectedFile).toBeUndefined()
+    expect(openInEditor).toHaveBeenCalledTimes(1)
   })
 
   it('uses Pi edit details for file summary diff totals', async () => {

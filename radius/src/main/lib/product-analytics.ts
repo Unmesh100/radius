@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { createNuxAnalyticsOutbox } from './nux-analytics-outbox'
 
 import { getInstallId } from '@main/lib/install-id'
+import { getInstallMethod } from '@main/lib/install-method'
 import { getWorkOSAuthAccessToken } from '@main/lib/workos-auth'
 import {
   createProductAnalyticsActivityTracker,
@@ -69,7 +70,7 @@ async function sendProductAnalyticsEvent(
   }
 }
 
-function postAnalyticsEvent(
+async function postAnalyticsEvent(
   baseUrl: string,
   event: ProductAnalyticsEvent,
   properties: unknown,
@@ -82,6 +83,8 @@ function postAnalyticsEvent(
     headers: {
       'Content-Type': 'application/json',
       'X-Install-Id': getInstallId(),
+      // Website, install script or Homebrew: lets onboarding and retention be split by how Radius was installed.
+      'X-Install-Method': await getInstallMethod(),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
     body: JSON.stringify({ event, ...(properties ? { properties } : {}) }),

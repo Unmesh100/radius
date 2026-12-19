@@ -7,7 +7,7 @@ import {
   BROWSER_SHORTCUT_TRIGGER_CHANNEL,
   type BrowserShortcutTriggerEvent,
 } from '@shared/shortcuts/contracts'
-import type { DialogPlaygroundRequest, DialogPlaygroundResult } from '@shared/dialogs/playground'
+import type { DialogPlaygroundPageApi, DialogPlaygroundRequest, DialogPlaygroundResult } from '@shared/dialogs/playground'
 import type { BrowserShellWorktreeSetupRequest, BrowserShellWorktreeSetupResponse } from '@shared/worktrees/contracts'
 import {
   RADIUS_CORE_API_EVENT_CHANNEL,
@@ -1034,10 +1034,10 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
   const existingBrowserShell = root.browserShell ?? {}
   root.browserShell = {
     ...existingBrowserShell,
-    dialogPlayground: existingBrowserShell.dialogPlayground ?? {
+    dialogPlayground: existingBrowserShell.dialogPlayground ?? ({
       show: (request: DialogPlaygroundRequest) => requestOne<DialogPlaygroundResult>(client, 'dialogPlayground.show', request),
       cancel: () => requestOne<boolean>(client, 'dialogPlayground.cancel', {}),
-    },
+    } satisfies DialogPlaygroundPageApi),
     getSettingsPreferences: existingBrowserShell.getSettingsPreferences ?? settingsApi.getPreferences,
     updateSettingsPreferences: existingBrowserShell.updateSettingsPreferences ?? settingsApi.updatePreferences,
     onSettingsPreferencesUpdated: existingBrowserShell.onSettingsPreferencesUpdated ?? settingsApi.onPreferencesUpdated,

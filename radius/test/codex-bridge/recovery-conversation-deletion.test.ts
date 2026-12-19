@@ -42,7 +42,7 @@ test('deleting a conversation removes all its recovery archives and images; clos
   let dispose!: (_event: object, payload: Payload) => void
   const sandbox = {
     ipcMain: { handle: () => {}, on: (_channel: string, callback: typeof dispose) => { dispose = callback } },
-    AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL: 'recording', AGENT_HARNESS_RECORDING_GEOMETRY_CHANNEL: 'geometry',
+    AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL: 'recording',
     AGENT_HARNESS_CREATE_SESSION_CHANNEL: 'create', AGENT_HARNESS_RELEASE_SESSION_CHANNEL: 'release',
     BROWSER_HARNESS_CONVERSATION_DISPOSED_CHANNEL: 'dispose',
     browserSessions: { disposeByConversation: async () => {} },

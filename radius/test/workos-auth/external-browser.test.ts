@@ -52,6 +52,8 @@ function createAuthHarness(handleCallbackUrl: (url: string) => Promise<WorkOSAut
       isWorkOSAuthCallbackUrl: () => true,
       getSignInUrl: async () => authorizationUrl,
       handleCallbackUrl,
+      isWorkOSAuthSavedSignInUnreadable: () => false,
+      setWorkOSAuthStoreReadRecoveredListener: () => {},
     },
     './debug': {
       getWorkOSAuthDebugContext: () => ({}),

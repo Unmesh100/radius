@@ -1,5 +1,5 @@
 import type { ChatPageQueuedMessageSnapshot } from '@shared/internal-pages/contracts/chat'
-import { createHostQueueFeature } from './host-queue-feature'
+import { createHostQueueFeature, showQueuedSteer } from './host-queue-feature'
 import type { ChatAttachment } from '@inspector/contracts'
 import type { ChatInputEditorContent } from '@inspector/chat-ui'
 import React from 'react'
@@ -394,8 +394,8 @@ export function useChatQueue({
           // Turn is settling — leave it queued to drain as the next turn.
           return
         }
-        setQueuedMessages((current) => current.filter((message) => message.id !== id))
         if (!isStreaming) {
+          setQueuedMessages((current) => current.filter((message) => message.id !== id))
           void submitContent(
             {
               text: queued.inputText,
@@ -413,17 +413,23 @@ export function useChatQueue({
           return
         }
         if (!resolvedChatId) return
-        const { combinedMessage } = prepareChatMessage(
+        const { combinedMessage, imageAttachmentMetadata } = prepareChatMessage(
           queued.inputText, queued.imageAttachments, queued.quoteAttachments,
         )
         const tabAttachments = buildTabAttachments(queued.mentionContexts)
         const clientMessageId = createClientMessageId()
-        const sendRuntime = runtimeForModelSelection(queued.modelSelection)
+        const runtime = runtimeCommandSnapshot(runtimeForModelSelection(queued.modelSelection))
+        setQueuedMessages((current) => current.filter((message) => message.id !== id))
+        showQueuedSteer({ ...queued, runtime, imageAttachments: imageAttachmentMetadata }, clientMessageId, {
+          setPendingUserMessages,
+          activeTurnId: snapshot?.session?.activeTurnId,
+          activeTurnIndex: snapshot?.session?.activeTurnIndex,
+        })
         postChatCommand({
           type: 'steer',
           chatId: resolvedChatId,
           clientMessageId,
-          runtime: runtimeCommandSnapshot(sendRuntime),
+          runtime,
           text: combinedMessage,
           ...(queued.html.trim() ? { htmlContent: queued.html } : {}),
           ...(queued.mentionContexts.length ? { mentionContexts: queued.mentionContexts } : {}),

@@ -8,6 +8,7 @@ function fixture() {
   const shows: unknown[] = [], updates: unknown[] = []
   let unavailable = 0
   const { MacNativeSettingsPresenter } = loadSourceDeclarations('src/main/features/settings/settings-presenter.ts', [
+    'describeSettingsError',
     'MacNativeSettingsPresenter',
   ], {
     buildNativeSettingsSnapshot: () => new Promise((resolve, reject) => snapshots.push({ resolve, reject })),

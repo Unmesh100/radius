@@ -75,8 +75,9 @@ export class BrowserShellPendingSteersStore {
   }
 
   remove(scopeId: string, sessionId: string, clientMessageId: string): void {
-    this.set(keyFor(scopeId, sessionId), this.getSnapshot(scopeId, sessionId)
-      .filter(message => message.metadata?.clientMessageId !== clientMessageId))
+    const current = this.getSnapshot(scopeId, sessionId)
+    const remaining = current.filter(message => message.metadata?.clientMessageId !== clientMessageId)
+    if (remaining.length !== current.length) this.set(keyFor(scopeId, sessionId), remaining)
   }
 
   private set(key: string, messages: readonly ChatMessage[]): void {

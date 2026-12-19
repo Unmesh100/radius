@@ -280,6 +280,14 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       last_message_id TEXT,
       PRIMARY KEY (conversation_id, cwd)
     );
+    CREATE TABLE IF NOT EXISTS acp_sessions (
+      provider TEXT NOT NULL,
+      conversation_id TEXT NOT NULL,
+      cwd TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      last_message_id TEXT,
+      PRIMARY KEY (provider, conversation_id, cwd)
+    );
     CREATE TABLE IF NOT EXISTS cursor_agent_threads (
       conversation_id TEXT PRIMARY KEY,
       cursor_agent_id TEXT NOT NULL,

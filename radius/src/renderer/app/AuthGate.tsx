@@ -767,6 +767,50 @@ export function AuthForm({
   )
 }
 
+/** Shown instead of the sign-in form when a saved sign-in exists but macOS
+ * would not let Radius decrypt it. Signing in again is not what the user
+ * needs: nothing was lost, and a restart gets the keychain key back. */
+function SavedSignInUnreadableNotice({ onSignInInstead }: { onSignInInstead: () => void }) {
+  const [restarting, setRestarting] = React.useState(false)
+  const [restartFailed, setRestartFailed] = React.useState(false)
+
+  const restart = React.useCallback(() => {
+    setRestarting(true)
+    setRestartFailed(false)
+    void window.browserShell.auth.restartToRecover().then((accepted) => {
+      // Main declines when the saved sign-in became readable in the meantime;
+      // the session update that follows replaces this notice.
+      if (accepted) return
+      setRestarting(false)
+      setRestartFailed(true)
+    }, () => {
+      setRestarting(false)
+      setRestartFailed(true)
+    })
+  }, [])
+
+  return (
+    <div className="radius-auth-gate__card radius-auth-gate__recovery" role="alert">
+      <h1 className="radius-auth-gate__title">Radius can’t read your saved sign-in</h1>
+      <p className="radius-auth-gate__description radius-auth-gate__recovery-description">
+        macOS didn’t give Radius access to its keychain, so your saved sign-in couldn’t be loaded.
+        Nothing was deleted. Restart Radius to fix this.
+      </p>
+      <button className="radius-auth-gate__primary" disabled={restarting} onClick={restart} type="button">
+        {restarting ? 'Restarting…' : 'Restart Radius'}
+      </button>
+      <button className="radius-auth-gate__secondary" disabled={restarting} onClick={onSignInInstead} type="button">
+        Sign in again instead
+      </button>
+      {restartFailed ? (
+        <p className="radius-auth-gate__recovery-hint">
+          Radius couldn’t restart by itself. Quit Radius and open it again.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const { session, checking, error } = React.useSyncExternalStore(
     rendererAuthSessionStore.subscribe,
@@ -775,6 +819,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   )
   const renderCountRef = React.useRef(0)
   renderCountRef.current += 1
+  const [signInInstead, setSignInInstead] = React.useState(false)
+  const showRecovery = session.savedSignInUnreadable === true && !signInInstead
 
   React.useEffect(() => {
     rendererAuthSessionStore.start()
@@ -788,6 +834,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       hasUser: Boolean(session.user),
       hasSessionId: Boolean(session.sessionId),
       hasError: Boolean(error),
+      savedSignInUnreadable: session.savedSignInUnreadable === true,
     })
   })
 
@@ -805,13 +852,27 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     <main className="radius-auth-gate" data-brand="radius" aria-busy={checking}>
       <section className="radius-auth-gate__form-pane" aria-label="Radius sign in">
         <div className="radius-auth-gate__stack">
-          <AuthForm
-            busy={checking}
-            error={error}
-            onAuthenticated={rendererAuthSessionStore.acceptSession}
-            onClearError={rendererAuthSessionStore.clearError}
-            pendingEmailVerification={session.pendingEmailVerification ?? null}
-          />
+          {showRecovery ? (
+            <SavedSignInUnreadableNotice onSignInInstead={() => setSignInInstead(true)} />
+          ) : (
+            <AuthForm
+              busy={checking}
+              // Signing in reads and writes the same store, so it can fail
+              // for the same reason. Keep the restart one click away.
+              description={session.savedSignInUnreadable ? (
+                <>
+                  Signing in may not work until Radius restarts.{' '}
+                  <button className="radius-auth-gate__recovery-link" onClick={() => setSignInInstead(false)} type="button">
+                    Back to restart
+                  </button>
+                </>
+              ) : null}
+              error={error}
+              onAuthenticated={rendererAuthSessionStore.acceptSession}
+              onClearError={rendererAuthSessionStore.clearError}
+              pendingEmailVerification={session.pendingEmailVerification ?? null}
+            />
+          )}
         </div>
       </section>
 

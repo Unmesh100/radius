@@ -72,13 +72,13 @@ final class RadiusNativeSpaceInteractionTests: XCTestCase {
           while ancestor != nil && !(ancestor is RadiusNativeSpacePageView) { ancestor = ancestor?.superview }
           let page = try XCTUnwrap(ancestor)
           let expected = selected.selectionFrame(in: page)
-          XCTAssertEqual(shells[destination].debugSelectionGlideFrame, expected)
+          XCTAssertEqual(shells[destination].debugSelectionHighlightFrame, expected)
           let surface = try XCTUnwrap(descendants(page).first {
             $0.identifier?.rawValue == (pinned ? "radius.tab.selection-glide.pinned" : "radius.tab.selection-glide.document")
           })
           XCTAssertEqual(surface.convert(surface.bounds, to: page), expected)
           shells[destination].update(state: shells[destination].state, animated: false)
-          XCTAssertEqual(shells[destination].debugSelectionGlideFrame, expected)
+          XCTAssertEqual(shells[destination].debugSelectionHighlightFrame, expected)
           source = destination
         }
       }

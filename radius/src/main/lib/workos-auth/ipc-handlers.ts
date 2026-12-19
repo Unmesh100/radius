@@ -6,6 +6,7 @@ import {
   WORKOS_AUTH_OPEN_LEGAL_DOCUMENT_CHANNEL,
   WORKOS_AUTH_PASSWORD_SIGN_IN_CHANNEL,
   WORKOS_AUTH_PASSWORD_SIGN_UP_CHANNEL,
+  WORKOS_AUTH_RESTART_TO_RECOVER_CHANNEL,
   WORKOS_AUTH_SIGN_IN_CHANNEL,
   WORKOS_AUTH_SIGN_OUT_CHANNEL,
   WORKOS_AUTH_VERIFY_EMAIL_CHANNEL,
@@ -24,6 +25,8 @@ export type WorkOSAuthIpcHandlers = {
   passwordSignUp: (request: BrowserShellWorkOSAuthPasswordRequest) => Promise<BrowserShellWorkOSAuthPasswordResult>
   verifyEmail: (request: BrowserShellWorkOSAuthVerifyEmailRequest) => Promise<BrowserShellWorkOSAuthPasswordResult>
   signOut: () => Promise<BrowserShellWorkOSAuthActionResult>
+  /** Restarts Radius to recover an unreadable saved sign-in. False when it declined. */
+  restartToRecover: () => boolean
 }
 
 let registered = false
@@ -50,6 +53,7 @@ export function registerWorkOSAuthIpcHandlers(handlers: WorkOSAuthIpcHandlers): 
     (_event, request: BrowserShellWorkOSAuthVerifyEmailRequest) => handlers.verifyEmail(request),
   )
   ipcMain.handle(WORKOS_AUTH_SIGN_OUT_CHANNEL, () => handlers.signOut())
+  ipcMain.handle(WORKOS_AUTH_RESTART_TO_RECOVER_CHANNEL, () => handlers.restartToRecover())
   // Legal documents must remain available before authentication. Accept a
   // document identity, never an arbitrary renderer-supplied external URL.
   ipcMain.handle(WORKOS_AUTH_OPEN_LEGAL_DOCUMENT_CHANNEL, async (_event, document: unknown) => {

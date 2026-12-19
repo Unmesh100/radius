@@ -808,7 +808,7 @@ test('installer: plans without touching anything, and refuses bad input before d
     })
     const plan = run(['--dry-run'])
     assert.equal(plan.status, 0, plan.stderr)
-    assert.match(plan.stdout, new RegExp(`^radius-install-plan arch=(arm64|x64) existing=none dest=${join(dir, 'Applications')}/Radius\\.app url=https://radiusbrowser\\.com/download/latest/darwin/(arm64|x64)\\n$`, 'u'))
+    assert.match(plan.stdout, new RegExp(`^radius-install-plan arch=(arm64|x64) existing=none dest=${join(dir, 'Applications')}/Radius\\.app url=https://radiusbrowser\\.com/download/latest/darwin/(arm64|x64)\\?source=install-script\\n$`, 'u'))
     assert.equal(existsSync(join(dir, 'Applications')), false)
     assert.equal(run(['--bogus']).status, 2)
     assert.equal(run([], { RADIUS_DOWNLOAD_URL: 'http://example.com/Radius.dmg' }).status, 2)

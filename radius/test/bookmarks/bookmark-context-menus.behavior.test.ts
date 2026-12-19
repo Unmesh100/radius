@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { t } from '../../src/shared/i18n'
 import { loadSourceDeclarations } from '../helpers/source-declarations'
 
 // Runs the real bookmark and bookmarks-bar context menus against a fake
@@ -20,7 +21,7 @@ function menus() {
   }
   const api = loadSourceDeclarations('src/main/features/bookmarks/bookmark-overflow-menu.ts', [
     'showBookmarkContextMenuAt', 'normalizeBookmarkBarVisibility', 'showBookmarkBarContextMenuAt',
-  ], { Menu })
+  ], { Menu, t })
   return { api, shown }
 }
 

@@ -85,7 +85,7 @@ test('Settings, shortcuts, custom commands and legacy stores share one configura
   api.setKeybindingOverride('custom.dashboard', 'CommandOrControl+Shift+Alt+K')
   assert.ok(api.getBrowserKeybindingsSnapshot().commands.some(command => command.id === 'custom.dashboard' && command.accelerator))
   const reference = buildShortcutReference(api.getBrowserKeybindingsSnapshot())
-  assert.equal(reference.commands.find(command => command.id === 'custom.dashboard')?.display, '⌥⇧⌘K')
+  assert.equal(reference.commands.find(command => command.id === 'custom.dashboard')?.display, process.platform === 'darwin' ? '⌥⇧⌘K' : 'Ctrl+Alt+Shift+K')
   assert.equal(reference.commands.find(command => command.id === 'tabs.close')?.accelerator, null)
   if (process.platform === 'darwin') {
     api.setKeybindingOverride('help.shortcuts', 'F8')

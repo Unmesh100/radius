@@ -620,7 +620,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
       try XCTUnwrap(controller.debugGroupDragOverlaySnapshotFrames["group:a"]?.minY)
     )
     XCTAssertTrue(groupedRows.allSatisfy { $0.alphaValue == 0 })
-    XCTAssertNil(controller.debugSelectionGlideFrame)
+    XCTAssertNil(controller.debugSelectionHighlightFrame)
     let selectedSnapshotFrame = try XCTUnwrap(controller.debugGroupDragOverlaySnapshotFrames[selectedRow.item.id])
     let selectedSnapshot = try XCTUnwrap(descendants(of: NSImageView.self, in: try XCTUnwrap(window.contentView))
       .first { $0.frame == selectedSnapshotFrame })
@@ -636,7 +636,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
 
     header.mouseUp(with: mouseEvent(.leftMouseUp, location: drag))
     XCTAssertFalse(controller.debugGroupDragOverlayAttached)
-    XCTAssertNotNil(controller.debugSelectionGlideFrame)
+    XCTAssertNotNil(controller.debugSelectionHighlightFrame)
     XCTAssertTrue(groupedRows.allSatisfy { $0.alphaValue == 1 })
     controller.detach()
   }
@@ -671,7 +671,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     XCTAssertTrue(controller.attach())
     defer { controller.detach() }
     contentView.layoutSubtreeIfNeeded()
-    let initialSelection = try XCTUnwrap(controller.debugSelectionGlideFrame)
+    let initialSelection = try XCTUnwrap(controller.debugSelectionHighlightFrame)
     let rows = descendants(of: RadiusNativeTabRowView.self, in: contentView)
     let header = try XCTUnwrap(rows.first { $0.item.id == "group:a" })
     let press = header.convert(CGPoint(x: 20, y: 17), to: nil)
@@ -685,10 +685,10 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     XCTAssertTrue(controller.debugGroupDragOverlayAttached)
 
     controller.update(state: state, animated: false)
-    XCTAssertNil(controller.debugSelectionGlideFrame)
+    XCTAssertNil(controller.debugSelectionHighlightFrame)
 
     XCTAssertTrue(waitUntil(timeout: 1) { !controller.debugGroupDragOverlayAttached })
-    XCTAssertEqual(controller.debugSelectionGlideFrame, initialSelection)
+    XCTAssertEqual(controller.debugSelectionHighlightFrame, initialSelection)
   }
 
   @MainActor

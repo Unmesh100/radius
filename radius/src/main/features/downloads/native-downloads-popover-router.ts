@@ -68,7 +68,7 @@ function formatBytes(value: number): string {
   const units = ['B', 'KB', 'MB', 'GB']
   let nextValue = value
   let unitIndex = 0
-  while (nextValue >= 1024 && unitIndex < units.length - 1) {
+  while (unitIndex < units.length - 1 && Number(nextValue.toFixed(unitIndex === 0 ? 0 : 1)) >= 1024) {
     nextValue /= 1024
     unitIndex += 1
   }

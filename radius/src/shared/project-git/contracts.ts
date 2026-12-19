@@ -169,6 +169,7 @@ export type ProjectGitErrorType =
   | 'branch-already-exists'
   | 'branch-not-found'
   | 'blocked-by-working-tree-changes'
+  | 'branch-in-other-worktree'
   | 'diff-cancelled'
   | 'diff-timeout'
   | 'diff-too-large'
@@ -444,6 +445,7 @@ export type ProjectGitStatusResponse =
       branches: []
       error: string
       errorType: ProjectGitErrorType
+      worktreePath?: string
       conflictedPaths?: string[]
       changedFiles?: ProjectGitChangedFile[]
       execOutput?: string

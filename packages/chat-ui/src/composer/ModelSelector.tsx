@@ -4,6 +4,7 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { Brain, Check, ChevronDown, ChevronRight, Star, Zap } from 'lucide-react'
 import * as modelPickerResolver from '@inspector/chat-core/model-picker'
+import { isMacKeyboard } from '@inspector/chat-core/composer-keybindings'
 
 import type {
   ChatInputIntelligenceOption,
@@ -124,8 +125,9 @@ const RUNTIME_MODEL_ROW_HEIGHT = 28
 const RUNTIME_MODEL_MENU_CHROME_HEIGHT = 32
 const RUNTIME_MODEL_SEARCH_HEIGHT = 28
 const RUNTIME_MODEL_OTHER_ROW_GAP = 4
-const MODEL_SELECTOR_SHORTCUT = '⌘P'
-const MODEL_SELECTOR_SHORTCUT_ARIA = 'Meta+P'
+const MODEL_SELECTOR_MAC_KEYBOARD = isMacKeyboard()
+const MODEL_SELECTOR_SHORTCUT = MODEL_SELECTOR_MAC_KEYBOARD ? '⌘P' : 'Ctrl+P'
+const MODEL_SELECTOR_SHORTCUT_ARIA = MODEL_SELECTOR_MAC_KEYBOARD ? 'Meta+P' : 'Control+P'
 
 function compactModelLabel(label: string): string {
   return label.replace(/^GPT[-\s]*/i, '')
@@ -134,9 +136,10 @@ function compactModelLabel(label: string): string {
 function isModelSelectorShortcut(event: KeyboardEvent): boolean {
   return !event.defaultPrevented
     && !event.isComposing
-    && event.metaKey
+    // Same platform choice as the hint: ⌘P on Mac keyboards, Ctrl+P elsewhere.
+    && event.metaKey === MODEL_SELECTOR_MAC_KEYBOARD
+    && event.ctrlKey === !MODEL_SELECTOR_MAC_KEYBOARD
     && !event.altKey
-    && !event.ctrlKey
     && !event.shiftKey
     && (event.code === 'KeyP' || event.key.toLowerCase() === 'p')
 }

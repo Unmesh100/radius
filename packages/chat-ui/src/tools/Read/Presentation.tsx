@@ -68,7 +68,7 @@ export function ReadToolPresentation({
       ) : null}
       {meta && !active ? (
         <span className="shrink-0 text-(--browser-chrome-icon)">
-          {meta.totalLines ? `${meta.totalLines} lines` : ''}
+          {meta.totalLines ? `${meta.totalLines} ${meta.totalLines === 1 ? 'line' : 'lines'}` : ''}
           {meta.exceededLimit ? ' (truncated)' : ''}
         </span>
       ) : null}

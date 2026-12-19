@@ -13,7 +13,7 @@ export function buildShortcutReference(snapshot: BrowserKeybindingsSnapshot): Na
     commands: snapshot.commands.map(command => ({
       ...command,
       alternateDisplays: command.normalizedAlternateAccelerators.map(accelerator =>
-        formatShortcutForDisplay(normalizeAcceleratorForElectron(accelerator, snapshot.platform) ?? accelerator)),
+        formatShortcutForDisplay(normalizeAcceleratorForElectron(accelerator, snapshot.platform) ?? accelerator, snapshot.platform)),
     })),
     categories: BROWSER_SHORTCUT_CATEGORIES.map(({ id, label }) => ({ id, label })),
     selectedCommandId: 'tabs.new',

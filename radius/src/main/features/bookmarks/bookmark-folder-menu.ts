@@ -11,6 +11,7 @@ import type {
   BookmarkFolderMenuShowRequest,
   BookmarkFolderMenuShowResponse,
 } from '@shared/bookmarks/contracts'
+import { t } from '@shared/i18n'
 
 const MAX_FOLDER_MENU_DEPTH = 12
 const MAX_FOLDER_MENU_ITEMS = 500
@@ -57,8 +58,8 @@ function buildFolderMenuItem(
 
   if (children.length > 0 || (!url && Array.isArray(item.children))) {
     return {
-      label: title || 'Untitled folder',
-      submenu: children.length > 0 ? children : [{ label: 'Empty', enabled: false }],
+      label: title || t('contextMenu.bookmarkFolder.untitledFolder'),
+      submenu: children.length > 0 ? children : [{ label: t('contextMenu.bookmarkFolder.empty'), enabled: false }],
     }
   }
   if (!url) return null
@@ -90,11 +91,11 @@ export function showBookmarkFolderMenu(
     const items = (Array.isArray(request?.items) ? request.items : [])
       .map((item) => buildFolderMenuItem(item, 0, state))
       .filter((item): item is MenuItemConstructorOptions => item !== null)
-    if (items.length === 0) items.push({ label: 'Empty', enabled: false })
+    if (items.length === 0) items.push({ label: t('contextMenu.bookmarkFolder.empty'), enabled: false })
     items.push(
       { type: 'separator' },
       {
-        label: 'Manage Bookmarks...',
+        label: t('contextMenu.bookmarkFolder.manageBookmarks'),
         click: () => settle('manage-bookmarks'),
       },
     )

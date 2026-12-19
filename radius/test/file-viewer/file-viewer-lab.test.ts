@@ -69,7 +69,7 @@ test('developer menu wires the File Viewer Lab to a new Radius tab', () => {
   const menuSource = readFileSync(join(process.cwd(), 'src/main/lib/application-menu.ts'), 'utf8')
   const mainSource = readFileSync(join(process.cwd(), 'src/main/index.ts'), 'utf8')
 
-  assert.match(menuSource, /label: 'Open File Viewer Lab'/)
+  assert.match(menuSource, /label: t\('appMenu\.devMenu\.openFileViewerLab'\)/)
   assert.match(mainSource, /prepareDevFileViewerLabFixtures\(app\.getPath\('userData'\)\)/)
   assert.match(mainSource, /sendOpenUrlInTab\(window, \{ url: fixtures\.url \}\)/)
 })

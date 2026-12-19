@@ -68,9 +68,19 @@ test('project-git bridge follows the active authoritative tab and preserves requ
       },
     },
     {
+      attachWorktree: async (tabId, path) => {
+        assert.equal(tabId, 7)
+        projectPath = path
+        extrasListener?.()
+      },
       cache: (response) => { cached.push(response) },
       checkoutBranch: async (request) => {
         checkoutRequests.push(request)
+        if (request.branchName === 'occupied') {
+          return { ...status(request.projectPath), success: false, currentBranch: null, defaultBranch: null,
+            dirtyFileCount: 0, branches: [], error: 'already checked out', errorType: 'branch-in-other-worktree',
+            worktreePath: '/repo/linked' }
+        }
         return status(request.projectPath, request.branchName)
       },
       commitAndCheckoutBranch: async (request) => {
@@ -84,7 +94,7 @@ test('project-git bridge follows the active authoritative tab and preserves requ
       post: (_target, response) => { posted.push(response) },
       status: async (request) => {
         statusRequests.push(request.projectPath)
-        return status(request.projectPath)
+        return status(request.projectPath, request.projectPath === '/repo/linked' ? 'occupied' : 'main')
       },
     },
     {
@@ -167,6 +177,14 @@ test('project-git bridge follows the active authoritative tab and preserves requ
   await new Promise<void>((resolve) => setImmediate(resolve))
   assert.equal(posted.at(-1)?.projectPath, '/repo/next')
 
+  handlers.get('newtab:project-branch-checkout')?.({ branchName: 'occupied', requestId: 46 })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(projectPath, '/repo/linked')
+  const checkout = posted.find(response => response.requestId === 46)
+  assert.equal(checkout?.projectPath, projectPath)
+  assert.equal(checkout?.currentBranch, 'occupied')
+  assert.equal(checkout?.success, true)
+
   activeTabId = null
   sourceListener?.()
   assert.equal(messageCleanupCount, 8)
@@ -199,6 +217,7 @@ test('project-git bridge drops a delayed response after the active surface chang
       subscribe: () => () => {},
     },
     {
+      attachWorktree: async () => assert.fail('unexpected worktree attachment'),
       cache: () => {},
       checkoutBranch: async (request) => status(request.projectPath),
       commitAndCheckoutBranch: async (request) => status(request.projectPath),

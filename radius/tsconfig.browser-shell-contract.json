@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.test.json",
+  "include": ["test/types/browser-shell-contract.ts", "src/renderer/global.d.ts", "src/shared/**/*.json"]
+}

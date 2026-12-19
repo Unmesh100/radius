@@ -1129,7 +1129,8 @@ import {
 } from '@main/features/appearance/appearance-controller'
 import { watchRadiusSettingsToml } from '@main/features/settings/radius-settings-toml'
 import { getRadiusConfig, openRadiusConfigInTab } from '@main/features/settings/radius-config'
-import { initRadiusI18n, syncRadiusLanguage } from '@shared/i18n'
+import { getPreferredSystemLocale } from '@main/lib/system-locale'
+import { getRadiusLocale, initRadiusI18n, syncRadiusLanguage } from '@shared/i18n'
 import { applyConfiguredContentBlocking, setConfiguredContentBlocking } from '@main/features/settings/content-blocking-config'
 import {
   BROWSER_KEYBINDINGS_GET_SNAPSHOT_CHANNEL,
@@ -1895,7 +1896,7 @@ function beginAppWindowCloseTransaction(): () => void {
 }
 const appQuitLifecycle = new AppQuitLifecycle({
   confirm: async () => {
-    if (updateRestartWindowCloseGuarded || quitConfirmationSkipped() || !getNativeSettingsPreferences().warnBeforeQuitting) {
+    if (updateRestartWindowCloseGuarded || keychainRecoveryRestartRequested || quitConfirmationSkipped() || !getNativeSettingsPreferences().warnBeforeQuitting) {
       quitDiagnostics.record('confirmation', { skipped: true, accepted: true })
       return true
     }
@@ -1944,6 +1945,13 @@ const appQuitLifecycle = new AppQuitLifecycle({
   },
 })
 let updateRestartWindowCloseGuarded = false
+// The user pressed "Restart Radius" on the sign-in screen because the saved
+// sign-in could not be read. They already chose to restart, so the quit
+// warning would only ask the same question again. It stays set until the
+// process exits: a quit from the gated window is cancelled once while its
+// surface is still starting and then requested again, and that second
+// request must not stop on the warning with no window left to show it in.
+let keychainRecoveryRestartRequested = false
 const updateRestartExitGuard = new UpdateRestartExitGuard({
   readProof: createShipItProofReader({
     targetBundlePath: dirname(dirname(dirname(process.execPath))),
@@ -2831,11 +2839,13 @@ function refreshNewtabOverrideSessionRefreshListeners(): void {
   })
 }
 
-function syncMainRadiusLanguage(): void {
-  syncRadiusLanguage(
+function syncMainRadiusLanguage(): boolean {
+  const previousLocale = getRadiusLocale()
+  const nextLocale = syncRadiusLanguage(
     getNativeSettingsPreferences().language,
-    typeof app.getLocale === 'function' ? app.getLocale() : undefined,
+    getPreferredSystemLocale(),
   )
+  return nextLocale !== previousLocale
 }
 
 let sidebarPreferences: Pick<NativeSettingsPreferences, 'spaceSwipeHaptics' | 'stackSplitTabFavicons' | 'sidebarOnRight'> | undefined
@@ -2846,8 +2856,9 @@ function nativeSidebarPreferences() {
 function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPreferences>): void {
   applyGeneralRuntimeSettings(updates)
   if ('language' in updates) {
-    syncMainRadiusLanguage()
-    refreshApplicationMenu()
+    if (syncMainRadiusLanguage()) {
+      refreshApplicationMenu()
+    }
     refreshSettingsWindow()
   }
   if ('appIcon' in updates) applySelectedAppIcon()
@@ -5889,7 +5900,8 @@ async function confirmExtensionPermissionRequest(
     ? `${extensionName} wants to:\n${requestedItems.map((item) => `- ${item}`).join('\n')}`
     : `${extensionName} is requesting additional access.`
 
-  const result = await dialog.showMessageBox(sourceWindow ?? undefined, {
+  // A Space can own the requesting tab while a different window presents it.
+  const result = await dialog.showMessageBox(sourceWindow ? profileSpaceHost(sourceWindow) : undefined, {
     type: 'question',
     message: `Allow "${extensionName}" in ${appName}?`,
     detail,
@@ -8171,7 +8183,7 @@ app.whenReady().then(async () => {
   let previousConfigPreferences = getNativeSettingsPreferences()
   initRadiusI18n({
     preference: previousConfigPreferences.language,
-    systemLocale: typeof app.getLocale === 'function' ? app.getLocale() : undefined,
+    systemLocale: getPreferredSystemLocale(),
   })
   watchRadiusSettingsToml(() => {
     const next = getNativeSettingsPreferences()
@@ -8483,6 +8495,11 @@ app.whenReady().then(async () => {
   registerDefaultBrowserHandlers()
   registerWorkOSAuthIpcHandlers({
     openAuthWindow: openWorkOSAuthPagePopup,
+    restartApp: () => {
+      keychainRecoveryRestartRequested = true
+      app.relaunch()
+      app.quit()
+    },
     onChanged: () => {
       browserSync.accountChanged()
       amikaAccountChanged()
@@ -9684,8 +9701,8 @@ async function runAppQuitCleanup(): Promise<void> {
     quitDiagnostics.step('browser-harness', () => browserSessions.disposeAll('quit')),
     // Persistent Claude Code SDK sessions (and their background tasks) die with the app.
     quitDiagnostics.step('claude-sessions', closeAllClaudeCodeSessions),
-    quitDiagnostics.step('antigravity-sessions', () => import('@main/lib/antigravity/runner.ts')
-      .then(({ closeAllAntigravitySessions }) => closeAllAntigravitySessions())),
+    quitDiagnostics.step('acp-sessions', () => import('@main/lib/acp/runner.ts')
+      .then(({ closeAllAcpSessions }) => closeAllAcpSessions())),
     // Let chat turns that are already being reported to the backend land.
     quitDiagnostics.step('chat-telemetry', () => import('@main/lib/observability/chat-telemetry/chat-turn-recorder.ts')
       .then(({ chatTurnTelemetryRecorder }) => chatTurnTelemetryRecorder.flush(2_000))),

@@ -112,7 +112,9 @@ for (const ending of ['completed', 'cancelled', 'failed'] as const) {
     favicon.chat = 'streaming'
     assert.equal(push().isStreaming, false, 'known idle session overrides a stale favicon')
     favicon.chat = 'streaming'
-    assert.equal(push(undefined, false).isStreaming, true, 'unresolved context retains its stored status')
+    const reconnecting = push(undefined, false)
+    assert.equal(reconnecting.isStreaming, false, 'a cached tab spinner cannot keep Stop visible')
+    assert.equal(reconnecting.faviconStatus, 'streaming', 'retain the tab status until rebind')
   })
 }
 

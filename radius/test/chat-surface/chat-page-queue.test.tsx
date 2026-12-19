@@ -53,3 +53,34 @@ it('the local queue waits for a turn, wakes after a missing acknowledgement and 
     expect(timers).toBe(0)
   }
 })
+
+it('shows a local queued steer with the posted ID before the host replies', async () => {
+  const root = createRoot(document.createElement('div'))
+  const postChatCommand = vi.fn()
+  let queue!: ReturnType<typeof useChatQueue>['queueFeature']
+  let pending: unknown[] = []
+  function Page() {
+    const [queuedMessages, setQueuedMessages] = React.useState(() => [message('Next')])
+    const [pendingUserMessages, setPendingUserMessages] = React.useState([])
+    pending = pendingUserMessages
+    queue = useChatQueue({
+      bridge: { resolvedChatId: 'chat', hostOwnsQueue: false, postChatCommand, pendingUserMessages, setPendingUserMessages },
+      composerState: { queuedMessages, setQueuedMessages, drainingQueuedMessageRef: React.useRef(null), attachments: { attachments: [] } },
+      selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'test' }) },
+      attachmentState: {}, controls: {}, focus: {}, submission: {},
+      history: { isStreaming: true, canSteerActiveTurn: true },
+    } as unknown as Parameters<typeof useChatQueue>[0]).queueFeature
+    return null
+  }
+  try {
+    await act(async () => root.render(<Page />))
+    await act(async () => queue.onSteer?.('Next'))
+    expect(queue.messages).toHaveLength(0)
+    expect(postChatCommand).toHaveBeenCalledOnce()
+    expect(pending).toMatchObject([{
+      clientMessageId: postChatCommand.mock.calls[0][0].clientMessageId, displayText: 'Next', delivery: 'steer',
+    }])
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

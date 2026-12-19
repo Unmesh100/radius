@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 
-import { prepareFileAttachmentsForAgent } from '../../src/main/lib/chat/file-attachment-processing.ts'
+import { buildAttachedFilesPromptBlock, prepareFileAttachmentsForAgent } from '../../src/main/lib/chat/file-attachment-processing.ts'
 import { chatSteerBlockReason } from '../../src/renderer/features/chat/host/chat-steer-policy.ts'
 
 // Electron's Node entry point has no named exports; STL preparation uses only fs.
@@ -63,3 +63,18 @@ for (const [encoding, bytes] of [['ascii', asciiStl], ['binary', binaryStl]] as 
     assert.deepEqual(await readFile(materializedPath), bytes)
   })
 }
+
+test('attached-files prompt block promotes sizes to the next unit after rounding', () => {
+  const sizeLine = (size: number) => {
+    const block = buildAttachedFilesPromptBlock([{
+      attachment: { originalName: 'a.bin', size },
+      kind: 'file',
+      label: 'file',
+    }] as unknown as Parameters<typeof buildAttachedFilesPromptBlock>[0])
+    return block?.split('\n').find(line => line.startsWith('- size:'))
+  }
+  assert.equal(sizeLine(1023), '- size: 1023 B')
+  assert.equal(sizeLine(1048524), '- size: 1023.9 KB')
+  assert.equal(sizeLine(1048575), '- size: 1.0 MB')
+  assert.equal(sizeLine(1048576), '- size: 1.0 MB')
+})

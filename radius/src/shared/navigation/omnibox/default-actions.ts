@@ -1,4 +1,5 @@
 import type { OmnibarDefaultAction, OmnibarOverlaySuggestion } from '@shared/omnibar-overlay/contracts'
+import { getRuntimePlatform } from '@shared/shortcuts/contracts'
 import { buildRadiusCoreTerminalPopoutPageUrl, NEWTAB_URL } from '@shared/internal-pages/urls'
 import { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
 import { browserShellTabExtrasFromMetadata, type BrowserShellTabExtras } from '@shared/tabs/tab-extras'
@@ -70,11 +71,15 @@ export function omnibarDefaultActionContext(
 
 export function buildOmnibarDefaultActions(
   promptId: string, context: OmnibarDefaultActionContext,
+  platform: NodeJS.Platform = getRuntimePlatform(),
 ): OmnibarOverlaySuggestion[] {
+  // Only the macOS native omnibar reports a held Command key, so the split
+  // affordance would be a dead hint anywhere else.
+  const splitAffordance = platform === 'darwin'
   const row = (action: OmnibarDefaultAction, title: string): OmnibarOverlaySuggestion => ({
     id: `${promptId}:action:${action}`, paletteAction: action, type: 'radius-action',
     title, url: '', allowedToBeDefaultMatch: true,
-    ...(action !== 'contact-team' && context.anchorTabId !== null && !context.replaceBlankTab
+    ...(splitAffordance && action !== 'contact-team' && context.anchorTabId !== null && !context.replaceBlankTab
       ? { affordance: 'Hold ⌘ to split' } : {}),
   })
   return [

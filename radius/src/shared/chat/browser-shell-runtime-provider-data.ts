@@ -47,7 +47,12 @@ import {
   CURSOR_AGENT_PROVIDER_ID,
 } from '@shared/cursor/cursor-agent-runtime'
 import { createCursorAgentModelCatalog } from '@shared/cursor/cursor-agent-model-catalog'
-import { ANTIGRAVITY_DEFAULT_MODEL } from '@shared/agent-runtime/antigravity-model-id'
+import {
+  ACP_RUNTIME_PROVIDERS,
+  acpDefaultModelId,
+  acpNativeModelId,
+  acpProviderForRuntimeModel,
+} from '@shared/agent-runtime/acp-model-id'
 import {
   agentHarnessRuntimeCatalogsFromSettingsPreferences,
   DEFAULT_AGENT_HARNESS_INTELLIGENCE_LEVELS,
@@ -183,7 +188,16 @@ function isNonEmptyRuntimeProvider(value: unknown): value is BrowserShellRuntime
 export function providerForRuntimeModel(model?: string | null): BrowserShellRuntimeProvider | undefined {
   const value = model?.trim()
   if (!value) return undefined
+  const acpProvider = acpProviderForRuntimeModel(value, ACP_RUNTIME_PROVIDERS)
+  if (acpProvider) return acpProvider
+  const colonIndex = value.indexOf(':')
   const slashIndex = value.indexOf('/')
+  if (colonIndex > 0 && (slashIndex < 0 || colonIndex < slashIndex)) {
+    const colonProvider = value.slice(0, colonIndex)
+    if (runtimeCatalogForProvider(colonProvider)) {
+      return colonProvider
+    }
+  }
   if (slashIndex <= 0) return undefined
   return value.slice(0, slashIndex) as BrowserShellRuntimeProvider
 }
@@ -255,11 +269,13 @@ function unavailableHarnessRuntimeModel(model?: string | null): boolean {
   return Boolean(provider && provider !== PI_RUNTIME_PROVIDER_ID && !runtimeCatalogForProvider(provider))
 }
 
-function discoveredAntigravityDefaultModel(): string | undefined {
-  const catalog = modelCatalogForProvider('antigravity')
-  return catalog?.models.find((model) => (
+function discoveredAcpDefaultModel(provider: BrowserShellRuntimeProvider): string | undefined {
+  const defaultAlias = acpDefaultModelId(provider)
+  const catalog = modelCatalogForProvider(provider)
+  if (catalog?.defaultModel !== defaultAlias) return undefined
+  return catalog.models.find((model) => (
     model.id === catalog.providerDefaultModel
-    && model.id !== ANTIGRAVITY_DEFAULT_MODEL
+    && model.id !== defaultAlias
     && !model.disabled
     && isSelectableRuntimeModel(model)
   ))?.id
@@ -267,9 +283,12 @@ function discoveredAntigravityDefaultModel(): string | undefined {
 
 /** Display the CLI's current model for the alias stored in existing chats. */
 export function modelPickerIdForRuntimeModel(model: string): string {
-  return model === ANTIGRAVITY_DEFAULT_MODEL
-    ? discoveredAntigravityDefaultModel() ?? model
-    : model
+  for (const provider of ACP_RUNTIME_PROVIDERS) {
+    if (model === acpDefaultModelId(provider)) {
+      return discoveredAcpDefaultModel(provider) ?? model
+    }
+  }
+  return model
 }
 
 function modelOptionForRuntimeModel(model: string | null | undefined): RuntimeProviderModel | undefined {
@@ -282,9 +301,10 @@ function modelOptionForRuntimeModel(model: string | null | undefined): RuntimePr
 function modelsFromCatalog(provider: BrowserShellRuntimeProvider): RuntimeProviderModel[] | null {
   const catalog = modelCatalogForProvider(provider)
   if (!catalog) return null
-  const hideAntigravityAlias = provider === 'antigravity' && Boolean(discoveredAntigravityDefaultModel())
+  const defaultAlias = acpDefaultModelId(provider)
+  const hideDefaultAlias = catalog.defaultModel === defaultAlias && Boolean(discoveredAcpDefaultModel(provider))
   return catalog.models
-    .filter((model) => isSelectableRuntimeModel(model) && (!hideAntigravityAlias || model.id !== ANTIGRAVITY_DEFAULT_MODEL))
+    .filter((model) => isSelectableRuntimeModel(model) && (!hideDefaultAlias || model.id !== defaultAlias))
     .map((model) => ({
       ...model,
       provider,
@@ -413,7 +433,8 @@ export function applyRuntimeProviderPresentationSeed(
   const seededModel = {
     ...(existingModel ?? {
       id: modelId,
-      runtimeModelId: modelId.slice(modelId.indexOf('/') + 1),
+      runtimeModelId: acpNativeModelId(provider, modelId)
+        ?? (modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : modelId),
       credentialSource: seed.runtime.selection.credentialSource,
       available: true,
     }),

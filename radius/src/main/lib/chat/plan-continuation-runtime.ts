@@ -5,7 +5,7 @@ import type {
 } from '@shared/chat/contracts'
 import { isCodexBridgeRuntimeModel } from '@shared/codex/codex-bridge-runtime'
 import { isClaudeCodeRuntimeModel } from '@shared/claude-code/claude-code-runtime'
-import { ANTIGRAVITY_DEFAULT_MODEL, antigravityNativeModelId } from '@shared/agent-runtime/antigravity-model-id'
+import { ACP_RUNTIME_PROVIDERS, acpProviderForRuntimeModel } from '@shared/agent-runtime/acp-model-id'
 
 export interface PlanContinuationRuntime {
   provider: BrowserShellRuntimeProvider
@@ -27,8 +27,7 @@ export function harnessProviderForRuntimeModel(
 ): BrowserShellRuntimeProvider | undefined {
   if (isClaudeCodeRuntimeModel(model)) return 'claude-code'
   if (isCodexBridgeRuntimeModel(model)) return 'codex-bridge'
-  if (model === ANTIGRAVITY_DEFAULT_MODEL || antigravityNativeModelId(model)) return 'antigravity'
-  return undefined
+  return acpProviderForRuntimeModel(model, ACP_RUNTIME_PROVIDERS)
 }
 
 /**

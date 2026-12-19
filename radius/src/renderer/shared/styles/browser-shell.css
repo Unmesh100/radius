@@ -748,6 +748,53 @@
   text-align: center;
 }
 
+/* Saved sign-in exists but the keychain would not decrypt it. */
+.radius-auth-gate__recovery {
+  gap: 12px;
+}
+
+.radius-auth-gate__recovery .radius-auth-gate__title {
+  text-wrap: balance;
+}
+
+.radius-auth-gate__recovery-description {
+  max-width: 320px;
+  margin: 0 auto 12px;
+  text-wrap: pretty;
+}
+
+.radius-auth-gate__recovery .radius-auth-gate__primary {
+  margin-top: 0;
+}
+
+.radius-auth-gate__recovery-link {
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #2563a9;
+  font: inherit;
+  padding: 0;
+}
+
+.radius-auth-gate__recovery-link:hover {
+  color: #174f8c;
+  text-decoration: underline;
+}
+
+.radius-auth-gate__recovery-link:focus-visible {
+  outline: 2px solid rgb(var(--radius-color-sky-rgb) / 0.76);
+  outline-offset: 3px;
+}
+
+.radius-auth-gate__recovery-hint {
+  margin: 0;
+  color: #7f1d1d;
+  font-family: var(--radius-font-sans);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
 .radius-auth-gate__image-pane {
   position: relative;
   min-width: 0;
@@ -3123,6 +3170,10 @@ html, body, #app {
   .browser-shell-chat-branch-copy-toast--bump-odd {
     animation: none;
   }
+}
+
+.browser-shell-diff-copy-branch:is(:hover, :focus-visible, [data-feedback]) .browser-shell-diff-copy-label {
+  mask-image: linear-gradient(to right, black calc(100% - 20px), transparent calc(100% - 13px));
 }
 
 .browser-shell-diff-branch-menu {

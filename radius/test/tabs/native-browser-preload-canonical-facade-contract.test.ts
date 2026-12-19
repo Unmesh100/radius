@@ -10,23 +10,25 @@ function source(path: string): string {
 }
 
 const preloadSource = source('src/preload/lib/browser-shell.ts')
+const pageWorldSource = source('src/preload/lib/native-browser-current-window.ts')
 
 test('browserShell.nativeBrowser current-window tabs route through window.webContents', () => {
   assert.doesNotMatch(preloadSource, /NATIVE_BROWSER_TABS_/)
   assert.match(preloadSource, /contextBridge\.executeInMainWorld/)
-  assert.match(preloadSource, /nativeBrowser current-window tabs require page-world window\.webContents/)
-  assert.match(preloadSource, /const namespace = root\.webContents/)
+  assert.match(preloadSource, /func: runNativeBrowserCurrentWindowOperation,/)
+  assert.match(pageWorldSource, /nativeBrowser current-window tabs require page-world window\.webContents/)
+  assert.match(pageWorldSource, /const namespace = root\.webContents/)
   assert.match(preloadSource, /getTabsSnapshot: async \(\) => \{\s*return await invokeNativeBrowserCurrentWindow\('getTabsSnapshot'\)/)
   assert.match(preloadSource, /onTabsChanged:[\s\S]*invokeNativeBrowserCurrentWindow\('subscribeTabsChanged', undefined, callback\)/)
-  assert.match(preloadSource, /case 'setActive':[\s\S]*setHighlighted\(handleForBrowserTabId\(tabId\), true\)/)
-  assert.match(preloadSource, /case 'setPinned':[\s\S]*namespace\.setTabPinned/)
-  assert.match(preloadSource, /case 'move':[\s\S]*namespace\.moveTabs/)
-  assert.match(preloadSource, /case 'close':[\s\S]*namespace\.closeTabs/)
-  assert.match(preloadSource, /case 'duplicate':[\s\S]*namespace\.duplicateTab/)
-  assert.match(preloadSource, /case 'groupTabs':[\s\S]*namespace\.groupTabs/)
-  assert.match(preloadSource, /case 'ungroupTabs':[\s\S]*namespace\.ungroupTabs/)
-  assert.match(preloadSource, /case 'updateGroup':[\s\S]*namespace\.updateTabGroup/)
-  assert.match(preloadSource, /case 'moveGroup':[\s\S]*namespace\.moveTabGroup/)
+  assert.match(pageWorldSource, /case 'setActive':[\s\S]*setHighlighted\(handleForBrowserTabId\(tabId\), true\)/)
+  assert.match(pageWorldSource, /case 'setPinned':[\s\S]*namespace\.setTabPinned/)
+  assert.match(pageWorldSource, /case 'move':[\s\S]*namespace\.moveTabs/)
+  assert.match(pageWorldSource, /case 'close':[\s\S]*namespace\.closeTabs/)
+  assert.match(pageWorldSource, /case 'duplicate':[\s\S]*namespace\.duplicateTab/)
+  assert.match(pageWorldSource, /case 'groupTabs':[\s\S]*namespace\.groupTabs/)
+  assert.match(pageWorldSource, /case 'ungroupTabs':[\s\S]*namespace\.ungroupTabs/)
+  assert.match(pageWorldSource, /case 'updateGroup':[\s\S]*namespace\.updateTabGroup/)
+  assert.match(pageWorldSource, /case 'moveGroup':[\s\S]*namespace\.moveTabGroup/)
 })
 
 test('browserShell.nativeBrowser keeps non-current-window storage paths on IPC', () => {

@@ -4,7 +4,10 @@ import { Script } from 'node:vm'
 
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
 
-import { runWithBrowserOperation } from '../page-session/operation-scope.ts'
+import {
+  BrowserOperationCanceledError,
+  runWithBrowserOperation,
+} from '../page-session/operation-scope.ts'
 import { browserNetworkBufferEnabled, getBrowserPageSession } from '../page-session/index.ts'
 import { withTimeout } from '../operations/browser-harness-utils.ts'
 import { ExtendableCellDeadline, settleWithin } from './cell-deadline.ts'
@@ -598,6 +601,12 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
   // Fence for this cell's continuations: a newer cell's start marks this one
   // stale, and the abort signal stops its assertion polling promptly.
   const cellAbort = new AbortController()
+  // Start consuming expected cancellation rejections as soon as the cell aborts
+  // (before the abort grace window or failure snapshot await) so unawaited
+  // late inputs waking during teardown cannot surface as unhandled rejections.
+  cellAbort.signal.addEventListener('abort', () => {
+    operationReview.suppressLateCancellations()
+  }, { once: true })
   const cellDeadline = new ExtendableCellDeadline(options.timeoutMs, CELL_DEADLINE_MAX_EXTENSION_MS)
   const cellGuard = createCellGuard(session, cellDeadline, cellAbort.signal)
   const constraintStore = createConstraintStore(session, cellGuard)
@@ -650,7 +659,9 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     // extendable deadline. `expired()` re-arms across checkpoint extensions.
     const invokeCell = () => runWithBrowserOperation({
       assertActive: () => {
-        if (!cellGuard.isCurrent()) throw new Error('browser_run cell ended; pending input was canceled. Previously dispatched input may still complete; observe before retrying.')
+        if (!cellGuard.isCurrent()) {
+          throw new BrowserOperationCanceledError('browser_run cell ended; pending input was canceled. Previously dispatched input may still complete; observe before retrying.')
+        }
       },
       onDispatch: method => { inputDispatch.count += 1; inputDispatch.lastMethod = method },
     }, () => script.runInContext(session.vmContext, { timeout: 1_000 }))
@@ -696,7 +707,7 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
         // Name the page the cell died on: when the pending operation was a
         // navigation this tells the model whether it already landed.
         const pageNow = options.wc.isDestroyed() ? '' : options.wc.getURL()
-        const timeoutError = new Error(
+        const timeoutError = new BrowserOperationCanceledError(
           `browser_run timed out after ${options.timeoutMs}ms. Pending input was canceled. Previously dispatched input may still complete; observe the page before retrying.${pageNow ? ` Current page URL: ${pageNow}.` : ''}`,
         )
         cellAbort.abort(timeoutError)
@@ -748,7 +759,7 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     // releases) stays "current" until the next cell starts and can mutate the
     // release state the model is about to reason over. No-op when the catch
     // path already aborted.
-    cellAbort.abort(new Error('browser_run cell ended; post-completion work is fenced.'))
+    cellAbort.abort(new BrowserOperationCanceledError('browser_run cell ended; post-completion work is fenced.'))
     timers.cleanup()
   }
 

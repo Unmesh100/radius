@@ -12,6 +12,31 @@ type HostQueueOptions = Pick<ChatPageBridge,
   restoreQueuedMessage: (message: ChatPageQueuedMessageSnapshot) => void
 }
 
+export function showQueuedSteer(
+  queued: ChatPageQueuedMessageSnapshot,
+  clientMessageId: string,
+  { setPendingUserMessages, activeTurnId, activeTurnIndex }: Pick<HostQueueOptions,
+    'setPendingUserMessages' | 'activeTurnId' | 'activeTurnIndex'>,
+) {
+  const createdAt = Date.now()
+  setPendingUserMessages(current => current.some(message => message.clientMessageId === clientMessageId)
+    ? current
+    : [...current, {
+        clientMessageId,
+        queuedMessageId: queued.id,
+        displayText: queued.text,
+        htmlContent: queued.html.trim() ? queued.html : undefined,
+        createdAt,
+        imageAttachments: queued.imageAttachments,
+        quoteAttachments: queued.quoteAttachments,
+        providerId: queued.runtime?.provider,
+        modelId: queued.runtime?.model,
+        delivery: 'steer',
+        turnId: activeTurnId ?? undefined,
+        turnIndex: activeTurnIndex ?? undefined,
+      }])
+}
+
 export function createHostQueueFeature({
   hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, postChatCommand,
   isStreaming, canSteerActiveTurn, activeTurnId, activeTurnIndex, restoreQueuedMessage,
@@ -47,22 +72,9 @@ export function createHostQueueFeature({
         return
       }
       const clientMessageId = `queue-steer-${id}`
-      if (isStreaming) setPendingUserMessages(current => current.some(message => message.clientMessageId === clientMessageId)
-        ? current
-        : [...current, {
-            clientMessageId,
-            queuedMessageId: id,
-            displayText: queued.text,
-            htmlContent: queued.html,
-            createdAt: Date.now(),
-            imageAttachments: queued.imageAttachments,
-            quoteAttachments: queued.quoteAttachments,
-            providerId: queued.runtime?.provider,
-            modelId: queued.runtime?.model,
-            delivery: 'steer',
-            turnId: activeTurnId ?? undefined,
-            turnIndex: activeTurnIndex ?? undefined,
-          }])
+      if (isStreaming) showQueuedSteer(queued, clientMessageId, {
+        setPendingUserMessages, activeTurnId, activeTurnIndex,
+      })
       postChatCommand({
         type: 'queue-steer',
         chatId: resolvedChatId,

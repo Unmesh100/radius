@@ -36,7 +36,7 @@ test('focus-mode overlay preference stays unset until chosen so the build defaul
 
 test('every user-selectable update channel survives a save; anything else falls back to Stable', () => {
   assert.equal(sanitize(null).updateChannel, 'stable')
-  for (const channel of ['stable', 'nightly', 'wrecking-ball']) assert.equal(sanitize({ updateChannel: channel }).updateChannel, channel)
+  for (const channel of ['stable', 'nightly', 'wrecking-ball', 'ade']) assert.equal(sanitize({ updateChannel: channel }).updateChannel, channel)
   for (const channel of ['internal', 'beta', 'wrecking', '', 7]) assert.equal(sanitize({ updateChannel: channel }).updateChannel, 'stable')
 })
 

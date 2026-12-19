@@ -1,3 +1,4 @@
+import { rendererProjectCommandService } from './renderer-project-command-service'
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
 import {
   postProjectBranchesToNewtabPage,
@@ -46,6 +47,7 @@ export interface RendererProjectGitBridgeEvents {
 }
 
 export interface RendererProjectGitBridgeHost {
+  attachWorktree: (tabId: number, path: string) => Promise<void>
   cache: (response: ProjectGitStatusResponse) => void
   checkoutBranch: (request: ProjectGitCheckoutBranchRequest) => Promise<ProjectGitStatusResponse>
   commitAndCheckoutBranch: (
@@ -152,6 +154,12 @@ export class RendererProjectGitBridgeService {
   constructor(
     private readonly extras: RendererProjectGitBridgeTabExtrasSource = browserShellTabExtrasStore,
     private readonly host: RendererProjectGitBridgeHost = {
+      attachWorktree: async (tabId, path) => {
+        const result = await rendererProjectCommandService.attachProjectToBrowserTabAndGroup(tabId, path)
+        if (result.status !== 'completed') {
+          throw new Error(result.status === 'rejected' ? result.message : 'Worktree switch was cancelled.')
+        }
+      },
       cache: cacheProjectGitSurfaceStatus,
       checkoutBranch: (request) => window.browserShell.projectGit.checkoutBranch(request),
       commitAndCheckoutBranch: (request) => (
@@ -310,6 +318,20 @@ export class RendererProjectGitBridgeService {
               message: String(payload.message ?? '').trim(),
               includeUnstaged: payload.includeUnstaged !== false,
             })
+      if (!response.success && response.errorType === 'branch-in-other-worktree' && response.worktreePath) {
+        if (this.record !== record || record.pathRevision !== pathRevision) return
+        const target = await this.host.status({ projectPath: response.worktreePath })
+        if (this.record !== record || record.pathRevision !== pathRevision) return
+        if (!target.success || target.projectPath !== response.worktreePath || target.currentBranch !== branchName) {
+          throw new Error('The selected branch is no longer available in that worktree.')
+        }
+        await this.host.attachWorktree(record.tabId, target.projectPath)
+        // Attachment can publish the destination path before its promise resolves.
+        if (record.pathRevision === pathRevision || record.projectPath === target.projectPath) {
+          this.postResponse(record, target, metadata)
+        }
+        return
+      }
       this.postResponse(record, response, metadata, pathRevision)
     } catch (error) {
       this.postFailure(record, path, error, metadata, pathRevision)

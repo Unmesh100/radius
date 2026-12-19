@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import type { app as ElectronApp } from 'electron'
@@ -115,7 +116,15 @@ export function markExternalFileRoutingReady(
 export function extractExternalFilePathsFromArgv(argv: readonly string[]): string[] {
   // macOS delivers cold-start file opens through `open-file`; argv would duplicate them.
   if (process.platform === 'darwin') return []
+  // argv[0] is the Electron executable itself; never open it as a document.
+  const execPath = normalizeArgvPath(process.execPath)
   return argv
     .map((arg) => externalFileUrlToPath(arg) ?? arg)
+    .filter((filePath) => normalizeArgvPath(filePath) !== execPath)
     .filter(isOpenableExternalFilePath)
+}
+
+function normalizeArgvPath(filePath: string): string {
+  const resolved = resolve(filePath)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }

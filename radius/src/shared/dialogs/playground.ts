@@ -98,6 +98,18 @@ export interface DialogPlaygroundHostRequest extends DialogPlaygroundRequest {
   ownerBrowserTabId: number
 }
 
+/** `browserShell.dialogPlayground` in the host shell preload. */
+export interface DialogPlaygroundHostApi {
+  show(request: DialogPlaygroundHostRequest): Promise<DialogPlaygroundResult>
+  cancel(request: { ownerBrowserTabId: number }): Promise<boolean>
+}
+
+/** `browserShell.dialogPlayground` on the playground page; the host adds the owner tab. */
+export interface DialogPlaygroundPageApi {
+  show(request: DialogPlaygroundRequest): Promise<DialogPlaygroundResult>
+  cancel(): Promise<boolean>
+}
+
 export interface DialogPlaygroundResult {
   action: string
   selectedCount?: number

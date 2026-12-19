@@ -227,9 +227,11 @@ export function getEffectiveShortcutEntries(
         .map(key => normalizeAcceleratorForElectron(key, platform))
         .filter((key): key is string => Boolean(key)))]
       : []
+    const overrideLabel = config.actions?.overrides?.[shortcut.id]?.label
     entries.push({
       id: shortcut.id,
-      label: config.actions?.overrides?.[shortcut.id]?.label ?? shortcut.label,
+      label: overrideLabel ?? shortcut.label,
+      ...(overrideLabel !== undefined ? { labelOverridden: true } : {}),
       description: shortcut.description,
       category: shortcut.category,
       accelerator,

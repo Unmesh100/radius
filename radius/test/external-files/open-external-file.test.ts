@@ -82,6 +82,17 @@ test('extractExternalFilePathsFromArgv keeps openable pdf paths on other platfor
   }
 })
 
+test('extractExternalFilePathsFromArgv skips the Electron executable', () => {
+  const pdfPath = createTempPdf()
+  const originalPlatform = process.platform
+  Object.defineProperty(process, 'platform', { value: 'win32' })
+  try {
+    assert.deepEqual(extractExternalFilePathsFromArgv([process.execPath, pdfPath]), [pdfPath])
+  } finally {
+    Object.defineProperty(process, 'platform', { value: originalPlatform })
+  }
+})
+
 test('extractExternalFilePathsFromArgv keeps file urls on other platforms', () => {
   const textPath = createTempFile('notes.txt')
   const originalPlatform = process.platform

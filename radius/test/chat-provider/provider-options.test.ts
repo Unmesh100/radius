@@ -826,7 +826,7 @@ test('composer runtime picker groups models by harness and keeps runtime chips a
   assert.match(modelSource, /focusWithoutScrolling\(buttonRef\.current\)/)
   assert.match(modelSource, /document\.addEventListener\('keydown', handleKeyDown, true\)/)
   assert.match(modelSource, /document\.addEventListener\('keydown', onMenuKeyDown, true\)/)
-  assert.match(modelSource, /const MODEL_SELECTOR_SHORTCUT = '⌘P'/)
+  assert.match(modelSource, /const MODEL_SELECTOR_SHORTCUT = MODEL_SELECTOR_MAC_KEYBOARD \? '⌘P' : 'Ctrl\+P'/)
   assert.match(modelSource, /function ModelSelectorButtonTooltip/)
   assert.match(modelSource, /<ModelSelectorButtonTooltip id=\{tooltipId\}/)
   assert.match(modelSource, /chat-input-runtime-tooltip/)

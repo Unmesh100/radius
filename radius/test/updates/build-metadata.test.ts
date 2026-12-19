@@ -47,3 +47,10 @@ test('built-in, development and unknown lanes keep the channel they resolved bef
   }
   assert.equal(read(undefined, false).releaseLane, 'development')
 })
+
+test('ADE builds check the ADE feed even with a stable builder stamp', t => {
+  withReleaseEnv(t, {})
+  const metadata = read({ lane: 'ade', channel: 'stable' })
+  assert.equal(metadata.releaseChannel, 'ade')
+  assert.equal(metadata.updateChecksEnabled, true)
+})

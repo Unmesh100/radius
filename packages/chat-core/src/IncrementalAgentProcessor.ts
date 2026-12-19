@@ -24,7 +24,7 @@ import {
   isExploreLikeTool,
   isInspectorNativeTool,
 } from './agent/tool-detection'
-import { groupInterleavedBatches } from './agent/group-interleaved'
+import { groupInterleavedBatches, parseItemKeyNum } from './agent/group-interleaved'
 import { isCompactionItem, isPlanItem, isSubagentItem } from './agent/tool-semantics'
 import { legacyInterleavedModeForSource, type InterleavedToolGrouping } from './agent/legacy-harness-compat'
 import { reconcileText } from './agent/reconcile-text'
@@ -35,6 +35,7 @@ import type {
   AssistantItem,
   ToolItem,
   InterleavedBatch,
+  InterleavedExploreItem,
   ThinkingSegment,
   SystemItem,
   ErrorItem,
@@ -88,6 +89,31 @@ function isInProgressToolStatus(status: ToolItem['status']): boolean {
   return status === 'started' || status === 'streaming'
 }
 
+function floatsAsInProgressTool(item: AgentEventItem): boolean {
+  return (
+    item.kind === 'tool' &&
+    isInProgressToolStatus((item as ToolItem).status) &&
+    !(item as ToolItem).tool?.background
+  )
+}
+
+function isHiddenCommandlessBash(item: ToolItem): boolean {
+  if ((item.toolName || '').toLowerCase() !== 'bash') return false
+  const command = ((item.payload as Record<string, unknown> | undefined)?.args as Record<string, unknown> | undefined)?.command
+  return !command
+}
+
+interface CachedItemLocation {
+  itemIndex: number
+  runIndex: number
+  runItemIndex: number
+}
+
+interface CachedBatchMeta {
+  key: string
+  runId: string
+}
+
 function recordValue(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -131,11 +157,15 @@ export class IncrementalAgentProcessor {
   private interleavedBatchesByRunId = new Map<string, InterleavedBatch[]>()
   // Track which tools are part of an interleaved sequence (to skip in normal output)
   private toolsInInterleaved = new Set<string>()
+  // O(1) lookup from absorbed tool key back to its owning interleaved batch
+  private interleavedBatchByToolKey = new Map<string, InterleavedBatch>()
 
   // Sequence counters
   private thinkingSequenceByRunId = new Map<string, number>()
   private assistantSequenceByRunId = new Map<string, number>()
   private itemCounter = 0
+  // Precomputed numeric creation order for each item key (avoids split/parseInt during sorts)
+  private itemOrderByKey = new Map<string, number>()
 
   // Run tracking
   private defaultRunCounter = 0
@@ -146,7 +176,15 @@ export class IncrementalAgentProcessor {
   // Output cache (invalidated on changes)
   private cachedItems: AgentEventItem[] | null = null
   private cachedRuns: AgentRunEntry[] | null = null
+  private cachedItemLocationByKey = new Map<string, CachedItemLocation>()
+  private cachedBatchMetaByBatch = new Map<InterleavedBatch, CachedBatchMeta>()
+  private pendingOptionsChanged = false
   private isDirty = false
+
+  // Per-call incremental patch tracking (cleared at the end of processEvents)
+  private batchStructureChanged = false
+  private readonly batchDirtyItems = new Map<string, AgentEventItem>()
+  private readonly batchDirtyBatches = new Set<InterleavedBatch>()
 
   /**
    * Effective interleaved grouping for one run's events: per-run declared
@@ -174,30 +212,44 @@ export class IncrementalAgentProcessor {
    * Returns the full list of items (can be used with diff-based rendering).
    */
   processEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    let optionsChanged = false
     // Store adapterId for use in nesting logic
-    if (options?.adapterId !== undefined) {
+    if (options?.adapterId !== undefined && options.adapterId !== this.adapterId) {
       this.adapterId = options.adapterId
+      optionsChanged = true
     }
-    if (options?.interleavedToolGrouping !== undefined) {
+    if (options?.interleavedToolGrouping !== undefined && options.interleavedToolGrouping !== this.interleavedToolGrouping) {
       this.interleavedToolGrouping = options.interleavedToolGrouping
+      optionsChanged = true
     }
     if (options?.interleavedToolGroupingByRunId) {
-      for (const [runId, mode] of Object.entries(options.interleavedToolGroupingByRunId)) {
-        this.interleavedModeByRunId.set(runId, mode)
+      const byRunId = options.interleavedToolGroupingByRunId
+      for (const runId in byRunId) {
+        if (!Object.prototype.hasOwnProperty.call(byRunId, runId)) continue
+        const mode = byRunId[runId]
+        if (this.interleavedModeByRunId.get(runId) !== mode) {
+          this.interleavedModeByRunId.set(runId, mode)
+          optionsChanged = true
+        }
       }
     }
     
     // Auto-detect adapter from events if not explicitly set
     if (!this.adapterId && events.length > 0) {
-      for (const evt of events) {
-        const evtWithAdapter = evt as AgentEvent & { __adapter?: string }
+      for (let i = 0; i < events.length; i++) {
+        const evtWithAdapter = events[i] as AgentEvent & { __adapter?: string }
         if (evtWithAdapter.__adapter) {
           this.adapterId = evtWithAdapter.__adapter
+          optionsChanged = true
           break
         }
       }
     }
     
+    if (optionsChanged) {
+      this.pendingOptionsChanged = true
+    }
+
     // Fast path: no new events
     if (events.length === this.processedEventCount && !this.isDirty) {
       return {
@@ -207,10 +259,21 @@ export class IncrementalAgentProcessor {
       }
     }
 
-    // Process only new events
-    const newEvents = events.slice(this.processedEventCount)
-    for (const evt of newEvents) {
-      this.applyEvent(evt)
+    // Only attempt O(dirty) cache patching when we already have a clean baseline
+    // cache and stay in streaming mode (non-streaming runs finalizeActiveItems).
+    this.batchStructureChanged =
+      this.pendingOptionsChanged ||
+      this.cachedItems === null ||
+      this.cachedRuns === null ||
+      this.isDirty ||
+      !options?.isStreaming
+    this.pendingOptionsChanged = false
+    this.batchDirtyItems.clear()
+    this.batchDirtyBatches.clear()
+
+    // Process only new events without allocating a sliced copy
+    for (let i = this.processedEventCount; i < events.length; i++) {
+      this.applyEvent(events[i])
     }
 
     this.allEvents = events
@@ -222,8 +285,13 @@ export class IncrementalAgentProcessor {
       this.finalizeActiveItems()
     }
 
-    // Rebuild cached outputs
-    this.rebuildCache()
+    // Patch cached outputs in-place when only existing items/batches mutated;
+    // fall back to full rebuild on any structural change.
+    if (this.batchStructureChanged || !this.tryPatchCachedOutputs()) {
+      this.rebuildCache()
+    }
+    this.batchDirtyItems.clear()
+    this.batchDirtyBatches.clear()
 
     return {
       events: this.allEvents,
@@ -270,6 +338,7 @@ export class IncrementalAgentProcessor {
     this.turnFileSnapshotByTurnId.clear()
     this.interleavedBatchesByRunId.clear()
     this.toolsInInterleaved.clear()
+    this.interleavedBatchByToolKey.clear()
     this.thinkingSequenceByRunId.clear()
     this.assistantSequenceByRunId.clear()
     // Append-only item lists (declared next to their apply methods below).
@@ -279,11 +348,18 @@ export class IncrementalAgentProcessor {
     this.errorItems = []
     this.logItems = []
     this.itemCounter = 0
+    this.itemOrderByKey.clear()
     this.defaultRunCounter = 0
     this.activeDefaultRunId = null
     this.seenRunIds.clear()
     this.cachedItems = null
     this.cachedRuns = null
+    this.cachedItemLocationByKey.clear()
+    this.cachedBatchMetaByBatch.clear()
+    this.pendingOptionsChanged = false
+    this.batchStructureChanged = false
+    this.batchDirtyItems.clear()
+    this.batchDirtyBatches.clear()
     this.isDirty = false
   }
 
@@ -292,7 +368,10 @@ export class IncrementalAgentProcessor {
   // ============================================================================
 
   private nextKey(prefix: string): string {
-    return `${prefix}-${this.itemCounter++}`
+    const order = this.itemCounter++
+    const key = `${prefix}-${order}`
+    this.itemOrderByKey.set(key, order)
+    return key
   }
   
   // Helper to get or create current interleaved batch for a run
@@ -310,6 +389,7 @@ export class IncrementalAgentProcessor {
         currentBatch.promoteBeforeKey = activeAssistant.key
       }
       batches.push(currentBatch)
+      this.batchStructureChanged = true
     }
     if (!currentBatch.startedAtMs) {
       currentBatch.startedAtMs = timestampMs ?? Date.now()
@@ -325,10 +405,16 @@ export class IncrementalAgentProcessor {
   }
 
   private markInterleavedItemActivity(runId: string, itemKey: string, timestampMs?: number): void {
+    const indexedBatch = this.interleavedBatchByToolKey.get(itemKey)
+    if (indexedBatch) {
+      this.markInterleavedBatchActivity(indexedBatch, timestampMs)
+      return
+    }
     const batches = this.interleavedBatchesByRunId.get(runId)
     if (!batches) return
     for (const batch of batches) {
       if (batch.items.some((item) => item.kind === 'tool' && item.key === itemKey)) {
+        this.interleavedBatchByToolKey.set(itemKey, batch)
         this.markInterleavedBatchActivity(batch, timestampMs)
         return
       }
@@ -345,12 +431,16 @@ export class IncrementalAgentProcessor {
     if (batches && batches.length > 0) {
       const currentBatch = batches[batches.length - 1]
       if (currentBatch && currentBatch.items.length > 0) {
+        const wasActive = !currentBatch.isComplete
         currentBatch.isComplete = true
         // Only set completedAtMs once - don't overwrite with later timestamps
         if (!currentBatch.completedAtMs) {
           currentBatch.completedAtMs = options.preferLastActivity
             ? currentBatch.lastActivityAtMs ?? timestampMs ?? Date.now()
             : timestampMs ?? currentBatch.lastActivityAtMs ?? Date.now()
+        }
+        if (wasActive) {
+          this.batchDirtyBatches.add(currentBatch)
         }
       }
     }
@@ -389,6 +479,7 @@ export class IncrementalAgentProcessor {
     // "Exploring" shimmer stops even if isStreaming never transitioned to false between runs
     if (!this.seenRunIds.has(resolvedRunId)) {
       this.seenRunIds.add(resolvedRunId)
+      this.batchStructureChanged = true
       this.finalizeBatchesForPreviousRuns(resolvedRunId, timestampMs)
       this.settleAbandonedItemsForPreviousRuns(resolvedRunId, timestampMs)
     }
@@ -452,7 +543,10 @@ export class IncrementalAgentProcessor {
         break
       case 'question_resolved': {
         const item = this.assistantBySegmentId.get(evt.itemId)
-        if (item?.asyncQuestions) item.questionResolution = evt.resolution
+        if (item?.asyncQuestions) {
+          item.questionResolution = evt.resolution
+          this.batchDirtyItems.set(item.key, item)
+        }
         break
       }
       case 'assistant':
@@ -510,6 +604,7 @@ export class IncrementalAgentProcessor {
       list.push(item)
       this.thinkingListByRunId.set(runId, list)
       this.thinkingByRunId.set(runId, item)
+      this.batchStructureChanged = true
     }
     return item
   }
@@ -520,6 +615,7 @@ export class IncrementalAgentProcessor {
     // For adapters that use interleaved batches (Codex, Claude Code): track thinking in current batch
     if (usesInterleavedBatches) {
       const batch = this.getCurrentInterleavedBatch(runId, evt.timestampMs)
+      const wasEmpty = batch.items.length === 0
       this.markInterleavedBatchActivity(batch, evt.timestampMs)
       
       // When a new thinking block starts, create a new segment
@@ -532,6 +628,8 @@ export class IncrementalAgentProcessor {
           key,
           text: '',
         })
+        if (wasEmpty) this.batchStructureChanged = true
+        else this.batchDirtyBatches.add(batch)
       } else if (evt.text && (evt.subtype === 'delta' || evt.subtype === 'completed')) {
         // Check if last item is a thinking segment - if so, append to it
         const lastItem = batch.items[batch.items.length - 1]
@@ -546,6 +644,8 @@ export class IncrementalAgentProcessor {
             text: evt.text,
           })
         }
+        if (wasEmpty) this.batchStructureChanged = true
+        else this.batchDirtyBatches.add(batch)
       }
       return
     }
@@ -578,6 +678,7 @@ export class IncrementalAgentProcessor {
       }
       item.completedAtMs = now
     }
+    this.batchDirtyItems.set(item.key, item)
   }
 
   private completeActiveThinking(runId: string, timestampMs?: number): void {
@@ -588,6 +689,7 @@ export class IncrementalAgentProcessor {
         activeThinking.completedAtMs = timestampMs ?? Date.now()
       }
       this.thinkingByRunId.delete(runId)
+      this.batchDirtyItems.set(activeThinking.key, activeThinking)
     }
   }
 
@@ -655,6 +757,7 @@ export class IncrementalAgentProcessor {
       const list = this.assistantListByRunId.get(runId) ?? []
       list.push(activeItem)
       this.assistantListByRunId.set(runId, list)
+      this.batchStructureChanged = true
     }
 
     if (modelCallId && activeItem.segmentId !== modelCallId) {
@@ -679,6 +782,7 @@ export class IncrementalAgentProcessor {
         const list = this.assistantListByRunId.get(runId) ?? []
         list.push(activeItem)
         this.assistantListByRunId.set(runId, list)
+        this.batchStructureChanged = true
       } else {
         // Item was just created with no text — safe to remap its segmentId
         this.assistantBySegmentId.delete(activeItem.segmentId)
@@ -741,6 +845,7 @@ export class IncrementalAgentProcessor {
       item.text = reconcileText(item.text, text)
       item.isFinal = false
     }
+    this.batchDirtyItems.set(item.key, item)
   }
 
   private ensureTool(callId: string, label: string, toolName?: string): ToolItem {
@@ -794,8 +899,14 @@ export class IncrementalAgentProcessor {
     // We do NOT complete thinking when tool calls arrive.
     // Thinking is only completed by: assistant text, result event, or explicit completion.
 
-    // Check if this is a new tool (before ensureTool creates it)
-    const isNewTool = !this.toolByCallId.has(evt.callId)
+    // Capture prior tool-item state before ensureTool can mutate an existing
+    // item in place (e.g., renaming a generic placeholder tool to 'Bash').
+    const existingItem = this.toolByCallId.get(evt.callId)
+    const isNewTool = !existingItem
+    const prevRunId = existingItem?.runId
+    const prevFloats = existingItem !== undefined && floatsAsInProgressTool(existingItem)
+    const prevInInterleaved = existingItem !== undefined && this.toolsInInterleaved.has(existingItem.key)
+    const prevHiddenBash = existingItem !== undefined && isHiddenCommandlessBash(existingItem)
 
     // When a NEW tool call is observed, mark the current assistant segment as
     // final. This ensures proper interleaving: assistant text → tool → new
@@ -807,6 +918,7 @@ export class IncrementalAgentProcessor {
     // here, subsequent assistant deltas keep appending to the pre-tool
     // assistant item, making post-tool text visually render above the tools.
     if (isNewTool) {
+      this.batchStructureChanged = true
       const activeAssistant = this.activeAssistantByRunId.get(runId)
       if (activeAssistant && activeAssistant.text) {
         activeAssistant.isFinal = true
@@ -900,8 +1012,9 @@ export class IncrementalAgentProcessor {
           this.markInterleavedBatchActivity(batch, evt.timestampMs)
           batch.items.push(item)
           this.toolsInInterleaved.add(item.key)
+          this.interleavedBatchByToolKey.set(item.key, batch)
           // Update startKeyNum if this tool's key is lower (ensures correct ordering)
-          const toolKeyNum = parseInt(item.key.split('-').pop() ?? '0', 10)
+          const toolKeyNum = this.itemOrderByKey.get(item.key) ?? parseItemKeyNum(item.key)
           if (toolKeyNum < batch.startKeyNum) {
             batch.startKeyNum = toolKeyNum
           }
@@ -961,7 +1074,9 @@ export class IncrementalAgentProcessor {
         this.markInterleavedBatchActivity(batch, evt.timestampMs)
         batch.items.push(item)
         this.toolsInInterleaved.add(item.key)
-        const toolKeyNum = parseInt(item.key.split('-').pop() ?? '0', 10)
+        this.interleavedBatchByToolKey.set(item.key, batch)
+        this.batchStructureChanged = true
+        const toolKeyNum = this.itemOrderByKey.get(item.key) ?? parseItemKeyNum(item.key)
         if (toolKeyNum < batch.startKeyNum) {
           batch.startKeyNum = toolKeyNum
         }
@@ -1129,6 +1244,26 @@ export class IncrementalAgentProcessor {
     if (usesInterleavedBatches && this.toolsInInterleaved.has(item.key)) {
       this.markInterleavedItemActivity(runId, item.key, evt.timestampMs)
     }
+
+    if (!isNewTool && !this.batchStructureChanged) {
+      const nextFloats = floatsAsInProgressTool(item)
+      const nextInInterleaved = this.toolsInInterleaved.has(item.key)
+      const nextHiddenBash = isHiddenCommandlessBash(item)
+      if (
+        item.runId !== prevRunId ||
+        nextFloats !== prevFloats ||
+        nextInInterleaved !== prevInInterleaved ||
+        nextHiddenBash !== prevHiddenBash
+      ) {
+        this.batchStructureChanged = true
+      } else if (nextInInterleaved) {
+        const ownerBatch = this.interleavedBatchByToolKey.get(item.key)
+        if (ownerBatch) this.batchDirtyBatches.add(ownerBatch)
+        else this.batchStructureChanged = true
+      } else {
+        this.batchDirtyItems.set(item.key, item)
+      }
+    }
   }
 
   /**
@@ -1145,6 +1280,7 @@ export class IncrementalAgentProcessor {
   }
 
   private applyResultEvent(runId: string, timestampMs?: number): void {
+    this.batchStructureChanged = true
     // Mark all assistants for this run as complete
     const assistants = this.assistantListByRunId.get(runId) ?? []
     for (const item of assistants) {
@@ -1178,6 +1314,7 @@ export class IncrementalAgentProcessor {
 
   private systemItems: SystemItem[] = []
   private applySystemEvent(evt: AgentSystemEvent, runId: string): void {
+    this.batchStructureChanged = true
     if (evt.display === 'status') {
       this.closeCurrentInterleavedBatch(runId, evt.timestampMs, { preferLastActivity: true })
       this.completeActiveThinking(runId, evt.timestampMs)
@@ -1200,6 +1337,7 @@ export class IncrementalAgentProcessor {
 
   private errorItems: ErrorItem[] = []
   private applyErrorEvent(evt: AgentErrorEvent, runId: string): void {
+    this.batchStructureChanged = true
     // Get source from event's __adapter field or from processor's adapterId
     const evtWithAdapter = evt as AgentErrorEvent & { __adapter?: string }
     const source = evtWithAdapter.__adapter || this.adapterId
@@ -1236,6 +1374,7 @@ export class IncrementalAgentProcessor {
 
   private logItems: LogItem[] = []
   private applyLogEvent(evt: AgentLogEvent, runId: string): void {
+    this.batchStructureChanged = true
     this.logItems.push({
       kind: 'log',
       key: this.nextKey('log'),
@@ -1275,6 +1414,85 @@ export class IncrementalAgentProcessor {
     }
   }
 
+  /**
+   * O(dirty) fast path for streaming updates that only mutate existing items or
+   * interleaved batches without changing item membership, sort order, or run
+   * grouping. Clones only the mutated items/batches and their owning runs so
+   * untouched historical runs and items keep their object identity.
+   */
+  private tryPatchCachedOutputs(): boolean {
+    if (this.cachedItems === null || this.cachedRuns === null) return false
+    if (this.batchDirtyItems.size === 0 && this.batchDirtyBatches.size === 0) {
+      this.isDirty = false
+      return true
+    }
+
+    const usesInterleavedBatches = this.interleavedBatchesByRunId.size > 0
+      || this.interleavedMode() !== 'off'
+
+    const itemPatches: Array<{ loc: CachedItemLocation; nextItem: AgentEventItem }> = []
+
+    for (const [key, sourceItem] of this.batchDirtyItems) {
+      const loc = this.cachedItemLocationByKey.get(key)
+      if (!loc) {
+        if (usesInterleavedBatches && sourceItem.kind === 'thinking') continue
+        if (sourceItem.kind === 'tool' && (
+          this.toolsInInterleaved.has(key) ||
+          (usesInterleavedBatches && isHiddenCommandlessBash(sourceItem))
+        )) {
+          continue
+        }
+        return false
+      }
+      itemPatches.push({ loc, nextItem: { ...sourceItem } })
+    }
+
+    for (const batch of this.batchDirtyBatches) {
+      const meta = this.cachedBatchMetaByBatch.get(batch)
+      if (!meta) return false
+      const loc = this.cachedItemLocationByKey.get(meta.key)
+      if (!loc) return false
+      const nextExplore: InterleavedExploreItem = {
+        kind: 'interleaved-explore',
+        key: meta.key,
+        runId: meta.runId,
+        items: [...batch.items],
+        isActive: !batch.isComplete,
+        startedAtMs: batch.startedAtMs,
+        completedAtMs: batch.completedAtMs,
+      }
+      itemPatches.push({ loc, nextItem: nextExplore })
+    }
+
+    if (itemPatches.length === 0) {
+      this.isDirty = false
+      return true
+    }
+
+    // Shallow-copy only the pointer arrays so immutable snapshot consumers
+    // (`useMemo`, `sameEntries`) observe fresh top-level references while
+    // untouched historical items and runs retain object identity.
+    const nextItems = this.cachedItems.slice()
+    const nextRuns = this.cachedRuns.slice()
+    const clonedRunIndexes = new Set<number>()
+
+    for (let i = 0; i < itemPatches.length; i++) {
+      const { loc, nextItem } = itemPatches[i]
+      nextItems[loc.itemIndex] = nextItem
+      if (!clonedRunIndexes.has(loc.runIndex)) {
+        const oldRun = nextRuns[loc.runIndex]
+        nextRuns[loc.runIndex] = { ...oldRun, items: oldRun.items.slice() }
+        clonedRunIndexes.add(loc.runIndex)
+      }
+      nextRuns[loc.runIndex].items[loc.runItemIndex] = nextItem
+    }
+
+    this.cachedItems = nextItems
+    this.cachedRuns = nextRuns
+    this.isDirty = false
+    return true
+  }
+
   private rebuildCache(): void {
     // Collect all items in order
     // IMPORTANT: We shallow-clone items so React.memo sees new references
@@ -1290,9 +1508,7 @@ export class IncrementalAgentProcessor {
     }
 
     // Add assistant items (shallow clone)
-    let assistantCount = 0
     for (const list of this.assistantListByRunId.values()) {
-      assistantCount += list.length
       for (const item of list) {
         items.push({ ...item })
       }
@@ -1322,14 +1538,8 @@ export class IncrementalAgentProcessor {
     // stay running long after later text streams, so floating them would
     // permanently detach them from the text that introduced them — anchor
     // those in creation order instead.
-    const floatsAsInProgressTool = (item: AgentEventItem): boolean =>
-      item.kind === 'tool' &&
-      isInProgressToolStatus((item as ToolItem).status) &&
-      !(item as ToolItem).tool?.background
+    const orderByKey = this.itemOrderByKey
     items.sort((a, b) => {
-      const aNum = parseInt(a.key.split('-').pop() ?? '0', 10)
-      const bNum = parseInt(b.key.split('-').pop() ?? '0', 10)
-
       const aIsInProgressTool = floatsAsInProgressTool(a)
       const bIsInProgressTool = floatsAsInProgressTool(b)
 
@@ -1337,7 +1547,9 @@ export class IncrementalAgentProcessor {
         // In-progress tools go to the end
         return aIsInProgressTool ? 1 : -1
       }
-      
+
+      const aNum = orderByKey.get(a.key) ?? parseItemKeyNum(a.key)
+      const bNum = orderByKey.get(b.key) ?? parseItemKeyNum(b.key)
       // Otherwise, maintain creation order
       return aNum - bNum
     })
@@ -1345,7 +1557,39 @@ export class IncrementalAgentProcessor {
     // Group explore tools and nest within thinking
     this.cachedItems = this.groupAndNestItems(items)
     this.cachedRuns = this.groupIntoRuns(this.cachedItems)
+    this.indexCachedOutputs()
     this.isDirty = false
+  }
+
+  private indexCachedOutputs(): void {
+    this.cachedItemLocationByKey.clear()
+    const runs = this.cachedRuns
+    if (runs) {
+      let flatIndex = 0
+      for (let runIndex = 0; runIndex < runs.length; runIndex++) {
+        const runItems = runs[runIndex].items
+        for (let runItemIndex = 0; runItemIndex < runItems.length; runItemIndex++) {
+          this.cachedItemLocationByKey.set(runItems[runItemIndex].key, {
+            itemIndex: flatIndex++,
+            runIndex,
+            runItemIndex,
+          })
+        }
+      }
+    }
+
+    this.cachedBatchMetaByBatch.clear()
+    for (const [runId, batches] of this.interleavedBatchesByRunId) {
+      for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+        const batch = batches[batchIndex]
+        if (batch.items.length > 0) {
+          this.cachedBatchMetaByBatch.set(batch, {
+            key: `interleaved-explore-${runId}-${batchIndex}`,
+            runId,
+          })
+        }
+      }
+    }
   }
 
   /**
@@ -1358,25 +1602,17 @@ export class IncrementalAgentProcessor {
     // used interleaved mode the maps are empty and pass-through is identical.
     const usesInterleavedBatches = this.interleavedBatchesByRunId.size > 0
       || this.interleavedMode() !== 'off'
-    const grouped: AgentEventItem[] = []
     
     if (usesInterleavedBatches) {
-      const result = groupInterleavedBatches(
+      return groupInterleavedBatches(
         items,
         this.interleavedBatchesByRunId,
         this.toolsInInterleaved,
-        { skipBashWithoutCommand: true },
+        { skipBashWithoutCommand: true, keyNumByKey: this.itemOrderByKey },
       )
-      
-      return result
-    }
-    
-    // Standard item processing for adapters without interleaved batches (no nesting or explore grouping)
-    for (const item of items) {
-      grouped.push(item)
     }
 
-    return grouped
+    return items
   }
 
   private groupIntoRuns(items: AgentEventItem[]): AgentRunEntry[] {

@@ -18,6 +18,7 @@ import type { Rectangle, WebContents } from 'electron'
 import { BOT_CHALLENGE_PROBE_SOURCE, detectBotChallenge, type BotChallengeSignals } from '../../operations/bot-challenge-detection.ts'
 import { withTimeout } from '../../operations/browser-harness-utils.ts'
 import { getBrowserPageSession } from '../../page-session/index.ts'
+import { BrowserOperationCanceledError } from '../../page-session/operation-scope.ts'
 import { BROWSER_RUN_INPUT_TIMEOUT_MS } from '../constants.ts'
 import {
   sendClickToWebContents,
@@ -260,7 +261,7 @@ export function createCaptchaFacade(options: CaptchaFacadeOptions): Record<strin
     }
     const heldMs = Math.max(0, Math.round(now() - pressedAt))
     if (interrupted) throw interrupted
-    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('captcha.hold stopped: the browser_run cell ended.')
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new BrowserOperationCanceledError('captcha.hold stopped: the browser_run cell ended.')
     await options.recordAction?.({
       action: 'HOLD',
       source: 'captcha.hold',

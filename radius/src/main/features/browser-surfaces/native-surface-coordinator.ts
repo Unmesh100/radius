@@ -151,6 +151,7 @@ export function getActiveNativeBrowserSurfaceOwnerWindow(): BrowserWindow | null
 }
 
 export function isNativeBrowserSurfaceKeyboardScopeActive(): boolean {
-  if (app.isReady() && !app.isActive()) return false
+  const active = process.platform === 'darwin' ? app.isActive() : BrowserWindow.getFocusedWindow() !== null
+  if (app.isReady() && !active) return false
   return Boolean(getActiveNativeBrowserSurfaceOwnerWindow())
 }

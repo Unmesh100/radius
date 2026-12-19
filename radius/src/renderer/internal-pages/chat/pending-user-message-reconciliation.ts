@@ -80,8 +80,7 @@ export function isPendingUserMessageConfirmed(
 
 export function pendingMessageToEntry(
   message: PendingUserMessage,
-  index: number,
-  baseMessageIndex: number,
+  messageIndex: number,
   baseTurnIndex: number,
 ): UserMessageEntry {
   // An optimistic steer renders inline in the turn it steers (delivery + that
@@ -89,9 +88,9 @@ export function pendingMessageToEntry(
   const isSteer = message.delivery === 'steer'
   return {
     key: message.clientMessageId,
-    turnIndex: isSteer ? message.turnIndex ?? Math.max(0, baseTurnIndex - 1) : baseTurnIndex + index,
+    turnIndex: isSteer ? message.turnIndex ?? Math.max(0, baseTurnIndex - 1) : baseTurnIndex,
     ...(message.turnId ? { turnId: message.turnId } : {}),
-    messageIndex: baseMessageIndex + index,
+    messageIndex,
     text: message.htmlContent ?? message.displayText,
     htmlContent: message.htmlContent,
     contentAsHTML: Boolean(message.htmlContent),

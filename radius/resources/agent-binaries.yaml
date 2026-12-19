@@ -133,10 +133,32 @@ agents:
         package: "@openai/codex-win32-arm64"
         vendorTriple: aarch64-pc-windows-msvc
         binaryPath: bin/codex.exe
+        download:
+          url: https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-win32-arm64.tgz
+          integrity: sha512-RZx+8fRCLE6Da1bUq4ZjmpuaE2N7s07VE0syr2BlRH5YeGiykDFJ52tTu9Sg8ZVe+dfhX3B2nDUT3v9JLBUj6A==
+          executablePath: package/vendor/aarch64-pc-windows-msvc/bin/codex.exe
+          windowsSigner: "OpenAI OpCo, LLC"
+          fileIntegrities:
+            package/vendor/aarch64-pc-windows-msvc/bin/codex.exe: sha512-IdPBrUS+fLSOBodnVvdHBnxMngSn7CEwgzFZWcyLeZAUM+smyofLO7NvbzAkRugrxtx4h3Yq0UO7Paa18/X7fA==
+            package/vendor/aarch64-pc-windows-msvc/bin/codex-code-mode-host.exe: sha512-261+0SNtowUtvngY+MDNQGVim4+6qizHQuvaQb0WNTMbmcfRffMvJ47uW4bLD8VZGcwOqCZrGd44fh7OHgFkNQ==
+            package/vendor/aarch64-pc-windows-msvc/codex-path/rg.exe: sha512-rGbCkFQ1lY5pCjyjV7fL6keMwLuE71uVkwWWQAem2E6L5bDE2tHw2z7oS4ywNXEMw3dRRVbscFGVOojzDP8r2w==
+            package/vendor/aarch64-pc-windows-msvc/codex-resources/codex-command-runner.exe: sha512-diH0uQWe3M53u7cTJI/9jpN4ggE8dKmygohaOHulw5F2qcZPElEnUdrXzu1Dg19+JCNxb+B28Wn9mKDJngiYkQ==
+            package/vendor/aarch64-pc-windows-msvc/codex-resources/codex-windows-sandbox-setup.exe: sha512-c4bt2RU96JbpBROGCmjwLzfGv1T2jIDBsF6pw/EnhgUlow1gIWKR4Jg0NGk/iLNevlQ+GK0BUX17Nx+jmD4T/Q==
       win32-x64:
         package: "@openai/codex-win32-x64"
         vendorTriple: x86_64-pc-windows-msvc
         binaryPath: bin/codex.exe
+        download:
+          url: https://registry.npmjs.org/@openai/codex/-/codex-0.177.1-win32-x64.tgz
+          integrity: sha512-o/nWFQg8XjCLOZh+VU4iISUlZcosDO1kxY3e58Jr7ZCzXi5NH8num7XjAUudzPsXtXOPTl1HPmzhmGMU9VrYmg==
+          executablePath: package/vendor/x86_64-pc-windows-msvc/bin/codex.exe
+          windowsSigner: "OpenAI OpCo, LLC"
+          fileIntegrities:
+            package/vendor/x86_64-pc-windows-msvc/bin/codex.exe: sha512-dKuBUv5GwR1mSklDedR/sAjRJbfWe2fdjHsjjycvOEBAUh3g1xXhlQxd9FX1UU+ik0qREJNy8LiVi4Q6oM957Q==
+            package/vendor/x86_64-pc-windows-msvc/bin/codex-code-mode-host.exe: sha512-cf0RUMbVR/f9mBLc1Db8WzO5zItJBVkOdj4WS9QWd6Mgxl+sJ+Zc3TsBYxGRPXaka9NrmiaF6u9FAV3krMKMFg==
+            package/vendor/x86_64-pc-windows-msvc/codex-path/rg.exe: sha512-Sr87jIi5Yge7qnsv9FQbCjuOLTgdIY+QXesGABqw5MS3X0mqdZwLNSfBzF6SoXB1BDqZjSslIKha7gFRmIWtpg==
+            package/vendor/x86_64-pc-windows-msvc/codex-resources/codex-command-runner.exe: sha512-JQmOb2z7pzREo8KUxjDtd1537+5tpLMUrB9SZoXqzQcMBxFkJP2Xm3NbIyY9Ph31pSn8rtdY6hbxLMTvJfS11Q==
+            package/vendor/x86_64-pc-windows-msvc/codex-resources/codex-windows-sandbox-setup.exe: sha512-YB/LLO42DLXk82w50+/BGuF0Cqz6TAlFJ5TTHglYhsp2kJIhlvJnRzMt8R+7o4KimUKaAQihOLWSWdx53Eofug==
   claude-code:
     source: npm
     package: "@anthropic-ai/claude-agent-sdk"
@@ -185,7 +207,21 @@ agents:
         package: "@anthropic-ai/claude-agent-sdk-win32-arm64"
         slug: win32-arm64
         binaryPath: claude.exe
+        download:
+          url: https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.330.tgz
+          integrity: sha512-6jscch7vk/XBSn7mm1i6zwTeiz05q98nKrQ3HdTavQEDGvXycMcB/QxIdMrs3vrdNEjWuoxwrL1qlT1lOyAWLg==
+          executablePath: package/claude.exe
+          windowsSigner: "Anthropic, PBC"
+          fileIntegrities:
+            package/claude.exe: sha512-8Y4DFH7CbdHsqTOpijiMzmnoAZXL9Wtg/EEoRrNZG9D/s0LxA+uOyjMKNAKHoUo62DZ0GtKq802+ssfKR0odNw==
       win32-x64:
         package: "@anthropic-ai/claude-agent-sdk-win32-x64"
         slug: win32-x64
         binaryPath: claude.exe
+        download:
+          url: https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.330.tgz
+          integrity: sha512-ooThWbUXlXKTDgj2VgWBXQ/6vSOTaAbBDWPvvCGNHi20haoSkw4uPX9gczkX+HJuVTslvvLiYIfe8zleVPzi7A==
+          executablePath: package/claude.exe
+          windowsSigner: "Anthropic, PBC"
+          fileIntegrities:
+            package/claude.exe: sha512-MU9h8KGrtIcLl/Og72D8N42EnLwVtx0AmhaW6Ke9XSDQWBzJtBjLhyhta796kIzuQIKFP6Ju1OVER4/Hlds2/A==
