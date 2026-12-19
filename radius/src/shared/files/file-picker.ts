@@ -119,7 +119,7 @@ function scoreNormalizedEntry(
       if (index < 0) return null
       score -= (index - next) * 2
       if (index === previous + 1) score += 4
-      previous = index; next = index + 1
+      previous = index + char.length - 1; next = index + char.length
     }
     return score - depth
   }

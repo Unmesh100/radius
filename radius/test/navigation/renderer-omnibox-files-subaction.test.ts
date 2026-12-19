@@ -185,6 +185,12 @@ test('scorePreparedFilePickerEntry matches scorePreparedFilePickerPath across AS
   }
 })
 
+test('subsequence scoring treats characters after an astral character as adjacent', () => {
+  const query = prepareFilePickerQuery('b🚀a')
+  assert.equal(scorePreparedFilePickerEntry(prepareFilePickerEntry('bxx🚀a.ts'), query), 354)
+  assert.equal(scorePreparedFilePickerEntry(prepareFilePickerEntry('bxx🚀xa.ts'), query), 348)
+})
+
 test('scorePreparedFilePickerEntry does not prune long fuzzy matches with finite minScore', () => {
   const longQuery = prepareFilePickerQuery(`${'a'.repeat(40)}b`)
   const fuzzyEntry = prepareFilePickerEntry(`${'a'.repeat(20)}x${'a'.repeat(20)}b.ts`)
