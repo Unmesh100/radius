@@ -28,8 +28,9 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { release as osRelease } from 'node:os'
 import { textFileRevision, writeBrowserShellTextFile } from '@main/lib/files/write-text-file'
+import { normalizeWorkspaceFileRelativePath, relativeWorkspaceFilePath, workspaceFileAbsolutePath } from '@main/lib/files/workspace-file-paths'
 import { existsSync, mkdirSync, promises as fsPromises, readFileSync, writeFileSync, type Dirent, type Stats } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell, webContents as webContentsModule, type IpcMainEvent, type Rectangle, type SaveDialogOptions, type WebContents } from 'electron'
@@ -232,7 +233,7 @@ function readFileErrorMessage(error: unknown): string {
 async function readBrowserShellTextFile(
   request: BrowserShellReadTextFileRequest,
 ): Promise<BrowserShellReadTextFileResponse> {
-  const filePath = String(request?.path ?? '').trim()
+  const filePath = String(request?.path ?? '')
   if (!filePath) {
     return { success: false, path: '', error: 'File path is required.' }
   }
@@ -351,26 +352,10 @@ function normalizeListWorkspaceFilesMaxFiles(value: unknown): number {
   return Math.min(rounded, BROWSER_SHELL_LIST_WORKSPACE_FILES_MAX_FILES)
 }
 
-function normalizeWorkspaceFileRelativePath(value: string): string {
-  return value.trim().replace(/\\/g, '/').replace(/^\.\/+/u, '').replace(/^\/+/u, '')
-}
-
-function isRelativePathInsideRoot(path: string): boolean {
-  return Boolean(path) && path !== '..' && !path.startsWith('../') && !isAbsolute(path)
-}
-
-function relativeWorkspaceFilePath(rootPath: string, filePath: string): string | null {
-  const normalized = normalizeWorkspaceFileRelativePath(relative(rootPath, filePath))
-  return isRelativePathInsideRoot(normalized) ? normalized : null
-}
-
 function workspaceFileEntry(rootPath: string, relativePath: string): BrowserShellWorkspaceFileEntry | null {
   const normalized = normalizeWorkspaceFileRelativePath(relativePath)
-  if (!normalized) return null
-  return {
-    path: normalized,
-    absolutePath: resolve(rootPath, normalized),
-  }
+  const absolutePath = workspaceFileAbsolutePath(rootPath, normalized)
+  return absolutePath ? { path: normalized, absolutePath } : null
 }
 
 function isSkippedWorkspaceDirectoryName(name: string): boolean {
@@ -472,7 +457,9 @@ async function ensureSelectedWorkspaceFile(
   selectedPath: string | null | undefined,
   maxFiles: number,
 ): Promise<{ files: BrowserShellWorkspaceFileEntry[]; truncated: boolean }> {
-  const normalizedSelectedPath = selectedPath?.trim()
+  const normalizedSelectedPath = typeof selectedPath === 'string' && selectedPath.length > 0
+    ? selectedPath
+    : null
   if (!normalizedSelectedPath) return { files, truncated: false }
   const absoluteSelectedPath = resolve(normalizedSelectedPath)
   const relativeSelectedPath = relativeWorkspaceFilePath(rootPath, absoluteSelectedPath)
