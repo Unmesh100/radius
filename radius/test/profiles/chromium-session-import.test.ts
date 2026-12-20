@@ -272,3 +272,20 @@ test('Chromium session navigation pruning renumbers entries and keeps the select
   ]))
   assert.deepEqual(snapshot?.tabs.map((tab) => tab.url), ['https://first.example/'])
 })
+
+test('Chromium session import drops a tab with an unsupported selected page and keeps another tab active', () => {
+  const snapshot = parseChromiumSessionBuffer(session([
+    command(0, setTabWindow(1, 10)),
+    command(2, idAndIndex(10, 0)),
+    command(6, updateTabNavigation(10, 0, 'https://kept.example/', 'Kept')),
+    command(0, setTabWindow(1, 20)),
+    command(2, idAndIndex(20, 1)),
+    command(6, updateTabNavigation(20, 0, 'https://stale.example/', 'Old')),
+    command(6, updateTabNavigation(20, 1, 'chrome://settings/', 'Settings')),
+    command(7, idAndIndex(20, 1)),
+    command(8, idAndIndex(1, 1)),
+    command(20, int32(1)),
+  ]))
+  assert.deepEqual(snapshot?.tabs.map((tab) => tab.url), ['https://kept.example/'])
+  assert.equal(snapshot?.activeTabIndex, 0)
+})
