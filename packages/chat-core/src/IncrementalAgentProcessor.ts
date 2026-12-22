@@ -927,11 +927,7 @@ export class IncrementalAgentProcessor {
     // assistant item, making post-tool text visually render above the tools.
     if (isNewTool) {
       this.batchStructureChanged = true
-      const activeAssistant = this.activeAssistantByRunId.get(runId)
-      if (activeAssistant && activeAssistant.text) {
-        activeAssistant.isFinal = true
-        this.activeAssistantByRunId.delete(runId)
-      }
+      this.splitActiveAssistantAtCurrentItem(runId)
     }
 
     const item = this.ensureTool(evt.callId, evt.toolLabel, evt.toolName)
