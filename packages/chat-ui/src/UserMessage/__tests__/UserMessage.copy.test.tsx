@@ -858,4 +858,66 @@ describe('UserMessage copy button', () => {
     expect(thirdStackItem?.style.transform).toContain('scale(0.84)')
     expect(thirdStackItem?.style.transform).toContain('rotate(8deg)')
   })
+
+  it('asks before resubmitting and honors the chosen action', async () => {
+    mockEditorRange()
+    window.localStorage.clear()
+    const onResubmitMessage = vi.fn().mockResolvedValue(undefined)
+
+    await act(async () => {
+      root.render(
+        <UserMessage
+          text="Original prompt"
+          visualStyle="inline-start"
+          enableEditing
+          providerOptions={[]}
+          modelOptions={[]}
+          turnIndex={0}
+          historyIndex={0}
+          onResubmitMessage={onResubmitMessage}
+        />,
+      )
+    })
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Edit message"]')!.click()
+    })
+
+    const resubmitButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Resubmit message"]',
+    )
+    expect(resubmitButton).not.toBeNull()
+    expect(resubmitButton?.disabled).toBe(false)
+
+    await act(async () => {
+      resubmitButton!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(onResubmitMessage).not.toHaveBeenCalled()
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog?.textContent).toContain('Submit from a previous message?')
+
+    const continueWithoutRevert = Array.from(
+      dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [],
+    ).find((button) => button.textContent?.includes('Continue without reverting'))
+    expect(continueWithoutRevert).not.toBeUndefined()
+
+    await act(async () => {
+      continueWithoutRevert!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(onResubmitMessage).toHaveBeenCalledTimes(1)
+    expect(onResubmitMessage).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'continueWithoutRevert',
+      combinedMessage: 'Original prompt',
+      messageIndex: 0,
+    }))
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  })
 })

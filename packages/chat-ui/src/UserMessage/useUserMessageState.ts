@@ -870,10 +870,11 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
         isActiveTurnInFlight,
       })
 
-      const fallbackAction = resubmitDefaultAction === 'cancel'
-        ? 'continueAndRevert'
-        : resubmitDefaultAction
-      void submitWithAction(automaticAction ?? fallbackAction, basePayload)
+      if (automaticAction) {
+        void submitWithAction(automaticAction, basePayload)
+      } else {
+        setShowResubmitDialog(true)
+      }
     })()
   }, [
     isEditing,
