@@ -177,7 +177,11 @@ export function sanitizeHarnessPathSegment(raw: string, fallback: string): strin
     .replace(/[^a-zA-Z0-9._-]/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 120)
-  return safe || fallback
+  // `.` and `..` are relative path segments, not filenames. URL hostnames such
+  // as `https://../` and caller-supplied labels can reach this helper, so never
+  // let them escape the intended directory.
+  if (!safe || safe === '.' || safe === '..') return fallback
+  return safe
 }
 
 function parseHarnessUrl(rawUrl: string | undefined): URL | null {

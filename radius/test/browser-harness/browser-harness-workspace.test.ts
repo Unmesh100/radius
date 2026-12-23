@@ -6,12 +6,15 @@ import { tmpdir } from 'node:os'
 
 import {
   buildBrowserHarnessSkillHint,
+  findDomainSkill,
   getBrowserHarnessProfileKey,
   getBrowserHarnessWorkspaceKey,
   loadBrowserHarnessHelperModules,
+  sanitizeHarnessPathSegment,
   saveBrowserHarnessArtifact,
   type BrowserHarnessStorageRoots,
 } from '../../src/main/features/browser-harness/workspace/workspace.ts'
+import { writeBrowserTraceDigest } from '../../src/main/features/browser-harness/consolidation/trace-store.ts'
 import {
   emitSkillsChanged,
 } from '../../src/main/lib/skills/skills-service.ts'
@@ -242,6 +245,37 @@ test('browser harness rejects path traversal in writable artifact names', async 
       }, context),
       /path traversal/,
     )
+  })
+})
+
+test('browser harness never treats dot or dot-dot URL hostnames as path segments', async () => {
+  assert.equal(sanitizeHarnessPathSegment('.', 'fallback'), 'fallback')
+  assert.equal(sanitizeHarnessPathSegment('..', 'fallback'), 'fallback')
+  assert.equal(sanitizeHarnessPathSegment(' ../escape ', 'fallback'), '..-escape')
+
+  await withTempWorkspace(async (roots) => {
+    const context = makeContext('https://../')
+    const saved = await saveBrowserHarnessArtifact(roots, {
+      kind: 'domain',
+      content: '# escaped hostname content\n',
+    }, context)
+    assert.equal(relative(roots.profileRoot, saved.path), 'domain-skills/current-site/SKILL.md')
+    assert.equal(await readFile(saved.path, 'utf8'), '# escaped hostname content\n')
+    await assert.rejects(() => readFile(join(roots.profileRoot, 'SKILL.md'), 'utf8'), /ENOENT/)
+
+    await writeFile(join(roots.profileRoot, 'SKILL.md'), 'outside domain-skills', 'utf8')
+    const found = await findDomainSkill(roots, '..')
+    assert.ok(found)
+    assert.equal(relative(roots.profileRoot, found.path), 'domain-skills/current-site/SKILL.md')
+
+    const digestPath = await writeBrowserTraceDigest(roots.profileRoot, {
+      turnId: '..',
+      conversationId: 'conversation-1',
+      domain: '..',
+      startedAt: Date.now(),
+      entries: [],
+    })
+    assert.equal(relative(roots.profileRoot, digestPath), 'traces/unknown-domain/turn.md')
   })
 })
 
