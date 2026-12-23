@@ -81,6 +81,7 @@ import type { BrowserRunCursorMove } from './native-input.ts'
 import { createBrowserRunConsole } from './sandbox/console.ts'
 import { serializeBrowserRunResult } from './sandbox/result.ts'
 import { ensureBrowserRunCommandAllowed } from './security/command-guard.ts'
+import { assertBrowserRunCdpSendAllowed } from './security/cdp-policy.ts'
 import {
   browserRunSessionKey,
   createBrowserRunTimers,
@@ -159,9 +160,7 @@ function createBrowserRuntimeApi(
     : undefined
   const cdp = {
     send: async (method: string, params?: Record<string, unknown>) => {
-      if (typeof method !== 'string' || !method.includes('.')) {
-        throw new Error('cdp.send requires a CDP method name such as Runtime.evaluate.')
-      }
+      assertBrowserRunCdpSendAllowed(method, wc.getURL())
       return getBrowserPageSession(wc).send(method, params ?? {}, undefined, 'cdp.send')
     },
   }
