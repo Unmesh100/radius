@@ -1,4 +1,5 @@
 import { parseChatPageUrl } from '../../../../shared/chat/chat-url.ts'
+import { resolveInternalPageAlias } from '../../../../shared/internal-pages/urls.ts'
 
 /**
  * True for the agent's own chat conversation UI, including the Radius Core
@@ -9,7 +10,10 @@ import { parseChatPageUrl } from '../../../../shared/chat/chat-url.ts'
  * drive.
  */
 export function isChatSurfaceUrl(raw: string | undefined): boolean {
-  return parseChatPageUrl(raw) !== null
+  if (!raw || typeof raw !== 'string') return false
+  // Resolve legacy newtab aliases first: radius://newtab/?id=<chat> and
+  // chrome://newtab/?id=<chat> load the same chat conversation surface.
+  return parseChatPageUrl(resolveInternalPageAlias(raw)) !== null
 }
 
 export const CHAT_SURFACE_TARGET_ERROR =
