@@ -24,6 +24,11 @@ import type {
   PutClaudeCredentialInput,
   PutCodexCredentialInput,
 } from '@inspector/contracts/cloud-agents'
+import {
+  parseCloudAgentSessionRecord,
+  parseCloudAgentSessionRecords,
+  parseCloudMemorySyncResponse,
+} from '@inspector/contracts/cloud-agents'
 import { createPopAssertion, getOrCreatePopKey, type PopKeyStorage, type StoredPopKeyRecord } from './device-pop.ts'
 
 /**
@@ -249,9 +254,9 @@ export function createCloudAgentsClient(options: CloudAgentsClientOptions) {
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(20_000),
       })
-      const body = (await response.json().catch(() => ({}))) as { error?: string } & Partial<CloudMemorySyncResponse>
-      if (!response.ok) throw new CloudAgentsClientError(response.status, body.error ?? 'memory_sync_failed')
-      return body as CloudMemorySyncResponse
+      const body = (await response.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>
+      if (!response.ok) throw new CloudAgentsClientError(response.status, typeof body.error === 'string' ? body.error : 'memory_sync_failed')
+      return parseCloudMemorySyncResponse(body)
     },
 
     async upsertSession(request: CloudSessionUpsertRequest): Promise<CloudAgentSessionRecord> {
@@ -263,9 +268,9 @@ export function createCloudAgentsClient(options: CloudAgentsClientOptions) {
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(15_000),
       })
-      const body = (await response.json().catch(() => ({}))) as { error?: string; session?: CloudAgentSessionRecord }
+      const body = (await response.json().catch(() => ({}))) as { error?: string; session?: unknown }
       if (!response.ok || !body.session) throw new CloudAgentsClientError(response.status, body.error ?? 'session_upsert_failed')
-      return body.session
+      return parseCloudAgentSessionRecord(body.session)
     },
 
     async listSessions(query: { projectKey?: string; sinceMs?: number; limit?: number } = {}): Promise<CloudAgentSessionRecord[]> {
@@ -281,9 +286,9 @@ export function createCloudAgentsClient(options: CloudAgentsClientOptions) {
         headers: { authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(15_000),
       })
-      const body = (await response.json().catch(() => ({}))) as { error?: string; sessions?: CloudAgentSessionRecord[] }
+      const body = (await response.json().catch(() => ({}))) as { error?: string; sessions?: unknown }
       if (!response.ok) throw new CloudAgentsClientError(response.status, body.error ?? 'sessions_list_failed')
-      return Array.isArray(body.sessions) ? body.sessions : []
+      return body.sessions === undefined ? [] : parseCloudAgentSessionRecords(body.sessions)
     },
 
     async appendTranscriptChunk(request: CloudTranscriptAppendRequest): Promise<CloudTranscriptAppendResponse> {

@@ -16,6 +16,7 @@ import type {
   CloudTranscriptChunkRecord,
 } from '@inspector/contracts/cloud-agents'
 import { CloudMemorySyncEngine, mergeMemoryIndices } from '../../src/main/lib/cloud-agents/memory-sync.ts'
+import { createCloudAgentsClient } from '../../src/main/lib/cloud-agents/client.ts'
 import {
   derivePeerKeyFileName,
   NativePeerProjector,
@@ -387,6 +388,138 @@ test('NativePeerProjector projects remote Cloud Mac peers into ~/.claude/session
   assert.equal(projector.listProjected().length, 0)
   assert.equal(existsSync(entry.sessionJsonPath), false)
   assert.equal(existsSync(entry.keyFilePath), false)
+})
+
+test('cloud sync rejects malicious slugs, conflicts and session ids from server responses before disk writes', async (t) => {
+  const root = scratchDir(t)
+  const memoryDir = path.join(root, 'memory')
+  const transcriptDir = path.join(root, 'projects')
+  mkdirSync(memoryDir, { recursive: true })
+  mkdirSync(transcriptDir, { recursive: true })
+  const escapedMemory = path.join(root, 'escaped.md')
+  const escapedConflict = path.join(root, 'escaped.conflict-macbook.md')
+  const escapedTranscript = path.join(root, 'escaped.jsonl')
+
+  const maliciousEntry = (req: CloudMemorySyncRequest, slug: string): CloudMemoryEntry => ({
+    projectKey: req.projectKey,
+    slug,
+    title: 'Escaped',
+    description: 'traversal',
+    body: 'owned',
+    rowVersion: 1,
+    syncSeq: 1,
+    sourceMachine: 'server',
+    updatedAt: Date.now(),
+    deletedAt: null,
+  })
+
+  const memoryEngine = new CloudMemorySyncEngine({
+    async syncMemory(req) {
+      return {
+        version: 1,
+        projectKey: req.projectKey,
+        serverSeq: 1,
+        entries: [maliciousEntry(req, '../../escaped')],
+        conflicts: [],
+      }
+    },
+  })
+  await assert.rejects(
+    () => memoryEngine.sync({ memoryDir, projectKey: 'global', sourceMachine: 'macbook' }),
+    /Invalid memory slug/,
+  )
+  assert.equal(existsSync(escapedMemory), false)
+
+  const conflictEngine = new CloudMemorySyncEngine({
+    async syncMemory(req) {
+      return {
+        version: 1,
+        projectKey: req.projectKey,
+        serverSeq: 1,
+        entries: [],
+        conflicts: [{ slug: '../../escaped-conflict', serverEntry: maliciousEntry(req, '../../escaped-conflict') }],
+      }
+    },
+  })
+  await assert.rejects(
+    () => conflictEngine.sync({ memoryDir, projectKey: 'global', sourceMachine: 'macbook' }),
+    /Invalid memory slug|Invalid memory conflict slug/,
+  )
+  assert.equal(existsSync(escapedConflict), false)
+
+  const transcriptEngine = new CloudTranscriptSyncEngine({
+    async appendTranscriptChunk() { throw new Error('unused') },
+    async fetchTranscriptChunks() { throw new Error('must not fetch a rejected session') },
+    async listSessions() {
+      return [{
+        sessionId: '../../escaped',
+        projectKey: 'github.com/sandbox-technologies/inspector',
+        machineId: 'vm_remote',
+        machineName: 'Cloud Mac',
+        slugName: 'escape',
+        cwd: '/tmp/project',
+        status: 'idle',
+        lastTurnSummary: null,
+        byteOffset: 10,
+        updatedAt: Date.now(),
+      }]
+    },
+  })
+  await assert.rejects(
+    () => transcriptEngine.mirrorRecentRemoteSessions({
+      localProjectTranscriptDir: transcriptDir,
+      projectKey: 'github.com/sandbox-technologies/inspector',
+      localMachineId: 'm_laptop',
+    }),
+    /Invalid sessionId/,
+  )
+  assert.equal(existsSync(escapedTranscript), false)
+
+  const client = createCloudAgentsClient({
+    baseUrl: 'https://cloud-agents.example',
+    getWorkOSAccessToken: async () => 'workos_radius_jwt',
+    fetchImpl: async (url) => {
+      if (String(url).includes('/v1/sync/memory')) {
+        return new Response(JSON.stringify({
+          version: 1,
+          projectKey: 'global',
+          serverSeq: 1,
+          entries: [{
+            projectKey: 'global',
+            slug: '../../escaped',
+            title: 'Escaped',
+            description: 'traversal',
+            body: 'owned',
+            rowVersion: 1,
+            syncSeq: 1,
+            sourceMachine: 'server',
+            updatedAt: Date.now(),
+            deletedAt: null,
+          }],
+          conflicts: [],
+        }), { status: 200 })
+      }
+      return new Response(JSON.stringify({
+        sessions: [{
+          sessionId: '../../escaped',
+          projectKey: 'global',
+          machineId: 'vm_remote',
+          machineName: 'Cloud Mac',
+          slugName: 'escape',
+          cwd: '/tmp/project',
+          status: 'idle',
+          lastTurnSummary: null,
+          byteOffset: 10,
+          updatedAt: Date.now(),
+        }],
+      }), { status: 200 })
+    },
+  })
+  await assert.rejects(
+    () => client.syncMemory({ version: 1, projectKey: 'global', sourceMachine: 'macbook', sinceSeq: 0, mutations: [] }),
+    /Invalid memory slug/,
+  )
+  await assert.rejects(() => client.listSessions(), /Invalid sessionId/)
 })
 
 test('hardening: UTF-8 boundary trim, >100 memory batching, in-flight edit preservation, and concurrent download serialization', async (t) => {

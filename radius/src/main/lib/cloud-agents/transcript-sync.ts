@@ -1,12 +1,13 @@
 import { appendFileSync, existsSync, mkdirSync, openSync, readSync, statSync, closeSync } from 'node:fs'
 import path from 'node:path'
 
-import type {
-  CloudAgentSessionRecord,
-  CloudAgentSessionStatus,
-  CloudTranscriptAppendRequest,
-  CloudTranscriptAppendResponse,
-  CloudTranscriptFetchResponse,
+import {
+  parseCloudAgentSessionRecord,
+  type CloudAgentSessionRecord,
+  type CloudAgentSessionStatus,
+  type CloudTranscriptAppendRequest,
+  type CloudTranscriptAppendResponse,
+  type CloudTranscriptFetchResponse,
 } from '@inspector/contracts/cloud-agents'
 
 export interface CloudTranscriptSyncTransport {
@@ -205,13 +206,15 @@ export class CloudTranscriptSyncEngine {
     sinceMs?: number
     limit?: number
   }): Promise<Array<{ session: CloudAgentSessionRecord; targetPath: string; appendedBytes: number }>> {
-    const sessions = await this.transport.listSessions({
+    const rawSessions = await this.transport.listSessions({
       projectKey: args.projectKey,
       sinceMs: args.sinceMs ?? Date.now() - 48 * 60 * 60 * 1000,
       limit: args.limit ?? 20,
     })
+    if (!Array.isArray(rawSessions)) throw new Error('Invalid cloud session list response.')
     const results: Array<{ session: CloudAgentSessionRecord; targetPath: string; appendedBytes: number }> = []
-    for (const session of sessions) {
+    for (const rawSession of rawSessions) {
+      const session = parseCloudAgentSessionRecord(rawSession)
       if (session.machineId === args.localMachineId) continue
       if (session.byteOffset <= 0) continue
       const targetPath = path.join(args.localProjectTranscriptDir, `${session.sessionId}.jsonl`)

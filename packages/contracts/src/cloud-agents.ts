@@ -928,6 +928,107 @@ export function parseCloudMemorySyncRequest(value: unknown): CloudMemorySyncRequ
   }
 }
 
+export function parseCloudMemoryEntry(value: unknown): CloudMemoryEntry {
+  const entry = asRecord(value, 'memory entry')
+  if (!isCloudProjectKey(entry.projectKey)) throw new Error('Invalid memory entry projectKey')
+  if (!isMemorySlug(entry.slug)) throw new Error('Invalid memory slug')
+  if (typeof entry.title !== 'string' || entry.title.length > 1024) throw new Error('Invalid memory title')
+  if (typeof entry.description !== 'string' || entry.description.length > 4096) throw new Error('Invalid memory description')
+  if (typeof entry.body !== 'string' || utf8ByteLength(entry.body) > 1024 * 1024) throw new Error('Invalid memory body')
+  if (typeof entry.rowVersion !== 'number' || !Number.isSafeInteger(entry.rowVersion) || entry.rowVersion < 0) {
+    throw new Error('Invalid memory rowVersion')
+  }
+  if (typeof entry.syncSeq !== 'number' || !Number.isSafeInteger(entry.syncSeq) || entry.syncSeq < 0) {
+    throw new Error('Invalid memory syncSeq')
+  }
+  if (typeof entry.sourceMachine !== 'string' || entry.sourceMachine.length > 256) {
+    throw new Error('Invalid memory sourceMachine')
+  }
+  if (typeof entry.updatedAt !== 'number' || !Number.isFinite(entry.updatedAt)) {
+    throw new Error('Invalid memory updatedAt')
+  }
+  if (entry.deletedAt !== null && (typeof entry.deletedAt !== 'number' || !Number.isFinite(entry.deletedAt))) {
+    throw new Error('Invalid memory deletedAt')
+  }
+  return {
+    projectKey: entry.projectKey,
+    slug: entry.slug,
+    title: entry.title,
+    description: entry.description,
+    body: entry.body,
+    rowVersion: entry.rowVersion,
+    syncSeq: entry.syncSeq,
+    sourceMachine: entry.sourceMachine,
+    updatedAt: entry.updatedAt,
+    deletedAt: entry.deletedAt,
+  }
+}
+
+export function parseCloudMemorySyncResponse(value: unknown): CloudMemorySyncResponse {
+  const label = 'cloud memory sync response'
+  const res = asRecord(value, label)
+  if (res.version !== CLOUD_AGENTS_API_VERSION) throw new Error(`Invalid ${label}`)
+  if (!isCloudProjectKey(res.projectKey)) throw new Error('Invalid projectKey')
+  if (typeof res.serverSeq !== 'number' || !Number.isSafeInteger(res.serverSeq) || res.serverSeq < 0) {
+    throw new Error('Invalid serverSeq')
+  }
+  if (!Array.isArray(res.entries) || res.entries.length > 5000) throw new Error('Invalid memory entries')
+  if (!Array.isArray(res.conflicts) || res.conflicts.length > 1000) throw new Error('Invalid memory conflicts')
+  return {
+    version: 1,
+    projectKey: res.projectKey,
+    serverSeq: res.serverSeq,
+    entries: res.entries.map((entry) => parseCloudMemoryEntry(entry)),
+    conflicts: res.conflicts.map((entry) => {
+      const conflict = asRecord(entry, 'memory conflict')
+      if (!isMemorySlug(conflict.slug)) throw new Error('Invalid memory conflict slug')
+      const serverEntry = parseCloudMemoryEntry(conflict.serverEntry)
+      if (serverEntry.slug !== conflict.slug) throw new Error('Memory conflict slug does not match serverEntry')
+      return { slug: conflict.slug, serverEntry }
+    }),
+  }
+}
+
+export function parseCloudAgentSessionRecord(value: unknown): CloudAgentSessionRecord {
+  const record = asRecord(value, 'cloud agent session record')
+  if (!isCloudSessionId(record.sessionId)) throw new Error('Invalid sessionId')
+  if (!isCloudProjectKey(record.projectKey)) throw new Error('Invalid projectKey')
+  if (typeof record.machineId !== 'string' || record.machineId.trim().length === 0 || record.machineId.length > 128) {
+    throw new Error('Invalid machineId')
+  }
+  if (typeof record.machineName !== 'string' || record.machineName.length > 128) throw new Error('Invalid machineName')
+  if (typeof record.slugName !== 'string' || record.slugName.length > 128) throw new Error('Invalid slugName')
+  if (typeof record.cwd !== 'string' || record.cwd.length > 1024) throw new Error('Invalid cwd')
+  if (!isCloudSessionStatus(record.status)) throw new Error('Invalid session status')
+  if (record.lastTurnSummary !== null && (typeof record.lastTurnSummary !== 'string' || record.lastTurnSummary.length > 2000)) {
+    throw new Error('Invalid lastTurnSummary')
+  }
+  if (typeof record.byteOffset !== 'number' || !Number.isSafeInteger(record.byteOffset) || record.byteOffset < 0) {
+    throw new Error('Invalid byteOffset')
+  }
+  if (typeof record.updatedAt !== 'number' || !Number.isFinite(record.updatedAt)) {
+    throw new Error('Invalid updatedAt')
+  }
+  return {
+    sessionId: record.sessionId,
+    projectKey: record.projectKey,
+    machineId: record.machineId,
+    machineName: record.machineName,
+    slugName: record.slugName,
+    cwd: record.cwd,
+    status: record.status,
+    lastTurnSummary: record.lastTurnSummary,
+    byteOffset: record.byteOffset,
+    updatedAt: record.updatedAt,
+  }
+}
+
+export function parseCloudAgentSessionRecords(value: unknown): CloudAgentSessionRecord[] {
+  if (!Array.isArray(value)) throw new Error('Invalid cloud agent session list')
+  if (value.length > 1000) throw new Error('Invalid cloud agent session list')
+  return value.map((entry) => parseCloudAgentSessionRecord(entry))
+}
+
 export function parseCloudSessionUpsertRequest(value: unknown): CloudSessionUpsertRequest {
   const label = 'cloud session upsert request'
   const req = asRecord(value, label)

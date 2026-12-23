@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
-import type {
-  CloudMemoryEntry,
-  CloudMemorySyncMutation,
-  CloudMemorySyncRequest,
-  CloudMemorySyncResponse,
+import {
+  parseCloudMemorySyncResponse,
+  type CloudMemoryEntry,
+  type CloudMemorySyncMutation,
+  type CloudMemorySyncRequest,
+  type CloudMemorySyncResponse,
 } from '@inspector/contracts/cloud-agents'
 
 import { writeUtf8Atomic } from '@main/lib/encoding/safe-utf8'
@@ -293,13 +294,13 @@ export class CloudMemorySyncEngine {
     let pushedCount = 0
 
     for (const batch of batches) {
-      const response = await this.transport.syncMemory({
+      const response = parseCloudMemorySyncResponse(await this.transport.syncMemory({
         version: 1,
         projectKey: args.projectKey,
         sourceMachine: args.sourceMachine,
         sinceSeq: cursorSeq,
         mutations: batch,
-      })
+      }))
       cursorSeq = Math.max(cursorSeq, response.serverSeq)
       pushedCount += Math.max(0, batch.length - response.conflicts.length)
       for (const entry of response.entries) {
