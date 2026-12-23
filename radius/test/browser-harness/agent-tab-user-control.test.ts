@@ -8,6 +8,7 @@ import ts from 'typescript'
 import * as contract from '../../src/shared/tabs/agent-tabs'
 import * as leases from '../../src/main/features/browser-harness/rpc/browser-harness-control-lease'
 import * as turns from '../../src/main/features/browser-harness/rpc/browser-harness-turn-registry'
+import * as agentTabTargetPolicy from '../../src/main/features/browser-harness/agent-tabs/agent-tab-target-policy'
 import * as chatSurface from '../../src/main/features/browser-harness/session/chat-surface-url'
 import { AgentPage } from '../../src/main/features/browser-harness/session/agent-page'
 import { AgentBrowserSessionRegistry } from '../../src/main/features/browser-harness/session/session-registry'
@@ -63,6 +64,7 @@ async function fixture(browserSessions = new AgentBrowserSessionRegistry(() => {
     '../../src/main/features/browser-harness/agent-tabs/agent-tabs-controller.ts', {
       electron: { ipcMain }, '@shared/tabs/agent-tabs': contract,
       '../rpc/browser-harness-turn-registry.ts': turns, '../session/chat-surface-url.ts': chatSurface,
+      './agent-tab-target-policy.ts': agentTabTargetPolicy,
     },
   ).agentTabsController
   controller.registerWindow(host, { ownership, ownsOwner: ownerId => native.ownsOwner(ownerId),

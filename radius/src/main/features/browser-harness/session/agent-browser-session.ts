@@ -5,6 +5,7 @@ import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime
 import { agentTabOwnerId } from '@shared/tabs/agent-tabs'
 
 import type { AgentPage, AgentPagePresentation } from './agent-page.ts'
+import { isAllowedAgentTabTargetUrl } from '../agent-tabs/agent-tab-target-policy.ts'
 import { isChatSurfaceUrl } from './chat-surface-url.ts'
 import { browserTabIdentityOf, urlCorroborates } from './page-factory.ts'
 
@@ -44,7 +45,8 @@ function sleep(ms: number): Promise<void> {
  */
 function contextNamesBrowserTab(context: RadiusAgentHostBrowserHarnessContext | undefined): boolean {
   const browserTabId = contextBrowserTabId(context)
-  return browserTabId !== undefined && browserTabId !== null && !isChatSurfaceUrl(context?.currentBrowserTab?.url ?? '')
+  return browserTabId !== undefined && browserTabId !== null
+    && isAllowedAgentTabTargetUrl(context?.currentBrowserTab?.url ?? '')
 }
 
 function contextBrowserTabId(context: RadiusAgentHostBrowserHarnessContext | undefined): string | undefined {
@@ -116,7 +118,7 @@ export type AgentBrowserSessionDeps = {
 }
 
 type SeedMiss = {
-  reason: 'lookup-miss' | 'url-mismatch' | 'chat-surface' | 'wrong-tab'
+  reason: 'lookup-miss' | 'url-mismatch' | 'chat-surface' | 'unsupported-target' | 'wrong-tab'
   browserTabId?: number
   liveUrl?: string
 }
@@ -319,6 +321,8 @@ export class AgentBrowserSession {
           ? `The current browser tab (browserTabId ${named}) is on ${miss.liveUrl || 'an unknown URL'} while the chat context describes ${current?.url ?? 'another URL'}, so it was not bound automatically.`
           : miss?.reason === 'chat-surface'
             ? `The current browser tab (browserTabId ${named}) is the chat page, which cannot be driven.`
+            : miss?.reason === 'unsupported-target'
+              ? `The current browser tab (browserTabId ${named}${miss.liveUrl ? `, ${miss.liveUrl}` : ''}) is not an http(s) page the browser harness can drive.`
             : `The current browser tab (browserTabId ${named}${current?.url ? `, ${current.url}` : ''}) is still materializing in the main process after ${SEED_RETRY_ATTEMPTS * SEED_RETRY_DELAY_MS} ms.`
         throw new Error(`${detail} Retry in a moment, or call browser_claim_tab with browserTabId ${named} to bind it explicitly.${await this.claimableTabsHint(context)}`)
       }
@@ -651,7 +655,7 @@ export class AgentBrowserSession {
   private seedFromContext(context: RadiusAgentHostBrowserHarnessContext | undefined): AgentPage | null {
     this.lastSeedMiss = null
     const current = context?.currentBrowserTab
-    if (!current || isChatSurfaceUrl(current.url)) return null
+    if (!current || isChatSurfaceUrl(current.url) || !isAllowedAgentTabTargetUrl(current.url)) return null
     // The card URL the context carries can lag the tab (redirect, uncommitted
     // start page); `browserUrl` follows the live tab. Either corroborates.
     const expectedUrls = [current?.url, context?.browserUrl]
@@ -688,6 +692,11 @@ export class AgentBrowserSession {
         if (isChatSurfaceUrl(liveUrl)) {
           recordBrowserMetric('native_target_refused')
           miss = { reason: 'chat-surface', browserTabId: id, liveUrl }
+          continue
+        }
+        if (!isAllowedAgentTabTargetUrl(liveUrl)) {
+          recordBrowserMetric('native_target_refused')
+          miss = { reason: 'unsupported-target', browserTabId: id, liveUrl }
           continue
         }
         // A lookup can go stale and point at a different page than the

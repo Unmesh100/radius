@@ -17,6 +17,10 @@ import {
 
 import { getBrowserHarnessTurn } from '../rpc/browser-harness-turn-registry.ts'
 import { isChatSurfaceUrl } from '../session/chat-surface-url.ts'
+import {
+  AGENT_TAB_TARGET_POLICY_ERROR,
+  isAllowedAgentTabTargetUrl,
+} from './agent-tab-target-policy.ts'
 import type { AgentTabsOwnershipStore } from '@shared/tabs/agent-tabs-ownership-store'
 
 type OwnershipPolicy = Pick<AgentTabsOwnershipStore, 'deleteOwner' | 'setOwnerControlState'>
@@ -235,6 +239,9 @@ export class AgentTabsController {
         resolveResponse.requestId,
         'browser_claim_tab cannot claim the chat page target.',
       )
+    }
+    if (!isAllowedAgentTabTargetUrl(resolveResponse.tab.url)) {
+      return unresolvedResponse(resolveResponse.requestId, AGENT_TAB_TARGET_POLICY_ERROR)
     }
 
     return this.sendNativeCommand(turn, {

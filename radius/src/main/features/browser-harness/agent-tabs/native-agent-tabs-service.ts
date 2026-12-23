@@ -1,9 +1,14 @@
 import type { BrowserWindowCommand, BrowserWindowModel, BrowserTabObservation } from '@shared/browser-runtime/window-session'
-import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import { agentTabOwnerId, type AgentTabsCommand, type AgentTabsResponse, type AgentTabSnapshot } from '@shared/tabs/agent-tabs'
 import type { AgentTabsOwnershipStore } from '@shared/tabs/agent-tabs-ownership-store'
 import { nativeAgentTabSnapshot } from './native-agent-tab-snapshot'
 import { assertBrowserHarnessControlLeaseActive } from '../rpc/browser-harness-control-lease'
+import {
+  AGENT_TAB_TARGET_POLICY_ERROR,
+  isAgentTabStartPageUrl,
+  isAllowedAgentTabTargetUrl,
+  normalizeAgentTabOpenUrl,
+} from './agent-tab-target-policy'
 
 export interface NativeAgentTabsPorts {
   read(): BrowserWindowModel
@@ -84,11 +89,15 @@ export class NativeAgentTabsService {
     try {
       if (command.kind === 'list') {
         const model = this.ports.read()
-        return { ok: true, requestId, tabs: model.states.filter(tab => !parseChatPageUrl(tab.url))
-          .filter(tab => tab.id === model.activeTabId || !isChatPageUrl(tab.url || '') || this.ownership.get(tab.id))
+        return { ok: true, requestId, tabs: model.states.filter(tab => isAllowedAgentTabTargetUrl(tab.url))
+          .filter(tab => !isAgentTabStartPageUrl(tab.url)
+            || tab.id === model.activeTabId || Boolean(this.ownership.get(tab.id)))
           .map(tab => this.snapshot(tab, model)) }
       }
-      if (command.kind === 'resolve') return respond(this.resolve(command))
+      if (command.kind === 'resolve') {
+        const tab = this.resolve(command)
+        return respond(tab && isAllowedAgentTabTargetUrl(tab.url) ? tab : null)
+      }
       if (!ownerId) throw new Error('Agent Tabs requires an explicit owner')
       if (command.kind === 'releaseOwner') { this.ownership.deleteOwner(ownerId); return { ok: true, requestId } }
       if (command.kind === 'setControlState') {
@@ -96,7 +105,15 @@ export class NativeAgentTabsService {
         return { ok: true, requestId }
       }
       if (command.kind === 'open') {
-        const result = await this.ports.execute({ type: 'open', url: command.url, active: command.background === false }) as { tabId: number }
+        if (command.url !== undefined && typeof command.url !== 'string') {
+          throw new Error('Agent Tabs open expects a string URL.')
+        }
+        const url = command.url?.trim() ? normalizeAgentTabOpenUrl(command.url) : undefined
+        const result = await this.ports.execute({
+          type: 'open',
+          ...(url !== undefined ? { url } : {}),
+          active: command.background === false,
+        }) as { tabId: number }
         const title = command.groupTitle?.trim().replace(/\s+/g, ' ').slice(0, 80) || 'Agent Task'
         this.ownership.claimControl(result.tabId, ownerId, {
           ownership: 'owned', controlLease: command.controlLease, groupTitle: title,
@@ -107,13 +124,13 @@ export class NativeAgentTabsService {
       const tab = this.resolve(command)
       if (!tab) return respond(null)
       if (command.kind === 'commitClaim') {
-        if (parseChatPageUrl(tab.url)) throw new Error('Agent Tabs cannot claim the chat page target.')
+        if (!isAllowedAgentTabTargetUrl(tab.url)) throw new Error(AGENT_TAB_TARGET_POLICY_ERROR)
         this.ownership.assertControlAvailable(tab.id, ownerId)
         await this.ports.execute({ type: 'materialize', tabId: tab.id })
         if (command.controlLease) assertBrowserHarnessControlLeaseActive(command.controlLease, 'Agent Tabs claim')
         // Re-resolve after the async command. A closed or transferred page cannot be claimed.
         const current = this.ports.read().states.find(candidate => candidate.id === tab.id)
-        if (!current || parseChatPageUrl(current.url)) return respond(null)
+        if (!current || !isAllowedAgentTabTargetUrl(current.url)) return respond(null)
         this.ownership.claimControl(tab.id, ownerId, {
           ownership: 'borrowed', controlLease: command.controlLease,
         })

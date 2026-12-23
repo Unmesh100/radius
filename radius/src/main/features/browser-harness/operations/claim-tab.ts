@@ -2,6 +2,10 @@ import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime
 
 import { agentTabsController } from '../agent-tabs/agent-tabs-controller.ts'
 import {
+  AGENT_TAB_TARGET_POLICY_ERROR,
+  isAllowedAgentTabTargetUrl,
+} from '../agent-tabs/agent-tab-target-policy.ts'
+import {
   browserSessions,
   findLiveWebContentsById,
   isChatSurfaceUrl,
@@ -54,6 +58,10 @@ export async function claimTab(
       await agentTabsController.release(context, { tabId: live.tab.tabId }).catch(() => {})
       throw new Error('browser_claim_tab cannot claim the chat page target. Pick a page tab from browser_tabs (or open one with the Radius CLI) and claim that tab\'s targetId.')
     }
+    if (!isAllowedAgentTabTargetUrl(live.tab.url)) {
+      await agentTabsController.release(context, { tabId: live.tab.tabId }).catch(() => {})
+      throw new Error(AGENT_TAB_TARGET_POLICY_ERROR)
+    }
     const page = await bindClaimedSnapshotToSession(context, live.tab)
     const target = normalizeBrowserHarnessTab(context, page.wc)
     return {
@@ -91,6 +99,9 @@ export async function claimTab(
     if (isChatSurfaceUrl(resolved.getURL())) {
       throw new Error('browser_claim_tab cannot claim the chat page target.')
     }
+    if (!isAllowedAgentTabTargetUrl(resolved.getURL())) {
+      throw new Error(AGENT_TAB_TARGET_POLICY_ERROR)
+    }
     const page = browserSessions.for(context).bindWebContents(resolved, { context, claimControl: true })
     const target = normalizeBrowserHarnessTab(context, page.wc)
     return {
@@ -125,6 +136,9 @@ export async function claimTab(
   if (isChatSurfaceUrl(requested.url)) {
     throw new Error('browser_claim_tab cannot claim the chat page target.')
   }
+  if (!isAllowedAgentTabTargetUrl(requested.url)) {
+    throw new Error(AGENT_TAB_TARGET_POLICY_ERROR)
+  }
 
   const requestedId = Number(requested.tabId)
   const resolved = Number.isSafeInteger(requestedId) && requestedId > 0
@@ -132,6 +146,9 @@ export async function claimTab(
     : null
   if (!resolved || isChatSurfaceUrl(resolved.getURL())) {
     throw new Error('browser_claim_tab found the tab context but could not resolve a live target for it. Run browser_tabs to refresh available targets or claim by targetId from a current observation.')
+  }
+  if (!isAllowedAgentTabTargetUrl(resolved.getURL())) {
+    throw new Error(AGENT_TAB_TARGET_POLICY_ERROR)
   }
   const claimContext: RadiusAgentHostBrowserHarnessContext = {
     ...context,

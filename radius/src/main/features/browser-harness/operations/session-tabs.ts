@@ -4,6 +4,10 @@ import { agentTabOwnerId } from '@shared/tabs/agent-tabs'
 import { hideBrowserHarnessCursorForLease } from '../cursor/browser-harness-cursor.ts'
 
 import { agentTabsController } from '../agent-tabs/agent-tabs-controller.ts'
+import {
+  AGENT_TAB_TARGET_POLICY_ERROR,
+  isAllowedAgentTabTargetUrl,
+} from '../agent-tabs/agent-tab-target-policy.ts'
 import type { AgentPage } from '../session/agent-page.ts'
 import type { AgentBrowserSession } from '../session/agent-browser-session.ts'
 import {
@@ -40,6 +44,9 @@ export async function bindSnapshotToSession(
   }
   if (isChatSurfaceUrl(wc.getURL())) {
     throw new Error('browser_claim_tab cannot claim the chat page target.')
+  }
+  if (!isAllowedAgentTabTargetUrl(wc.getURL() || snapshot.url)) {
+    throw new Error(AGENT_TAB_TARGET_POLICY_ERROR)
   }
   const page = await session.bindWebContentsForControl(wc, {
     rendererManaged: true,

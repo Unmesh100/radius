@@ -173,6 +173,67 @@ test('agent list excludes conversations and unowned background newtabs, but incl
   assert.deepEqual(result.ok && result.tabs?.map(tab => tab.tabId), ['1', '2'])
 })
 
+test('agent list, resolve and claim reject privileged internal tabs and chat aliases', async () => {
+  const f = fixture()
+  const blocked = [
+    'file:///etc/passwd',
+    'chrome://password-manager/passwords',
+    'chrome://history',
+    'chrome-extension://abcdefghijklmnopabcdefghijklmnop/pages/terminal/index.html',
+    'radius://files/',
+    'radius://terminal/',
+    'radius://project-settings/',
+    'radius://chat/?id=conversation',
+    'radius://newtab/?id=conversation',
+    'chrome://newtab/?id=conversation',
+    'javascript:alert(1)',
+  ]
+  f.model.states = [
+    { id: 1, url: 'https://example.test/' },
+    ...blocked.map((url, index) => ({ id: index + 2, url })),
+  ]
+  f.model.ids = f.model.states.map(tab => tab.id)
+  f.model.activeTabId = 2
+
+  const listed = await f.run({ kind: 'list' })
+  assert.deepEqual(listed.ok && listed.tabs?.map(tab => tab.tabId), ['1'])
+
+  for (const tab of f.model.states.slice(1)) {
+    const resolved = await f.run({ kind: 'resolve', tabId: String(tab.id) } as AgentTabsCommand)
+    assert.equal(resolved.ok, false, `resolve ${tab.url}`)
+    const claimed = await f.run({ kind: 'commitClaim', tabId: String(tab.id) } as AgentTabsCommand)
+    assert.equal(claimed.ok, false, `claim ${tab.url}`)
+  }
+  assert.deepEqual(f.commands, [])
+  assert.equal(f.ownership.getVersion(), 0)
+})
+
+test('agent open accepts only safe web or start URLs', async () => {
+  const f = fixture()
+  const allowed = await f.run({ kind: 'open', url: 'radius://newtab/?projectAttached=1' } as AgentTabsCommand)
+  assert.equal(allowed.ok, true)
+  assert.deepEqual(f.commands.at(-1), {
+    type: 'open',
+    url: 'radius://chat/?projectAttached=1',
+    active: false,
+  })
+
+  for (const url of [
+    'file:///etc/passwd',
+    'chrome://settings/passwords',
+    'chrome://history',
+    'radius://files/',
+    'radius://chat/?id=conversation',
+    'radius://newtab/?id=conversation',
+    'javascript:alert(1)',
+  ]) {
+    const result = await f.run({ kind: 'open', url } as AgentTabsCommand)
+    assert.equal(result.ok, false, `open ${url}`)
+    assert.match(result.ok ? '' : result.error ?? '', /open http\(s\)|Invalid|Agent Tabs/)
+  }
+  assert.equal(f.commands.length, 1)
+})
+
 test('only an unpinned agent task group is reused for a newly owned tab', async () => {
   for (const pinned of [false, true]) {
     const f = fixture()
