@@ -86,10 +86,47 @@ export function defaultAllowlistFromPatterns(patterns: readonly string[]): Allow
   return (url) => compiled.some((re) => re.test(url))
 }
 
+const REGEX_SPECIAL_CHARS = /[.*+?^${}()|[\]\\]/g
+
+function escapeRegexLiteral(text: string): string {
+  return text.replace(REGEX_SPECIAL_CHARS, '\\$&')
+}
+
 export function globToRegex(pattern: string): RegExp {
-  // tiny glob: '*' = any chars except '?' or '#'.
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^?#]*')
-  return new RegExp('^' + escaped + '$', 'i')
+  // Match URL components separately: a `*` in the authority cannot cross
+  // `/`, `?`, or `#`, so a pattern for one host cannot match a URL whose
+  // path or query merely contains that host.
+  const schemeEnd = pattern.indexOf('://')
+  let source = '^'
+  let index = 0
+  let inAuthority = false
+  if (schemeEnd >= 0) {
+    source += `${escapeRegexLiteral(pattern.slice(0, schemeEnd))}://`
+    index = schemeEnd + 3
+    inAuthority = true
+  }
+  for (; index < pattern.length; index += 1) {
+    const char = pattern[index]
+    if (char === '*') {
+      source += inAuthority ? '[^/?#]*' : '[^?#]*'
+      continue
+    }
+    if (inAuthority && (char === '/' || char === '?' || char === '#')) {
+      inAuthority = false
+    }
+    source += escapeRegexLiteral(char)
+  }
+  return new RegExp(`${source}$`, 'i')
+}
+
+function isSiteHost(url: string, host: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' &&
+      (parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))
+  } catch {
+    return false
+  }
 }
 
 export async function runFetchWebContent(
@@ -172,7 +209,7 @@ export function fetchLinkedinFirstPage(
   url: string,
   options?: FetchWebContentOptions,
 ): Promise<FetchWebContentResult> {
-  if (!/linkedin\.com/.test(url)) {
+  if (!isSiteHost(url, 'linkedin.com')) {
     return Promise.resolve({
       items: [{ url, ok: false, reason: 'allowlist-miss', message: 'not a LinkedIn URL' }],
       newRememberedURLs: [],
@@ -185,7 +222,7 @@ export function fetchGithubFirstPage(
   url: string,
   options?: FetchWebContentOptions,
 ): Promise<FetchWebContentResult> {
-  if (!/github\.com/.test(url)) {
+  if (!isSiteHost(url, 'github.com')) {
     return Promise.resolve({
       items: [{ url, ok: false, reason: 'allowlist-miss', message: 'not a GitHub URL' }],
       newRememberedURLs: [],
@@ -198,7 +235,7 @@ export function fetchLinearFirstPage(
   url: string,
   options?: FetchWebContentOptions,
 ): Promise<FetchWebContentResult> {
-  if (!/linear\.app/.test(url)) {
+  if (!isSiteHost(url, 'linear.app')) {
     return Promise.resolve({
       items: [{ url, ok: false, reason: 'allowlist-miss', message: 'not a Linear URL' }],
       newRememberedURLs: [],

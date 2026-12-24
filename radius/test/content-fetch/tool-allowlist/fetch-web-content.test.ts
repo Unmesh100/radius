@@ -26,6 +26,23 @@ test('globToRegex matches * properly without crossing query/fragment boundaries'
   assert.equal(re.test('https://other.com/path'), false)
 })
 
+test('globToRegex keeps host wildcards inside the URL authority', () => {
+  const re = globToRegex('https://*.example.com/*')
+  assert.equal(re.test('https://a.b.example.com/path'), true)
+  assert.equal(re.test('https://evil.test/foo.example.com/bar'), false)
+  assert.equal(re.test('https://example.com.evil.test/bar'), false)
+  assert.equal(re.test('https://example.com@evil.test/bar'), false)
+  assert.equal(re.test('https://evil.test/?next=https://a.example.com/'), false)
+})
+
+test('defaultAllowlistFromPatterns rejects the host name in another URL component', () => {
+  const allow = defaultAllowlistFromPatterns(['https://*.wikipedia.org/*'])
+  assert.equal(allow('https://en.wikipedia.org/wiki/Test'), true)
+  assert.equal(allow('https://evil.test/foo.wikipedia.org/bar'), false)
+  assert.equal(allow('https://wikipedia.org.evil.test/bar'), false)
+  assert.equal(allow('https://evil.test/?x=https://en.wikipedia.org/'), false)
+})
+
 test('defaultAllowlistFromPatterns lets matching URLs through and rejects others', () => {
   const allow = defaultAllowlistFromPatterns(['https://docs.example.com/*', 'https://api.example.com/*'])
   assert.equal(allow('https://docs.example.com/foo'), true)
@@ -141,4 +158,27 @@ test('siblings only fire on their own host (LinkedIn / GitHub / Linear)', async 
   assert.equal(b.items[0].ok, false)
   const c = await fetchLinearFirstPage('https://example.com/foo')
   assert.equal(c.items[0].ok, false)
+})
+
+test('siblings reject hosts that only contain or mention their site domain', async () => {
+  for (const [fetchPage, url] of [
+    [fetchGithubFirstPage, 'https://notgithub.com/foo'],
+    [fetchGithubFirstPage, 'https://example.com/?next=github.com'],
+    [fetchGithubFirstPage, 'https://example.com/github.com/foo'],
+    [fetchLinkedinFirstPage, 'https://notlinkedin.com/foo'],
+    [fetchLinkedinFirstPage, 'https://example.com/linkedin.com/foo'],
+    [fetchLinearFirstPage, 'https://linear.app.evil.test/foo'],
+    [fetchLinearFirstPage, 'https://example.com/?site=linear.app'],
+  ] as const) {
+    const result = await fetchPage(url)
+    assert.equal(result.items[0].ok, false, url)
+    if (!result.items[0].ok) assert.equal(result.items[0].reason, 'allowlist-miss', url)
+  }
+
+  // A real subdomain passes the host gate and reaches the normal allowlist/dedupe path.
+  const real = await fetchGithubFirstPage('https://docs.github.com/foo', {
+    remembered: new Set(['https://docs.github.com/foo']),
+  })
+  assert.equal(real.items[0].ok, false)
+  if (!real.items[0].ok) assert.equal(real.items[0].reason, 'duplicate')
 })
