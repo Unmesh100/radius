@@ -134,6 +134,24 @@ test('roleSelector via XPath-flavored selector matches', () => {
   assert.doesNotMatch(out.content, /Other/)
 })
 
+test('invalid numeric character references decode to replacement characters without throwing', () => {
+  for (const entity of [
+    '&#99999999999999999999;',
+    '&#1114112;',
+    '&#x110000;',
+    '&#xD800;',
+    '&#0;',
+  ]) {
+    const out = html2markdown(`<p>before ${entity} after</p>`)
+    assert.equal(out.content, 'before \ufffd after\n', entity)
+  }
+  assert.equal(html2markdown('<p>&#65;&#x42;</p>').content, 'AB\n')
+  assert.equal(
+    html2markdown('<p title="&#1114112;">text</p>').content,
+    'text\n',
+  )
+})
+
 test('urlTransform mutates link/image hrefs deterministically', () => {
   const html = '<p><a href="https://a.com/?utm_x=1">A</a></p>'
   const out = html2markdown(html, {
