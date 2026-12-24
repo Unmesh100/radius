@@ -10,7 +10,7 @@ import {
   isChromiumImportSource,
 } from '@shared/profiles/import-sources'
 import { ImportContext } from './context'
-import { ChromiumImportReader } from './chromium-reader'
+import { ChromiumImportReader, readChromiumBookmarkStores } from './chromium-reader'
 import { ChromiumDestinationWriter } from './writer'
 import { SafariExportWatch, parseSafariArchive } from './safari'
 import { addImportAppearance } from './appearance'
@@ -55,7 +55,6 @@ import { flushImportDiagnostics, recordImportJobFailure, recordImportStage } fro
 import type { BrowserShellProfileRecord } from '@shared/profiles/contracts'
 import {
   parseBookmarkFile,
-  parseChromiumBookmarks,
   parseHistoryFile,
   parsePasswordFileWithWarnings,
   bookmarksHTML,
@@ -580,9 +579,7 @@ export function getSettingsImportFlow(): SettingsImportFlow {
       const ses = session.fromPartition(target.partition)
       const path = ses.getStoragePath()
       if (!path) throw new Error('No profile storage')
-      const nodes = parseChromiumBookmarks(
-        await readFile(join(path, 'Bookmarks'), 'utf8'),
-      )
+      const nodes = readChromiumBookmarkStores(path)
       const result = await dialog.showSaveDialog({
         title: 'Export bookmarks',
         defaultPath: 'Bookmarks.html',

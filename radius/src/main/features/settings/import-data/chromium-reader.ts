@@ -9,6 +9,7 @@ import {
   querySqliteRows,
 } from '@main/features/profiles/import/browser-sqlite'
 import type { ChromiumImportSource } from '@shared/profiles/import-sources'
+import type { ImportedBookmarkNode } from 'electron'
 import type { ImportContext } from './context'
 import type {
   ImportAddress,
@@ -111,6 +112,16 @@ function addresses(
   }
   return out
 }
+export function readChromiumBookmarkStores(profilePath: string): ImportedBookmarkNode[] {
+  // A profile can have local bookmarks, account bookmarks, or both; a
+  // signed-in profile may keep all of its links in the account file.
+  const stores = ['Bookmarks', 'AccountBookmarks']
+    .map((name) => join(profilePath, name))
+    .filter((path) => existsSync(path))
+    .map((path) => parseChromiumBookmarks(readFileSync(path, 'utf8')))
+  return mergeChromiumBookmarkStores(stores)
+}
+
 export class ChromiumImportReader {
   constructor(
     private source: ChromiumImportSource,
@@ -124,14 +135,8 @@ export class ChromiumImportReader {
     if (this.background) return readImportInBackground({ kind: 'chromium', source: this.source,
       profilePath: this.profilePath, store: kind }, this.context)
     if (kind === 'bookmarks') {
-      // A profile can have local bookmarks, account bookmarks, or both; a
-      // signed-in profile may keep all of its links in the account file.
-      const stores = ['Bookmarks', 'AccountBookmarks']
-        .map((name) => join(this.profilePath, name))
-        .filter((path) => existsSync(path))
-        .map((path) => parseChromiumBookmarks(readFileSync(path, 'utf8')))
       return {
-        batch: { kind, entries: mergeChromiumBookmarkStores(stores) },
+        batch: { kind, entries: readChromiumBookmarkStores(this.profilePath) },
         skipped: 0,
       }
     }

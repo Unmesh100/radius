@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync, spawn } from 'node:child_process'
 import { ImportContext } from '../../src/main/features/settings/import-data/context'
-import { ChromiumImportReader } from '../../src/main/features/settings/import-data/chromium-reader'
+import { ChromiumImportReader, readChromiumBookmarkStores } from '../../src/main/features/settings/import-data/chromium-reader'
+import { bookmarksHTML, parseBookmarkFile } from '../../src/main/features/settings/import-data/file-parsers'
 import {
   copySqliteSnapshot,
   querySqliteRows,
@@ -306,4 +307,54 @@ test('Chromium bookmarks come from both the profile and the account store', asyn
   // Neither store: an empty batch, as before.
   assert.deepEqual(await urls(temp(t)), [])
   await context.dispose()
+})
+
+test('bookmark export merges the local and account stores into one HTML tree', (t) => {
+  const bookmarks = (links: Record<string, Array<{ name: string; url: string }>>) => JSON.stringify({
+    version: 1,
+    roots: Object.fromEntries(Object.entries(links).map(([root, children]) => [root, {
+      type: 'folder',
+      name: root === 'bookmark_bar' ? 'Bookmarks bar' : 'Other bookmarks',
+      children: children.map((child) => ({ type: 'url', ...child })),
+    }])),
+  })
+
+  const both = temp(t)
+  writeFileSync(join(both, 'Bookmarks'), bookmarks({
+    bookmark_bar: [{ name: 'Local', url: 'https://local.example/' }],
+    other: [{ name: 'Local other', url: 'https://other.example/' }],
+  }))
+  writeFileSync(join(both, 'AccountBookmarks'), bookmarks({
+    bookmark_bar: [{ name: 'Account', url: 'https://account.example/' }],
+    other: [{ name: 'Account other', url: 'https://account-other.example/' }],
+  }))
+  const nodes = readChromiumBookmarkStores(both)
+  assert.deepEqual(nodes.map((root) => [
+    root.title,
+    (root.children ?? []).map((child) => [child.title, child.url]),
+  ]), [
+    ['Bookmarks bar', [['Local', 'https://local.example/'], ['Account', 'https://account.example/']]],
+    ['Other bookmarks', [
+      ['Local other', 'https://other.example/'],
+      ['Account other', 'https://account-other.example/'],
+    ]],
+  ])
+  const exported = parseBookmarkFile(bookmarksHTML(nodes))
+  const exportedUrls = exported.flatMap((root) => (root.children ?? []).map((child) => child.url))
+  assert.deepEqual(exportedUrls, [
+    'https://local.example/',
+    'https://account.example/',
+    'https://other.example/',
+    'https://account-other.example/',
+  ])
+
+  // Signed-in profiles may have no local Bookmarks file at all.
+  const accountOnly = temp(t)
+  writeFileSync(join(accountOnly, 'AccountBookmarks'), bookmarks({
+    bookmark_bar: [{ name: 'Account', url: 'https://account-only.example/' }],
+  }))
+  assert.deepEqual(readChromiumBookmarkStores(accountOnly).map((root) => root.title), ['Bookmarks bar'])
+  assert.match(bookmarksHTML(readChromiumBookmarkStores(accountOnly)), /https:\/\/account-only\.example\//)
+
+  assert.deepEqual(readChromiumBookmarkStores(temp(t)), [])
 })
