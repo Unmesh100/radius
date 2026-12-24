@@ -55,6 +55,43 @@ function normalizeHeaders(headers: Headers): Record<string, string> {
   return result
 }
 
+async function readBodyWithCap(response: Response, maxBytes: number | undefined): Promise<Buffer> {
+  if (!maxBytes || maxBytes <= 0 || typeof response.body?.getReader !== 'function') {
+    const bytes = Buffer.from(await response.arrayBuffer())
+    return maxBytes && maxBytes > 0 && bytes.byteLength > maxBytes
+      ? bytes.subarray(0, maxBytes)
+      : bytes
+  }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+      const remaining = maxBytes - total
+      if (remaining <= 0) {
+        await reader.cancel().catch(() => {})
+        break
+      }
+      if (value.byteLength < remaining) {
+        chunks.push(value)
+        total += value.byteLength
+        continue
+      }
+      chunks.push(value.subarray(0, remaining))
+      total += remaining
+      await reader.cancel().catch(() => {})
+      break
+    }
+  } finally {
+    reader.releaseLock?.()
+  }
+  return Buffer.concat(chunks, total)
+}
+
 export async function sessionFetch(
   session: Session,
   url: string,
@@ -67,11 +104,7 @@ export async function sessionFetch(
       ...init,
       signal,
     })
-    const bytes = Buffer.from(await response.arrayBuffer())
-    const body =
-      opts.maxBytes && opts.maxBytes > 0 && bytes.byteLength > opts.maxBytes
-        ? bytes.subarray(0, opts.maxBytes)
-        : bytes
+    const body = await readBodyWithCap(response, opts.maxBytes)
 
     return {
       status: response.status,
