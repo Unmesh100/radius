@@ -55,6 +55,10 @@ test('cache key includes partition so cross-profile lookups miss', () => {
 test('serializeCacheKey produces a stable, parseable string', () => {
   const k = serializeCacheKey({ partition: 'p', urlTransformHash: 'h', conversionStrategy: 'json' })
   assert.equal(k, 'p|h|json')
+  assert.equal(
+    serializeCacheKey({ partition: 'p', urlTransformHash: 'h', conversionStrategy: 'json', extractionKey: 'shape' }),
+    'p|h|json|shape',
+  )
 })
 
 test('refreshMode=fetchOnce throws contentAccessedMoreThanOnceWithRefreshModeNone on second read', () => {

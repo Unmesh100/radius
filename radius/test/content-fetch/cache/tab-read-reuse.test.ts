@@ -93,6 +93,48 @@ test('a chat turn reuses the stored read of a page that has not changed', async 
   assert.equal(third.resolved.descriptor.tabId, 'tab_42')
 })
 
+test('a read with a different link style is extracted again instead of reusing stale markdown', async () => {
+  const requests: ExtractRequest[] = []
+  const page = { url: URL_A, text: 'Body text' }
+  setRendererTransport(async (request): Promise<ExtractResponse> => {
+    requests.push(request)
+    const base = {
+      ok: true as const,
+      requestId: request.requestId,
+      tabId: request.tabId,
+      url: page.url,
+      title: 'Page title',
+      conversionStrategy: 'convertHTMLToMarkdown' as const,
+      linkStyle: 'inline' as const,
+      durationMs: 1,
+      fingerprint: `${page.text.length}:${page.text}`,
+      readyState: 'complete',
+    }
+    if (request.mode === 'fingerprint') {
+      return { ...base, payload: '', payloadKind: 'fingerprint', payloadBytes: 0 }
+    }
+    const markdown = `# ${request.linkStyle}`
+    return {
+      ...base,
+      payload: markdown,
+      payloadKind: 'markdown',
+      payloadBytes: markdown.length,
+      truncated: false,
+    }
+  })
+
+  const first = await fetchTabAttachment(descriptor(), CHAT)
+  assert.equal(first.resolved.contentMarkdown, '# text')
+
+  const second = await fetchTabAttachment(descriptor(), { ...CHAT, linkStyle: 'reference' })
+  assert.equal(second.resolved.contentMarkdown, '# reference')
+  assert.equal(second.resolved.linkStyle, 'reference')
+  assert.deepEqual(requests.map((request) => `${request.mode}:${request.linkStyle ?? ''}`), [
+    'markdown:text',
+    'markdown:reference',
+  ])
+})
+
 test('a page whose text changed is read again', async () => {
   const tab = fakeTab()
   await fetchTabAttachment(descriptor(), CHAT)

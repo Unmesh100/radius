@@ -220,11 +220,20 @@ function tabReadScope(tabId: string | undefined): string | null {
   return match ? `tab:${match[1]}` : null
 }
 
-function tabReadKey(scope: string, url: string, options: ContentFetchOptions): CacheKey {
+function tabReadKey(
+  scope: string,
+  url: string,
+  options: ContentFetchOptions,
+  extractor = options.forceExtractor ?? pickExtractor(url)?.name ?? 'generic',
+): CacheKey {
   return {
     partition: scope,
     urlTransformHash: defaultUrlHash(defaultUrlTransform(url)),
     conversionStrategy: options.conversionStrategy ?? 'convertHTMLToMarkdown',
+    extractionKey: defaultUrlHash(JSON.stringify({
+      linkStyle: options.linkStyle ?? 'text',
+      extractor,
+    })),
   }
 }
 
@@ -327,7 +336,8 @@ async function fetchTabAttachmentReady(
     : null
   if (!scope) return await readTabAttachment(descriptor, options, null)
 
-  const flightKey = `${scope}|${url}|${options.conversionStrategy ?? ''}|${options.linkStyle ?? ''}`
+  const extractorName = options.forceExtractor ?? pickExtractor(url)?.name ?? 'generic'
+  const flightKey = `${scope}|${url}|${options.conversionStrategy ?? ''}|${options.linkStyle ?? ''}|${extractorName}|${options.refreshMode ?? ''}`
   const inflight = inflightReads.get(flightKey)
   if (inflight) return withDescriptor(await inflight, descriptor)
 
@@ -429,7 +439,7 @@ async function readTabAttachment(
   // Only a finished, non-empty read is worth keeping: one taken while the
   // document was still arriving would be reused as if it were the page.
   if (scope && readShape && out.page?.fingerprint && out.page.readyState !== 'loading' && out.markdown.trim()) {
-    getTabReadCache().set(tabReadKey(scope, pageUrl, options), fetched)
+    getTabReadCache().set(tabReadKey(scope, pageUrl, options, extractor.name), fetched)
   }
   const resolved: ResolvedAttachmentContent = {
     descriptor,

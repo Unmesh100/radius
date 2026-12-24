@@ -24,6 +24,8 @@ export interface CacheKey {
   partition: string
   urlTransformHash: string
   conversionStrategy: ConversionStrategy
+  /** Options that change how a page read is rendered (style, extractor). */
+  extractionKey?: string
 }
 
 export interface CacheEntry {
@@ -36,7 +38,8 @@ export interface CacheEntry {
 }
 
 export function serializeCacheKey(key: CacheKey): string {
-  return `${key.partition || 'default'}|${key.urlTransformHash}|${key.conversionStrategy}`
+  const base = `${key.partition || 'default'}|${key.urlTransformHash}|${key.conversionStrategy}`
+  return key.extractionKey ? `${base}|${key.extractionKey}` : base
 }
 
 export interface CacheOptions {
