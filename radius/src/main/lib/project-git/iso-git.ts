@@ -8,7 +8,7 @@
 import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
 import { promises as fsp } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 type GitImplementation = typeof import('isomorphic-git')['default']
 let gitLoading: Promise<GitImplementation> | null = null
 function loadGit(): Promise<GitImplementation> {
@@ -1725,16 +1725,62 @@ export async function readBlobString(dir: string, oid: string): Promise<string |
   }
 }
 
+function isWithinWorktree(root: string, candidate: string): boolean {
+  if (candidate === root) return true
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`
+  return candidate.startsWith(prefix)
+}
+
+/**
+ * Resolve a project-relative path only when every existing parent directory
+ * stays inside the worktree. Final symlinks are returned as entries themselves
+ * so callers can read the link target instead of following it.
+ */
+export async function resolveSafeWorktreePath(dir: string, relPath: string): Promise<string | null> {
+  let root: string
+  try {
+    root = await fsp.realpath(dir)
+  } catch {
+    return null
+  }
+  const candidate = resolve(root, relPath)
+  if (!isWithinWorktree(root, candidate)) return null
+  try {
+    const parent = await fsp.realpath(dirname(candidate))
+    if (!isWithinWorktree(root, parent)) return null
+  } catch {
+    return null
+  }
+  return candidate
+}
+
+/**
+ * Read a working-tree entry without following symlinks. Regular files return
+ * their bytes; a symlink returns the link target text, matching what Git
+ * stores for mode 120000. Missing entries, directories, and paths whose parent
+ * traverses a symlink outside the worktree return null.
+ */
+export async function readWorkingFileBuffer(dir: string, relPath: string): Promise<Buffer | null> {
+  const filePath = await resolveSafeWorktreePath(dir, relPath)
+  if (!filePath) return null
+  try {
+    const stats = await fsp.lstat(filePath)
+    if (stats.isSymbolicLink()) {
+      return Buffer.from(await fsp.readlink(filePath), 'utf8')
+    }
+    if (!stats.isFile()) return null
+    return await fsp.readFile(filePath)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Read a working-tree file as UTF-8 text. Returns `null` for missing or
  * binary files.
  */
 export async function readWorkingFileString(dir: string, relPath: string): Promise<string | null> {
-  try {
-    const buf = await fsp.readFile(join(dir, relPath))
-    if (hasNullByte(buf)) return null
-    return buf.toString('utf8')
-  } catch {
-    return null
-  }
+  const buf = await readWorkingFileBuffer(dir, relPath)
+  if (!buf || hasNullByte(buf)) return null
+  return buf.toString('utf8')
 }

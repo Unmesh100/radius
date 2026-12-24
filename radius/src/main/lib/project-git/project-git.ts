@@ -1,7 +1,5 @@
 import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 
 import type {
   ProjectGitBranch,
@@ -18,6 +16,7 @@ import {
   parseNumstatFiles,
   parsePorcelainStatusFiles,
 } from './status-parsing.ts'
+import { readWorkingFileBuffer } from './iso-git.ts'
 
 export {
   parseGitBranchNames,
@@ -643,19 +642,19 @@ async function collectUntrackedDiffFiles(projectPath: string): Promise<{
   const files: ProjectGitBranchDiffFile[] = []
 
   for (const path of paths) {
-    try {
-      const contents = await readFile(join(projectPath, path), 'utf8')
-      const isBinary = contents.includes('\0')
-      files.push({
-        path,
-        status: isBinary ? 'binary' : 'added',
-        additions: isBinary ? 0 : countTextLines(contents),
-        deletions: 0,
-      })
-      if (!isBinary) patches.push(buildUntrackedFilePatch(path, contents))
-    } catch {
+    const buffer = await readWorkingFileBuffer(projectPath, path)
+    if (!buffer || buffer.includes(0)) {
       files.push({ path, status: 'binary', additions: 0, deletions: 0 })
+      continue
     }
+    const contents = buffer.toString('utf8')
+    files.push({
+      path,
+      status: 'added',
+      additions: countTextLines(contents),
+      deletions: 0,
+    })
+    patches.push(buildUntrackedFilePatch(path, contents))
   }
 
   return { patches, files }

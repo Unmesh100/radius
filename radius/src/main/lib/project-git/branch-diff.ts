@@ -18,8 +18,6 @@ import { promises as fsPromises, statSync } from 'node:fs'
 import {
   posix as pathPosix,
   relative as pathRelative,
-  resolve as pathResolve,
-  sep as pathSeparator,
 } from 'node:path'
 
 import type {
@@ -46,6 +44,7 @@ import {
   readWorkingFileString,
   resolveBaseCommit,
   resolveHeadCommit,
+  resolveSafeWorktreePath,
 } from './iso-git.ts'
 import {
   getProjectGitChangeVersion,
@@ -700,12 +699,12 @@ async function measureUnknownEntryForSummary({
     return null
   }
 
-  const filePath = resolveGitRelativeFilePath(dir, entry.path)
+  const filePath = await resolveSafeWorktreePath(dir, entry.path)
   if (!filePath) return null
 
   let stat
   try {
-    stat = await fsPromises.stat(filePath)
+    stat = await fsPromises.lstat(filePath)
   } catch {
     return null
   }
@@ -722,31 +721,56 @@ async function measureUnknownEntryForSummary({
       consumedBytes: 0,
     }
   }
-  if (!stat.isFile()) return null
-
-  const changedBytes = stat.size
-  if (changedBytes > SUMMARY_UNKNOWN_TEXT_STATS_MAX_BYTES) {
-    return {
-      additions: 0,
-      deletions: 0,
-      hasLineStats: false,
-      isBinary: false,
-      changedBytes,
-      maxChangedLineBytes: null,
-      tooLarge: true,
-      renderBlockReason: 'hard-file-limit',
-      consumedBytes: 0,
-    }
-  }
-  if (changedBytes > remainingBytes) {
-    return null
-  }
 
   let contents: Buffer
-  try {
-    contents = await fsPromises.readFile(filePath)
-  } catch {
-    return null
+  let changedBytes: number
+  if (stat.isSymbolicLink()) {
+    try {
+      contents = Buffer.from(await fsPromises.readlink(filePath), 'utf8')
+    } catch {
+      return null
+    }
+    changedBytes = contents.byteLength
+  } else {
+    if (!stat.isFile()) return null
+    changedBytes = stat.size
+    if (changedBytes > SUMMARY_UNKNOWN_TEXT_STATS_MAX_BYTES) {
+      return {
+        additions: 0,
+        deletions: 0,
+        hasLineStats: false,
+        isBinary: false,
+        changedBytes,
+        maxChangedLineBytes: null,
+        tooLarge: true,
+        renderBlockReason: 'hard-file-limit',
+        consumedBytes: 0,
+      }
+    }
+    if (changedBytes > remainingBytes) {
+      return null
+    }
+    try {
+      contents = await fsPromises.readFile(filePath)
+    } catch {
+      return null
+    }
+  }
+  if (stat.isSymbolicLink()) {
+    if (changedBytes > SUMMARY_UNKNOWN_TEXT_STATS_MAX_BYTES) {
+      return {
+        additions: 0,
+        deletions: 0,
+        hasLineStats: false,
+        isBinary: false,
+        changedBytes,
+        maxChangedLineBytes: null,
+        tooLarge: true,
+        renderBlockReason: 'hard-file-limit',
+        consumedBytes: 0,
+      }
+    }
+    if (changedBytes > remainingBytes) return null
   }
 
   if (contents.includes(0)) {
@@ -776,18 +800,6 @@ async function measureUnknownEntryForSummary({
     renderBlockReason: tooLarge ? 'hard-file-limit' : undefined,
     consumedBytes: changedBytes,
   }
-}
-
-function resolveGitRelativeFilePath(dir: string, rawPath: string): string | null {
-  const normalized = pathPosix.normalize(rawPath.replace(/\\/g, '/').replace(/^\/+/, ''))
-  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
-    return null
-  }
-
-  const root = pathResolve(dir)
-  const resolved = pathResolve(root, normalized)
-  if (resolved !== root && !resolved.startsWith(`${root}${pathSeparator}`)) return null
-  return resolved
 }
 
 function countBufferLines(contents: Buffer): {

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -116,6 +116,29 @@ test('getProjectGitBranchDiff returns branch and untracked file diffs', async ()
       assert.match(response.patch, /diff --git a\/new\.txt b\/new\.txt/)
     }
   } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('getProjectGitBranchDiff does not include symlink target contents', async () => {
+  const repo = createBranchDiffRepo()
+  const outside = mkdtempSync(join(tmpdir(), 'radius-project-git-outside-'))
+  try {
+    const secretPath = join(outside, 'secret.txt')
+    writeFileSync(secretPath, 'TOP SECRET CONTENT\nsecond line\n')
+    symlinkSync(secretPath, join(repo, 'linked-secret.txt'))
+    const response = await getProjectGitBranchDiff(repo)
+    assert.equal(response.success, true)
+    if (response.success) {
+      const file = response.files.find((entry) => entry.path === 'linked-secret.txt')
+      assert.ok(file)
+      assert.equal(file!.status, 'added')
+      assert.equal(file!.additions, 1, 'stats count the link target path, not the external file')
+      assert.match(response.patch, /linked-secret\.txt/)
+      assert.doesNotMatch(response.patch, /TOP SECRET CONTENT/)
+    }
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
     rmSync(repo, { recursive: true, force: true })
   }
 })

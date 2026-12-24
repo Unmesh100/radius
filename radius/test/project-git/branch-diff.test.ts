@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync, unlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync, unlinkSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -111,6 +111,45 @@ test('enumerateBranchDiff reports an added (untracked) working-tree file', async
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('enumerateBranchDiff and readBranchDiffFile do not follow working-tree symlinks', async () => {
+  const dir = makeTempRepo('symlink-leak')
+  const outside = makeTempRepo('symlink-outside')
+  try {
+    await initRepo(dir)
+    await writeAndCommit(dir, { 'kept.txt': 'kept\n' }, 'init')
+    const secretPath = join(outside, 'secret.txt')
+    writeFileSync(secretPath, 'TOP SECRET CONTENT\nsecond secret line\n')
+    symlinkSync(secretPath, join(dir, 'leak.txt'))
+    symlinkSync(outside, join(dir, 'escaped-dir'))
+
+    const response = await enumerateBranchDiff(dir)
+    assert.equal(response.success, true)
+    if (!response.success) return
+    const link = response.files.find((file) => file.path === 'leak.txt')
+    assert.ok(link, 'expected the symlink entry')
+    assert.equal(link!.status, 'added')
+    assert.equal(link!.changedBytes, Buffer.byteLength(secretPath))
+    assert.equal(link!.additions, 1, 'stats describe the link target path, not the foreign file')
+
+    const readLink = await readBranchDiffFile(dir, 'leak.txt')
+    assert.equal(readLink.success, true)
+    if (readLink.success) {
+      assert.equal(readLink.currentContent, secretPath)
+      assert.doesNotMatch(readLink.currentContent ?? '', /TOP SECRET CONTENT/)
+    }
+
+    const escaped = await readBranchDiffFile(dir, 'escaped-dir/secret.txt')
+    assert.equal(escaped.success, true)
+    if (escaped.success) {
+      assert.equal(escaped.currentContent, null, 'a parent symlink must not expose outside files')
+      assert.equal(escaped.isBinary, true)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
   }
 })
 
