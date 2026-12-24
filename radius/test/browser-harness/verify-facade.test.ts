@@ -94,6 +94,50 @@ test('matcher read errors fold into a failed assertion instead of throwing', asy
   assert.match(String(result.message), /strict mode/)
 })
 
+test('negated matchers fail when reading page state throws instead of passing by inversion', async () => {
+  const { facade } = makeFacade()
+  const throwing = {
+    count: async () => {
+      throw new Error('strict mode: 3 elements')
+    },
+    textContent: async () => {
+      throw new Error('text read failed')
+    },
+    isVisible: async () => {
+      throw new Error('visibility read failed')
+    },
+  }
+  const visible = await facade.expect(throwing as never, { timeout: 0 }).not.toBeVisible()
+  assert.equal(visible.ok, false)
+  assert.equal(visible.matcher, 'not.toBeVisible')
+  assert.match(String(visible.message), /visibility read failed/)
+
+  const count = await facade.expect(throwing as never, { timeout: 0 }).not.toHaveCount(1)
+  assert.equal(count.ok, false)
+  assert.equal(count.matcher, 'not.toHaveCount')
+  assert.match(String(count.message), /strict mode/)
+
+  const text = await facade.expect(throwing as never, { timeout: 0 }).not.toContainText('Sold out')
+  assert.equal(text.ok, false)
+  assert.match(String(text.message), /text read failed/)
+})
+
+test('negated matcher retries a transient read error and passes once the state is readable', async () => {
+  const { facade } = makeFacade()
+  let reads = 0
+  const recovering = {
+    isVisible: async () => {
+      reads += 1
+      if (reads === 1) throw new Error('page still settling')
+      return false
+    },
+  }
+  const result = await facade.expect(recovering as never, { timeout: 2_000 }).not.toBeVisible()
+  assert.equal(result.ok, true)
+  assert.equal(result.matcher, 'not.toBeVisible')
+  assert.ok(reads >= 2, `expected retry after read error, saw ${reads} reads`)
+})
+
 test('checkpoint aggregates assertions, records a fresh observation, and derives ok from results', async () => {
   const { facade, ledger } = makeFacade()
   const result = await facade.checkpoint({

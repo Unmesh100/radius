@@ -228,13 +228,24 @@ async function polled(
     if (signal?.aborted) {
       return fail(negate ? `not.${matcher}` : matcher, target, undefined, undefined, 'browser_run cell ended before this assertion settled; polling aborted.')
     }
+    let readFailed = false
     try {
       last = await evaluate()
     } catch (error) {
-      last = fail(matcher, target, undefined, undefined, error instanceof Error ? error.message : String(error))
+      readFailed = true
+      last = fail(
+        negate ? `not.${matcher}` : matcher,
+        target,
+        undefined,
+        undefined,
+        error instanceof Error ? error.message : String(error),
+      )
     }
-    // A missing source or ambiguous table is not evidence for a negative claim.
-    if (negate && !(['toHaveTableCell', 'toHaveText', 'toContainText'].includes(matcher) && last.message)) last = negated(last)
+    // A missing source, ambiguous table, or thrown read error is not evidence
+    // for a negative claim: do not invert a failure into a pass.
+    if (negate && !readFailed && !(['toHaveTableCell', 'toHaveText', 'toContainText'].includes(matcher) && last.message)) {
+      last = negated(last)
+    }
     if (last.ok || Date.now() >= deadline || signal?.aborted) return last
     await sleep(EXPECT_POLL_INTERVAL_MS)
   }
