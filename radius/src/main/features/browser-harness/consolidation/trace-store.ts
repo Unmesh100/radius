@@ -24,7 +24,11 @@ export type BrowserTraceDigest = {
 export const BROWSER_TRACE_ENTRY_MAX_CHARS = 2_000
 export const BROWSER_TRACE_MAX_FILES = 400
 
-const SECRET_KV_RE = /\b(password|passwd|secret|token|cookie|authorization|set-cookie|api[_-]?key|bearer)\b(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi
+// Credential keys can be prefixed (access_token, authToken, client_secret,
+// x-api-key) or be a JSON key followed by a colon and quote. An auth header
+// value commonly starts with a scheme (`Bearer <token>`), which must be
+// consumed with the token rather than leaving the token in the trace.
+const SECRET_KV_RE = /\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|cookie|authorization|bearer|credential|api[_-]?key|private[_-]?key))\b(["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:bearer|basic|token)\s+[^\s,;}]+|[^\s,;}]+)/gi
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b/g
 // Trailing lookahead (not \b) so base64 `=` padding is consumed with the
 // token instead of surviving redaction as stray `==`.

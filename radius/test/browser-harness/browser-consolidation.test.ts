@@ -149,10 +149,38 @@ test('trace redaction scrubs credentials and opaque blobs', () => {
   assert.doesNotMatch(redacted, /eyJhbGciOiJIUzI1NiJ9/)
   assert.doesNotMatch(redacted, /A{64}/)
   assert.doesNotMatch(redacted, /B{64}/)
+  assert.doesNotMatch(redacted, /abc\.def\.ghi/)
   // Padding is consumed with the token, not left behind as stray `==`.
   assert.match(redacted, /padded \[redacted-opaque\] end/)
   assert.match(redacted, /password: \[redacted\]/)
   assert.match(redacted, /Click the Submit button on checkout\./)
+})
+
+test('trace redaction scrubs bearer tokens, prefixed credential keys, and short values', () => {
+  const raw = [
+    'Authorization: Bearer abc.def.ghi',
+    'authorization=Basic dXNlcjpwYXNz',
+    '{"access_token":"shortsecret","authToken":"camel-secret","client_secret":"s3cr3t"}',
+    'access_token=another-secret&foo=bar',
+    'refresh_token: refresh-value',
+    'x-api-key: key-value',
+    'private_key="private-value"',
+  ].join('\n')
+  const redacted = redactBrowserTraceText(raw)
+  for (const secret of [
+    'abc.def.ghi',
+    'dXNlcjpwYXNz',
+    'shortsecret',
+    'camel-secret',
+    's3cr3t',
+    'another-secret',
+    'refresh-value',
+    'key-value',
+    'private-value',
+  ]) {
+    assert.doesNotMatch(redacted, new RegExp(secret), secret)
+  }
+  assert.match(redacted, /\[redacted\]/)
 })
 
 test('trace recorder digests browser turns and skips non-browser turns', async () => {
