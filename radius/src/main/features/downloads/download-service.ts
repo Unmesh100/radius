@@ -628,14 +628,24 @@ export class DownloadService {
     void this.hydrateSession(snapshotSession)
   }
 
-  list(scopeId?: string | null): DownloadRecord[] {
-    return Array.from(this.records.values())
-      .map((record) => this.refreshFileState(record))
-      .filter((record) => !scopeId || this.recordScopes.get(record.id) === scopeId)
+  private recordMatchesScope(id: string, scopeId?: string | null): boolean {
+    if (scopeId === undefined) return true
+    return scopeId !== null && this.recordScopes.get(id) === scopeId
   }
 
-  remove(id: string): boolean {
+  private recordInScope(id: string, scopeId?: string | null): DownloadRecord | undefined {
     const record = this.records.get(id)
+    return record && this.recordMatchesScope(id, scopeId) ? record : undefined
+  }
+
+  list(scopeId?: string | null): DownloadRecord[] {
+    return Array.from(this.records.values())
+      .filter((record) => this.recordMatchesScope(record.id, scopeId))
+      .map((record) => this.refreshFileState(record))
+  }
+
+  remove(id: string, scopeId?: string | null): boolean {
+    const record = this.recordInScope(id, scopeId)
     if (!record || !isTerminalDownload(record)) return false
 
     const session = this.recordSessions.get(id)
@@ -650,15 +660,17 @@ export class DownloadService {
 
   clear(scopeId?: string | null): number {
     const terminalIds = Array.from(this.records.values())
-      .filter((record) => !scopeId || this.recordScopes.get(record.id) === scopeId)
+      .filter((record) => this.recordMatchesScope(record.id, scopeId))
       .filter(isTerminalDownload)
       .map((record) => record.id)
 
     let delegatedCount = 0
-    for (const session of this.sessionRefs) {
-      if (scopeId && this.sessionScopes.get(session) !== scopeId) continue
-      if (typeof session.clearDownloadHistory === 'function') {
-        delegatedCount += session.clearDownloadHistory()
+    if (scopeId !== null) {
+      for (const session of this.sessionRefs) {
+        if (scopeId !== undefined && this.sessionScopes.get(session) !== scopeId) continue
+        if (typeof session.clearDownloadHistory === 'function') {
+          delegatedCount += session.clearDownloadHistory()
+        }
       }
     }
 
@@ -677,8 +689,8 @@ export class DownloadService {
     this.testActionLog.length = 0
   }
 
-  cancel(id: string): boolean {
-    const record = this.records.get(id)
+  cancel(id: string, scopeId?: string | null): boolean {
+    const record = this.recordInScope(id, scopeId)
     const session = this.recordSessions.get(id)
     if (!record?.capabilities.canCancel) {
       return false
@@ -696,8 +708,8 @@ export class DownloadService {
     return session.cancelDownload(id)
   }
 
-  pause(id: string): boolean {
-    const record = this.records.get(id)
+  pause(id: string, scopeId?: string | null): boolean {
+    const record = this.recordInScope(id, scopeId)
     const session = this.recordSessions.get(id)
     if (!record?.capabilities.canPause) {
       return false
@@ -715,8 +727,8 @@ export class DownloadService {
     return session.pauseDownload(id)
   }
 
-  resume(id: string): boolean {
-    const record = this.records.get(id)
+  resume(id: string, scopeId?: string | null): boolean {
+    const record = this.recordInScope(id, scopeId)
     const session = this.recordSessions.get(id)
     if (!record?.capabilities.canResume) {
       return false
@@ -734,8 +746,8 @@ export class DownloadService {
     return session.resumeDownload(id)
   }
 
-  showInFolder(id: string): boolean {
-    const record = this.records.get(id)
+  showInFolder(id: string, scopeId?: string | null): boolean {
+    const record = this.recordInScope(id, scopeId)
     if (!record?.capabilities.canShowInFolder) return false
 
     const target = getRevealableSavePath(record)
@@ -762,8 +774,8 @@ export class DownloadService {
     }
   }
 
-  open(id: string): boolean {
-    const record = this.records.get(id)
+  open(id: string, scopeId?: string | null): boolean {
+    const record = this.recordInScope(id, scopeId)
     if (!record?.capabilities.canOpen) return false
 
     const target = record.file?.targetPath || record.file?.savePath || record.savePath || ''
@@ -786,8 +798,8 @@ export class DownloadService {
     return true
   }
 
-  async getFileIconDataUrl(id: string): Promise<string | null> {
-    const record = this.records.get(id)
+  async getFileIconDataUrl(id: string, scopeId?: string | null): Promise<string | null> {
+    const record = this.recordInScope(id, scopeId)
     if (!record) return null
     const target = getRevealableSavePath(record)
     if (!target) return null
@@ -803,8 +815,9 @@ export class DownloadService {
   markWarningDecision(
     request: DownloadsShowWarningRequest,
     action: DownloadsShowWarningResponse['action'],
+    scopeId?: string | null,
   ): void {
-    const record = this.findRecordForWarning(request)
+    const record = this.findRecordForWarning(request, scopeId)
     if (!record) return
     const next: DownloadRecord = {
       ...record,
@@ -825,10 +838,14 @@ export class DownloadService {
     })
   }
 
-  private findRecordForWarning(request: DownloadsShowWarningRequest): DownloadRecord | null {
+  private findRecordForWarning(
+    request: DownloadsShowWarningRequest,
+    scopeId?: string | null,
+  ): DownloadRecord | null {
     const guid = request.downloadGuid?.trim()
     const nativeId = request.downloadId?.trim()
     for (const record of this.records.values()) {
+      if (!this.recordMatchesScope(record.id, scopeId)) continue
       if (guid && (record.guid === guid || record.identity?.guid === guid)) return record
       if (nativeId && record.id === nativeId) return record
       if (request.savePath && record.savePath === request.savePath) return record

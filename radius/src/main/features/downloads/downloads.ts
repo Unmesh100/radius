@@ -218,9 +218,10 @@ export async function presentDownloadWarning(
 async function showDownloadWarning(
   sourceWindow: BrowserWindow | null,
   request: DownloadsShowWarningRequest,
+  scopeId: string | null,
 ): Promise<DownloadsShowWarningResponse> {
   const response = await presentDownloadWarning(sourceWindow, request)
-  downloadService.markWarningDecision(request, response.action)
+  downloadService.markWarningDecision(request, response.action, scopeId)
   return response
 }
 
@@ -235,36 +236,36 @@ export function registerDownloadsHandlers(options: DownloadsHandlersOptions): vo
     return downloadService.list(scopeForSender(event.sender))
   })
 
-  ipcMain.handle(DOWNLOADS_CANCEL_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return actionResponse(downloadService.cancel(readDownloadId(request)))
+  ipcMain.handle(DOWNLOADS_CANCEL_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return actionResponse(downloadService.cancel(readDownloadId(request), scopeForSender(event.sender)))
   })
 
-  ipcMain.handle(DOWNLOADS_PAUSE_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return actionResponse(downloadService.pause(readDownloadId(request)))
+  ipcMain.handle(DOWNLOADS_PAUSE_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return actionResponse(downloadService.pause(readDownloadId(request), scopeForSender(event.sender)))
   })
 
-  ipcMain.handle(DOWNLOADS_RESUME_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return actionResponse(downloadService.resume(readDownloadId(request)))
+  ipcMain.handle(DOWNLOADS_RESUME_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return actionResponse(downloadService.resume(readDownloadId(request), scopeForSender(event.sender)))
   })
 
-  ipcMain.handle(DOWNLOADS_SHOW_IN_FOLDER_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return actionResponse(downloadService.showInFolder(readDownloadId(request)))
+  ipcMain.handle(DOWNLOADS_SHOW_IN_FOLDER_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return actionResponse(downloadService.showInFolder(readDownloadId(request), scopeForSender(event.sender)))
   })
 
-  ipcMain.handle(DOWNLOADS_OPEN_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return actionResponse(downloadService.open(readDownloadId(request)))
+  ipcMain.handle(DOWNLOADS_OPEN_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return actionResponse(downloadService.open(readDownloadId(request), scopeForSender(event.sender)))
   })
 
-  ipcMain.handle(DOWNLOADS_REMOVE_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return actionResponse(downloadService.remove(readDownloadId(request)))
+  ipcMain.handle(DOWNLOADS_REMOVE_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return actionResponse(downloadService.remove(readDownloadId(request), scopeForSender(event.sender)))
   })
 
   ipcMain.handle(DOWNLOADS_CLEAR_CHANNEL, (event): DownloadsClearResponse => {
     return { count: downloadService.clear(scopeForSender(event.sender)) }
   })
 
-  ipcMain.handle(DOWNLOADS_FILE_ICON_CHANNEL, (_event, request: DownloadIdRequest | string) => {
-    return downloadService.getFileIconDataUrl(readDownloadId(request))
+  ipcMain.handle(DOWNLOADS_FILE_ICON_CHANNEL, (event, request: DownloadIdRequest | string) => {
+    return downloadService.getFileIconDataUrl(readDownloadId(request), scopeForSender(event.sender))
   })
 
   ipcMain.handle(
@@ -293,7 +294,11 @@ export function registerDownloadsHandlers(options: DownloadsHandlersOptions): vo
   ipcMain.handle(
     DOWNLOADS_SHOW_WARNING_CHANNEL,
     (event, request: DownloadsShowWarningRequest): Promise<DownloadsShowWarningResponse> => {
-      return showDownloadWarning(BrowserWindow.fromWebContents(event.sender), request)
+      return showDownloadWarning(
+        BrowserWindow.fromWebContents(event.sender),
+        request,
+        scopeForSender(event.sender),
+      )
     },
   )
 

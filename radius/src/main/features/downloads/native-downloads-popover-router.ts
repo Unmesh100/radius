@@ -402,7 +402,7 @@ class NativeDownloadsPopoverRouter {
     }
 
     try {
-      const iconUrl = (await downloadService.getFileIconDataUrl(item.id)) ?? ''
+      const iconUrl = (await downloadService.getFileIconDataUrl(item.id, this.activeScopeId)) ?? ''
       this.iconCache.set(item.id, iconUrl)
       return iconUrl
     } catch {
@@ -419,19 +419,19 @@ class NativeDownloadsPopoverRouter {
         this.close()
         return
       case 'open':
-        downloadService.open(action.id)
+        downloadService.open(action.id, this.activeScopeId)
         return
       case 'show-in-folder':
-        downloadService.showInFolder(action.id)
+        downloadService.showInFolder(action.id, this.activeScopeId)
         return
       case 'cancel':
-        downloadService.cancel(action.id)
+        downloadService.cancel(action.id, this.activeScopeId)
         return
       case 'pause':
-        downloadService.pause(action.id)
+        downloadService.pause(action.id, this.activeScopeId)
         return
       case 'resume':
-        downloadService.resume(action.id)
+        downloadService.resume(action.id, this.activeScopeId)
         return
       case 'view-all': {
         this.sendToActiveWindow(DOWNLOADS_NATIVE_VIEW_ALL_EVENT)

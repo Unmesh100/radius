@@ -405,7 +405,7 @@ test('native downloads refresh file icons after downloads finish', () => {
 
   assert.match(source, /async resolveFileIconDataUrl/)
   assert.match(source, /isActiveDownload\(item\)/)
-  assert.match(source, /downloadService\.getFileIconDataUrl\(item\.id\)/)
+  assert.match(source, /downloadService\.getFileIconDataUrl\(item\.id, this\.activeScopeId\)/)
   assert.match(source, /canResume: item\.capabilities\.canResume/)
   assert.match(source, /const downloads = await this\.buildNativeItems\(recent\)/)
   assert.match(nativeSource, /orderedDownloadStatuses/)
