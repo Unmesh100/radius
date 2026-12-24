@@ -100,6 +100,21 @@ test('code blocks preserve language and content', () => {
   assert.match(out.content, /^```ts\nconst x: number = 1\n```/m)
 })
 
+test('code blocks preserve newlines, indentation, and nested text verbatim', () => {
+  const html = '<pre><code class="language-ts">function a() {\n  if (ready) {\n    return 1\n  }\n\n  return 2\n}</code></pre>'
+  const out = html2markdown(html)
+  assert.match(
+    out.content,
+    /^```ts\nfunction a\(\) \{\n  if \(ready\) \{\n    return 1\n  \}\n\n  return 2\n\}\n```/m,
+  )
+})
+
+test('code blocks preserve spacing and line breaks in nested inline elements', () => {
+  const html = '<pre><code><span>a  b</span>   <b>bold</b>\n  next line<br>last line</code></pre>'
+  const out = html2markdown(html)
+  assert.match(out.content, /^```\na  b   bold\n  next line\nlast line\n```/m)
+})
+
 test('blockquotes render with > prefix', () => {
   const html = '<blockquote><p>One</p><p>Two</p></blockquote>'
   const out = html2markdown(html)

@@ -367,8 +367,17 @@ function refIndex(state: RenderState, url: string, title?: string): number {
 }
 
 function inlineString(node: Node, state: RenderState): string {
-  if (node.type === 'text') return node.text?.replace(/\s+/g, ' ') ?? ''
+  if (node.type === 'text') {
+    return state.codeDepth > 0 ? node.text ?? '' : node.text?.replace(/\s+/g, ' ') ?? ''
+  }
   if (!node.tag) return ''
+  if (state.codeDepth > 0) {
+    if (node.tag === 'br') return '\n'
+    if (node.tag === 'wbr') return ''
+    // Inside <pre>, preserve child text verbatim rather than emitting
+    // emphasis/link markdown syntax into the code block.
+    return renderInlineChildren(node, state)
+  }
   switch (node.tag) {
     case 'br':
       return '  \n'
