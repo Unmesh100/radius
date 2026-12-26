@@ -1002,8 +1002,14 @@ export async function assertSavedMachine(machine: MachineRecord): Promise<void> 
   } catch (error) {
     if (!(error instanceof MachineError) || (error.kind !== 'radius_missing' && error.kind !== 'incompatible')) throw error
     const result = await runSsh(machine.target, `sh -c ${shellQuote(MACHINE_ID_SCRIPT)}`, { timeoutMs: 30_000 })
-    if (result.status === 255) throw classifySshFailure(machine.target, result)
-    answered = lastLine(result.stdout) || null
+    if (result.timedOut || result.status !== 0) throw classifySshFailure(machine.target, result)
+    const answer = lastLine(result.stdout)
+    if (!answer) {
+      throw new MachineError('unreachable', `Could not determine the identity of ${machine.target}: the Mac did not report a machine id`, {
+        target: machine.target,
+      })
+    }
+    answered = answer
   }
   if (answered !== machine.machineId) throw changed()
 }

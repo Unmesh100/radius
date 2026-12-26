@@ -242,7 +242,7 @@ if (remote.includes('sh -s')) {
   process.exit(0)
 }
 if (remote.includes("'machine' 'hello'") || remote.includes(' machine hello ')) {
-  if ((scenario === 'missing' || scenario === 'install-fails') && !installed) { console.error('radius-not-installed'); process.exit(127) }
+  if ((scenario === 'missing' || scenario === 'install-fails' || scenario === 'identity-fails') && !installed) { console.error('radius-not-installed'); process.exit(127) }
   if (scenario === 'old-release' && !installed) { console.error('radius-not-installed'); process.exit(127) }
   if (scenario === 'old') { console.error('INVALID_REQUEST: Unknown resource: machine'); process.exit(2) }
   if (scenario === 'denied') { console.error('me@studio: Permission denied (publickey,password).'); process.exit(255) }
@@ -259,6 +259,7 @@ if (scenario === 'remote-unauthorized') {
 if (scenario === 'drops') { console.error('ssh: connect to host studio port 22: Connection refused'); process.exit(255) }
 if (remote.includes('IOPlatformUUID')) {
   // The identity derived without Radius, when the CLI there cannot answer.
+  if (scenario === 'identity-fails') { console.error('ioreg returned no IOPlatformUUID'); process.exit(3) }
   console.log(process.env.FAKE_REMOTE_MACHINE_ID || 'm_' + 'b'.repeat(32))
   process.exit(0)
 }
@@ -896,6 +897,17 @@ test('machine update: replaces Radius only on the Mac that was added, including 
     assert.equal(repaired.code, 0, repaired.stderr)
     assert.equal(installs(), 1)
     void dir
+  })
+})
+
+test('machine update reports a failed identity fallback as unreachable, not a different Mac', async () => {
+  await withFakeSsh(async ({ calls, run, scenario }) => {
+    await run(['machine', 'add', 'studio', '--json'])
+    scenario('identity-fails')
+    const result = await run(['machine', 'update', 'studio', '--json'])
+    assert.equal(result.code, 6)
+    assert.equal(errorDetails(result.stderr).details.kind, 'unreachable')
+    assert.equal(calls().filter((args) => String(args.at(-1)).includes('sh -s')).length, 0)
   })
 })
 
