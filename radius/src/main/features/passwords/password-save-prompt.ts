@@ -4,6 +4,11 @@ import { getNativePasswordSavePromptBridge } from '@main/features/passwords/nati
 import { getNativeBrowserShellBridge } from '@main/features/native-shell/native-browser-shell-bridge'
 import { getNativeBrowserShellIdForWebContents } from '@main/features/native-shell/native-browser-shell'
 import {
+  activeProfileSpaceWindow,
+  onProfileSpaceDeactivated,
+  profileSpaceHost,
+} from '@main/features/profiles/window-manager/profile-space-presentation'
+import {
   PASSWORD_SAVE_PROMPT_HIDE_CHANNEL,
   PASSWORD_SAVE_PROMPT_IS_NATIVE_AVAILABLE_CHANNEL,
   PASSWORD_SAVE_PROMPT_OWNER_DEPARTURE_EVENT,
@@ -98,8 +103,20 @@ export function registerPasswordSavePromptHandlers(): void {
       request: PasswordSavePromptShowRequest,
     ): Promise<PasswordSavePromptDecision> => {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender)
-      if (!sourceWindow || sourceWindow.isDestroyed() || !sourceWindow.isFocused() ||
-        !sourceWindow.isVisible() || sourceWindow.isMinimized()) return 'dismiss'
+      if (
+        !sourceWindow
+        || sourceWindow.isDestroyed()
+        || activeProfileSpaceWindow(sourceWindow) !== sourceWindow
+      ) return 'dismiss'
+      // In a hosted Space the source window is a hidden backing window; the
+      // prompt belongs to the visible presentation host the user is looking at.
+      const presentationWindow = profileSpaceHost(sourceWindow)
+      if (
+        presentationWindow.isDestroyed()
+        || !presentationWindow.isFocused()
+        || !presentationWindow.isVisible()
+        || presentationWindow.isMinimized()
+      ) return 'dismiss'
 
       const sender = event.sender
       const senderId = sender.id
@@ -125,13 +142,16 @@ export function registerPasswordSavePromptHandlers(): void {
           let settled = false
           let dismiss: () => void = () => {}
           let hidePresenter: () => boolean = () => false
+          let stopTrackingDeactivation: () => void = () => {}
+          const trackedListeners: Array<[BrowserWindow, Parameters<BrowserWindow['removeListener']>[0]]> = []
 
           const cleanup = (): void => {
             sender.removeListener('destroyed', dismiss)
-            sourceWindow.removeListener('close', dismiss)
-            sourceWindow.removeListener('blur', dismiss)
-            sourceWindow.removeListener('hide', dismiss)
-            sourceWindow.removeListener('minimize', dismiss)
+            for (const [window, event] of trackedListeners) {
+              window.removeListener(event, dismiss)
+            }
+            trackedListeners.length = 0
+            stopTrackingDeactivation()
             activePrompts.delete(promptId)
             if (activePromptBySender.get(senderId) === promptId) {
               activePromptBySender.delete(senderId)
@@ -160,11 +180,27 @@ export function registerPasswordSavePromptHandlers(): void {
           activePrompts.set(promptId, { promptId, dismiss })
           activePromptBySender.set(senderId, promptId)
 
+          const track = (
+            window: BrowserWindow,
+            event: Parameters<BrowserWindow['once']>[0],
+          ): void => {
+            window.once(event, dismiss)
+            trackedListeners.push([window, event])
+          }
           sender.once('destroyed', dismiss)
-          sourceWindow.once('close', dismiss)
-          sourceWindow.once('blur', dismiss)
-          sourceWindow.once('hide', dismiss)
-          sourceWindow.once('minimize', dismiss)
+          track(sourceWindow, 'close')
+          if (presentationWindow === sourceWindow) {
+            track(sourceWindow, 'blur')
+            track(sourceWindow, 'hide')
+            track(sourceWindow, 'minimize')
+          } else {
+            track(presentationWindow, 'blur')
+            track(presentationWindow, 'hide')
+            track(presentationWindow, 'minimize')
+            track(presentationWindow, 'close')
+            track(presentationWindow, 'closed')
+          }
+          stopTrackingDeactivation = onProfileSpaceDeactivated(sourceWindow, dismiss)
 
           const payload: PasswordSavePromptShowRequest = {
             ...request,
@@ -193,7 +229,7 @@ export function registerPasswordSavePromptHandlers(): void {
           if (!decision && allowLegacyPresenter && legacyBridge.isAvailable()) {
             decision = legacyBridge.showPasswordSavePrompt(
               promptId,
-              sourceWindow.getNativeWindowHandle(),
+              presentationWindow.getNativeWindowHandle(),
               payload,
             )
             hidePresenter = () => legacyBridge.hidePasswordSavePrompt(promptId)

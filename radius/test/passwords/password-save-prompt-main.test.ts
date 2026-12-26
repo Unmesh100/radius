@@ -24,7 +24,7 @@ class FakeWindow extends EventEmitter {
   isFocused() { return this.focused }
   isVisible() { return this.visible }
   isMinimized() { return this.minimized }
-  getNativeWindowHandle() { return Buffer.alloc(8) }
+  getNativeWindowHandle() { return Buffer.alloc(8, this.webContents.id) }
 }
 Object.assign(globalThis, { __passwordPromptMainTestElectron: {
   app,
@@ -48,6 +48,15 @@ const hooks = registerHooks({
     if (specifier === '@main/features/native-shell/native-browser-shell') {
       return { shortCircuit: true, url: 'data:text/javascript,export const getNativeBrowserShellIdForWebContents = () => null' }
     }
+    if (specifier === '@main/features/profiles/window-manager/profile-space-presentation') {
+      return {
+        shortCircuit: true,
+        url: 'data:text/javascript,'
+          + 'export const profileSpaceHost = (window) => globalThis.__passwordPromptPresentation?.profileSpaceHost(window) ?? window;'
+          + 'export const activeProfileSpaceWindow = (window) => globalThis.__passwordPromptPresentation?.activeProfileSpaceWindow(window) ?? window;'
+          + 'export const onProfileSpaceDeactivated = (window, listener) => globalThis.__passwordPromptPresentation?.onProfileSpaceDeactivated(window, listener) ?? (() => {});',
+      }
+    }
     if (specifier === '@shared/password-save-prompt/contracts') {
       return nextResolve(new URL('../../src/shared/password-save-prompt/contracts.ts', import.meta.url).href, context)
     }
@@ -61,6 +70,7 @@ function harness() {
   app.removeAllListeners()
   handlers.clear()
   windows.clear()
+  delete (globalThis as { __passwordPromptPresentation?: unknown }).__passwordPromptPresentation
   const departures: string[] = []
   const sender = Object.assign(new EventEmitter(), {
     id: 1, isDestroyed: () => false, send: (channel: string) => { departures.push(channel) },
@@ -69,11 +79,13 @@ function harness() {
   windows.set(sender.id, window)
   const shown: string[] = []
   const hidden: string[] = []
+  const handles: Buffer[] = []
   const callbacks = new Map<string, (decision: PasswordSavePromptDecision) => void>()
   Object.assign(globalThis, { __passwordPromptMainTestBridge: {
     isAvailable: () => true,
-    showPasswordSavePrompt(promptId: string) {
+    showPasswordSavePrompt(promptId: string, sourceWindowHandle: Buffer) {
       shown.push(promptId)
+      handles.push(sourceWindowHandle)
       return new Promise<PasswordSavePromptDecision>((resolve) => callbacks.set(promptId, resolve))
     },
     hidePasswordSavePrompt(promptId: string) {
@@ -85,7 +97,7 @@ function harness() {
   } })
   registerPasswordSavePromptHandlers()
   return {
-    sender, window, shown, hidden, callbacks, departures,
+    sender, window, shown, hidden, handles, callbacks, departures,
     show: (promptId = 'prompt') => handlers.get(PASSWORD_SAVE_PROMPT_SHOW_CHANNEL)!({ sender }, { promptId }),
     hide: (promptId = 'prompt') => handlers.get(PASSWORD_SAVE_PROMPT_HIDE_CHANNEL)!({ sender }, { promptId }),
     assertClean() {
@@ -194,3 +206,76 @@ for (const decision of ['save', 'decline', 'never', 'dismiss'] as const) {
     h.assertClean()
   })
 }
+
+
+function hostedWindow(h: ReturnType<typeof harness>): { host: FakeWindow; hostSender: Sender } {
+  const hostSender: Sender = Object.assign(new EventEmitter(), {
+    id: 7, isDestroyed: () => false, send: () => {},
+  })
+  return { host: new FakeWindow(hostSender), hostSender }
+}
+
+test('stable Space password prompt is presented on the visible host window', async () => {
+  const h = harness()
+  const { host } = hostedWindow(h)
+  h.window.focused = false
+  h.window.visible = false
+  let deactivationListener: (() => void) | null = null
+  Object.assign(globalThis, { __passwordPromptPresentation: {
+    profileSpaceHost: (window: FakeWindow) => window === h.window ? host : window,
+    activeProfileSpaceWindow: (window: FakeWindow) => window === h.window ? h.window : window,
+    onProfileSpaceDeactivated: (_window: FakeWindow, listener: () => void) => {
+      deactivationListener = listener
+      return () => { if (deactivationListener === listener) deactivationListener = null }
+    },
+  } })
+  const pending = h.show()
+  assert.deepEqual(h.shown, ['prompt'])
+  assert.deepEqual(h.handles, [host.getNativeWindowHandle()])
+  assert.ok(deactivationListener)
+  host.emit('hide')
+  assert.equal(await pending, 'dismiss')
+  assert.deepEqual(h.hidden, ['prompt'])
+  assert.equal(deactivationListener, null)
+  for (const event of ['close', 'closed', 'blur', 'hide', 'minimize']) {
+    assert.equal(host.listenerCount(event), 0, event)
+  }
+  h.assertClean()
+})
+
+test('hosted Space password prompt requires the active source Space on a visible focused host', async () => {
+  const h = harness()
+  const { host } = hostedWindow(h)
+  h.window.focused = false
+  h.window.visible = false
+  let active: FakeWindow = host
+  let deactivationListener: (() => void) | null = null
+  Object.assign(globalThis, { __passwordPromptPresentation: {
+    profileSpaceHost: (window: FakeWindow) => window === h.window ? host : window,
+    activeProfileSpaceWindow: () => active,
+    onProfileSpaceDeactivated: (_window: FakeWindow, listener: () => void) => {
+      deactivationListener = listener
+      return () => { if (deactivationListener === listener) deactivationListener = null }
+    },
+  } })
+  assert.equal(await h.show(), 'dismiss')
+  active = h.window
+  host.focused = false
+  assert.equal(await h.show(), 'dismiss')
+  host.focused = true
+  host.visible = false
+  assert.equal(await h.show(), 'dismiss')
+  host.visible = true
+  host.minimized = true
+  assert.equal(await h.show(), 'dismiss')
+  assert.deepEqual(h.shown, [])
+  host.minimized = false
+  const pending = h.show()
+  assert.deepEqual(h.shown, ['prompt'])
+  assert.ok(deactivationListener)
+  deactivationListener()
+  assert.equal(await pending, 'dismiss')
+  assert.equal(deactivationListener, null)
+  assert.deepEqual(h.hidden, ['prompt'])
+  h.assertClean()
+})
