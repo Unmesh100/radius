@@ -127,6 +127,14 @@ function listenOn(host: string, port = 0): Promise<{ server: Server; port: numbe
   })
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('waitFor timed out')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => {
     if (!server.listening) {
@@ -1311,6 +1319,143 @@ test('refreshOAuthProviderAuth returns false without a stored oauth credential',
     assert.equal(await refreshOAuthProviderAuth(INFERENCE_ANTHROPIC_PROVIDER_ID, authPath), false)
     assert.equal(await refreshOAuthProviderAuth(INFERENCE_OPENAI_API_PROVIDER_ID, authPath), false)
     assert.equal(fetched, false)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+
+test('cancelling Claude Code login during token exchange rejects without saving credentials', async () => {
+  const authPath = await tempAuthPath()
+  const originalFetch = globalThis.fetch
+  let resolveFetch: ((response: Response) => void) | undefined
+  let fetchSignal: AbortSignal | null | undefined
+  globalThis.fetch = ((_url, init) => {
+    fetchSignal = init?.signal
+    return new Promise<Response>((resolve, reject) => {
+      resolveFetch = resolve
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    })
+  }) as typeof fetch
+
+  const controller = new AbortController()
+  try {
+    const login = loginToAnthropicOAuth({
+      authPath,
+      timeoutMs: 5_000,
+      signal: controller.signal,
+      openExternal: async (authorizeUrl) => {
+        const url = new URL(authorizeUrl)
+        const callbackUrl = new URL(url.searchParams.get('redirect_uri') ?? '')
+        callbackUrl.searchParams.set('code', 'mock-cancelled-code')
+        callbackUrl.searchParams.set('state', url.searchParams.get('state') ?? '')
+        await requestUrl(callbackUrl.toString())
+      },
+      onPrompt: async () => '',
+    })
+    await waitFor(() => resolveFetch !== undefined)
+    controller.abort()
+    resolveFetch?.({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({
+        access_token: 'late-access-token',
+        refresh_token: 'late-refresh-token',
+        expires_in: 3_600,
+      }),
+    } as Response)
+    await assert.rejects(login, /cancel/i)
+    assert.ok(fetchSignal, 'token exchange fetch receives the abort signal')
+    assert.equal((await readAuthFile(authPath))[INFERENCE_ANTHROPIC_PROVIDER_ID], undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('refreshOAuthProviderAuth aborts a pending refresh and keeps stored credentials intact', async () => {
+  const authPath = await tempAuthPath()
+  await writeAuthFile({
+    [INFERENCE_ANTHROPIC_PROVIDER_ID]: {
+      type: 'oauth',
+      access: 'old-access',
+      refresh: 'old-refresh',
+      expires: Date.now() - 1_000,
+    },
+  }, authPath)
+
+  const originalFetch = globalThis.fetch
+  let resolveFetch: ((response: Response) => void) | undefined
+  let fetchSignal: AbortSignal | null | undefined
+  globalThis.fetch = ((_url, init) => {
+    fetchSignal = init?.signal
+    return new Promise<Response>((resolve, reject) => {
+      resolveFetch = resolve
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    })
+  }) as typeof fetch
+
+  const controller = new AbortController()
+  try {
+    const refresh = refreshOAuthProviderAuth(INFERENCE_ANTHROPIC_PROVIDER_ID, authPath, { signal: controller.signal })
+    await waitFor(() => resolveFetch !== undefined)
+    controller.abort()
+    resolveFetch?.({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({
+        access_token: 'late-access',
+        refresh_token: 'late-refresh',
+        expires_in: 3_600,
+      }),
+    } as Response)
+    await assert.rejects(refresh, /cancel/i)
+    assert.ok(fetchSignal, 'refresh fetch receives the abort signal')
+    const auth = await readAuthFile(authPath)
+    const anthropic = auth[INFERENCE_ANTHROPIC_PROVIDER_ID]
+    assert.equal(anthropic?.type === 'oauth' ? anthropic.access : undefined, 'old-access')
+    assert.equal(anthropic?.type === 'oauth' ? anthropic.refresh : undefined, 'old-refresh')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('refreshOAuthProviderAuth times out a stalled token endpoint without saving', async () => {
+  const authPath = await tempAuthPath()
+  await writeAuthFile({
+    [INFERENCE_ANTHROPIC_PROVIDER_ID]: {
+      type: 'oauth',
+      access: 'old-access',
+      refresh: 'old-refresh',
+      expires: Date.now() - 1_000,
+    },
+  }, authPath)
+
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = ((_url, init) => new Promise<Response>((resolve, reject) => {
+    const response = {
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => JSON.stringify({
+        access_token: 'late-access',
+        refresh_token: 'late-refresh',
+        expires_in: 3_600,
+      }),
+    } as Response
+    if (init?.signal) init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    setTimeout(() => resolve(response), 100)
+  })) as typeof fetch
+
+  try {
+    await assert.rejects(
+      refreshOAuthProviderAuth(INFERENCE_ANTHROPIC_PROVIDER_ID, authPath, { timeoutMs: 10 }),
+      /timed out/i,
+    )
+    const auth = await readAuthFile(authPath)
+    const anthropic = auth[INFERENCE_ANTHROPIC_PROVIDER_ID]
+    assert.equal(anthropic?.type === 'oauth' ? anthropic.access : undefined, 'old-access')
   } finally {
     globalThis.fetch = originalFetch
   }

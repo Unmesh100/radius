@@ -16,6 +16,65 @@ import {
 } from './oauth-provider'
 import { getAuthPath, readAuthFile, writeAuthFile, isOAuthCredential } from './provider-files'
 
+const OAUTH_TOKEN_REQUEST_TIMEOUT_MS = 30_000
+
+type OAuthTokenRequestOptions = {
+  signal?: AbortSignal
+  timeoutMs?: number
+}
+
+/**
+ * Token exchange/refresh request bounded by a timeout and cancelled promptly
+ * when the sign-in flow is aborted. The race guarantees callers settle even if
+ * an underlying fetch does not reject on abort.
+ */
+async function requestOAuthToken(
+  url: string,
+  init: RequestInit,
+  options: OAuthTokenRequestOptions = {},
+): Promise<Response> {
+  const timeoutMs = options.timeoutMs ?? OAUTH_TOKEN_REQUEST_TIMEOUT_MS
+  const controller = new AbortController()
+  return await new Promise<Response>((resolve, reject) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const abortFromLogin = () => {
+      const reason = options.signal?.reason
+      const cancelled = reason instanceof Error && reason.name !== 'AbortError'
+        ? reason
+        : new Error('OAuth sign-in was cancelled.')
+      controller.abort(reason)
+      settle(() => reject(cancelled))
+    }
+    const cleanup = (): void => {
+      if (timer !== undefined) clearTimeout(timer)
+      options.signal?.removeEventListener('abort', abortFromLogin)
+    }
+    const settle = (action: () => void): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      action()
+    }
+    timer = setTimeout(() => {
+      const seconds = Math.max(1, Math.round(timeoutMs / 1000))
+      const timeoutError = new Error(`OAuth token request timed out after ${seconds}s.`)
+      controller.abort(timeoutError)
+      settle(() => reject(timeoutError))
+    }, Math.max(1, timeoutMs))
+    timer.unref?.()
+    if (options.signal?.aborted) {
+      abortFromLogin()
+      return
+    }
+    options.signal?.addEventListener('abort', abortFromLogin, { once: true })
+    fetch(url, { ...init, signal: controller.signal }).then(
+      (response) => settle(() => resolve(response)),
+      (error: unknown) => settle(() => reject(error)),
+    )
+  })
+}
+
 function decodeOpenAICodexJwt(token: string): Record<string, unknown> | null {
   const parts = token.split('.')
   if (parts.length !== 3 || !parts[1]) return null
@@ -69,10 +128,10 @@ export async function exchangeOpenAICodexAuthorizationCode(
   code: string,
   verifier: string,
   redirectUri: string,
-  options: { usedFallbackPort?: boolean } = {},
+  options: OAuthTokenRequestOptions & { usedFallbackPort?: boolean } = {},
 ): Promise<OAuthCredentials> {
   openAICodexLog('token exchange starting')
-  const response = await fetch(INFERENCE_OPENAI_CODEX_TOKEN_URL, {
+  const response = await requestOAuthToken(INFERENCE_OPENAI_CODEX_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -82,7 +141,7 @@ export async function exchangeOpenAICodexAuthorizationCode(
       code_verifier: verifier,
       redirect_uri: redirectUri,
     }),
-  })
+  }, options)
   openAICodexLog('token exchange response received', {
     ok: response.ok,
     status: response.status,
@@ -138,9 +197,10 @@ export async function requestAnthropicToken(
   verifier: string,
   redirectUri: string,
   expiresInSeconds?: number,
+  options: OAuthTokenRequestOptions = {},
 ): Promise<AnthropicTokenResponse> {
   anthropicLog('token exchange starting')
-  const response = await fetch(INFERENCE_ANTHROPIC_TOKEN_URL, {
+  const response = await requestOAuthToken(INFERENCE_ANTHROPIC_TOKEN_URL, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -155,7 +215,7 @@ export async function requestAnthropicToken(
       code_verifier: verifier,
       ...(expiresInSeconds !== undefined ? { expires_in: expiresInSeconds } : {}),
     }),
-  })
+  }, options)
   const responseBody = await response.text()
   anthropicLog('token exchange response received', {
     ok: response.ok,
@@ -178,8 +238,9 @@ export async function exchangeAnthropicAuthorizationCode(
   state: string,
   verifier: string,
   redirectUri: string,
+  options: OAuthTokenRequestOptions = {},
 ): Promise<OAuthCredentials> {
-  const json = await requestAnthropicToken(code, state, verifier, redirectUri)
+  const json = await requestAnthropicToken(code, state, verifier, redirectUri, undefined, options)
   if (
     typeof json.access_token !== 'string' ||
     typeof json.refresh_token !== 'string' ||
@@ -195,9 +256,12 @@ export async function exchangeAnthropicAuthorizationCode(
   }
 }
 
-async function refreshOpenAICodexCredentials(refreshToken: string): Promise<OAuthCredentials> {
+async function refreshOpenAICodexCredentials(
+  refreshToken: string,
+  options: OAuthTokenRequestOptions = {},
+): Promise<OAuthCredentials> {
   openAICodexLog('token refresh starting')
-  const response = await fetch(INFERENCE_OPENAI_CODEX_TOKEN_URL, {
+  const response = await requestOAuthToken(INFERENCE_OPENAI_CODEX_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -205,7 +269,7 @@ async function refreshOpenAICodexCredentials(refreshToken: string): Promise<OAut
       client_id: INFERENCE_OPENAI_CODEX_CLIENT_ID,
       refresh_token: refreshToken,
     }),
-  })
+  }, options)
   openAICodexLog('token refresh response received', {
     ok: response.ok,
     status: response.status,
@@ -243,9 +307,12 @@ async function refreshOpenAICodexCredentials(refreshToken: string): Promise<OAut
   }
 }
 
-async function refreshAnthropicCredentials(refreshToken: string): Promise<OAuthCredentials> {
+async function refreshAnthropicCredentials(
+  refreshToken: string,
+  options: OAuthTokenRequestOptions = {},
+): Promise<OAuthCredentials> {
   anthropicLog('token refresh starting')
-  const response = await fetch(INFERENCE_ANTHROPIC_TOKEN_URL, {
+  const response = await requestOAuthToken(INFERENCE_ANTHROPIC_TOKEN_URL, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -256,7 +323,7 @@ async function refreshAnthropicCredentials(refreshToken: string): Promise<OAuthC
       client_id: INFERENCE_ANTHROPIC_CLIENT_ID,
       refresh_token: refreshToken,
     }),
-  })
+  }, options)
   const responseBody = await response.text()
   anthropicLog('token refresh response received', {
     ok: response.ok,
@@ -336,6 +403,7 @@ export async function saveOpenAICodexAuth(
 export async function refreshOAuthProviderAuth(
   providerId: InferenceProviderId,
   authPath = getAuthPath(),
+  options: OAuthTokenRequestOptions = {},
 ): Promise<boolean> {
   if (
     providerId !== INFERENCE_OPENAI_CODEX_PROVIDER_ID &&
@@ -356,8 +424,14 @@ export async function refreshOAuthProviderAuth(
   }
 
   const refreshed = isAnthropic
-    ? await refreshAnthropicCredentials(credential.refresh)
-    : await refreshOpenAICodexCredentials(credential.refresh)
+    ? await refreshAnthropicCredentials(credential.refresh, options)
+    : await refreshOpenAICodexCredentials(credential.refresh, options)
+  if (options.signal?.aborted) {
+    const reason = options.signal.reason
+    throw reason instanceof Error && reason.name !== 'AbortError'
+      ? reason
+      : new Error('OAuth token refresh was cancelled.')
+  }
   await saveOAuthProviderAuth(providerId, refreshed, authPath)
   log('token refresh saved', {
     providerId,

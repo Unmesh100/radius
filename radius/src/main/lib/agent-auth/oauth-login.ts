@@ -181,7 +181,10 @@ async function runAnthropicAuthorization<T>(
 
 export async function loginToAnthropicOAuth(options: AnthropicOAuthLoginOptions): Promise<void> {
   await runAnthropicAuthorization(options, INFERENCE_ANTHROPIC_SCOPE, async (callback, verifier, redirectUri) => {
-    const credentials = await exchangeAnthropicAuthorizationCode(callback.code, callback.state, verifier, redirectUri)
+    const credentials = await exchangeAnthropicAuthorizationCode(callback.code, callback.state, verifier, redirectUri, {
+      signal: options.signal,
+    })
+    throwIfOAuthAborted(options.signal, INFERENCE_ANTHROPIC_PROVIDER_NAME)
     anthropicLog('credentials created from callback', {
       hasAccessToken: Boolean(credentials.access),
       hasRefreshToken: Boolean(credentials.refresh),
@@ -216,7 +219,9 @@ export async function requestClaudeCodeLongLivedToken(
       verifier,
       redirectUri,
       CLAUDE_CODE_LONG_LIVED_TOKEN_SECONDS,
+      { signal: options.signal },
     )
+    throwIfOAuthAborted(options.signal, INFERENCE_ANTHROPIC_PROVIDER_NAME)
     if (typeof json.access_token !== 'string' || !json.access_token || typeof json.expires_in !== 'number') {
       throw new Error('Claude Code token exchange response was missing required fields.')
     }
@@ -352,8 +357,10 @@ export async function loginToOpenAICodex(options: OpenAICodexLoginOptions): Prom
     const credentials = result.type === 'code'
       ? await exchangeOpenAICodexAuthorizationCode(result.code, verifier, server.redirectUri, {
         usedFallbackPort: server.usedFallbackPort,
+        signal: options.signal,
       })
       : createOpenAICodexCredentialsFromIdToken(result.idToken)
+    throwIfOAuthAborted(options.signal, INFERENCE_OPENAI_CODEX_PROVIDER_NAME)
     openAICodexLog('credentials created from callback', {
       resultType: result.type,
       hasAccessToken: Boolean(credentials.access),
