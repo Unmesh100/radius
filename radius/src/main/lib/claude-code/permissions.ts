@@ -26,7 +26,7 @@ import type {
   RuntimeAgentPlanResponseResult,
   RuntimeAgentTurnSink,
 } from '@main/lib/agent-runtime/extensions/types.ts'
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk'
 import type { ClaudeCodeCanonicalEventNormalizer } from './claude-code-canonical-events.ts'
 
 // Match the canonical normalizer's CJS interop under the node:test tsx loader.
@@ -80,11 +80,7 @@ export type ClaudeCodeCanUseToolResult =
   | {
       behavior: 'allow'
       updatedInput: Record<string, unknown>
-      updatedPermissions?: Array<{
-        type: 'setMode'
-        mode: ClaudeCodeImplementationPermissionMode
-        destination: 'session'
-      }>
+      updatedPermissions?: PermissionUpdate[]
     }
   | { behavior: 'deny'; message: string }
 
@@ -96,6 +92,8 @@ export interface ClaudeCodeCanUseToolOptions {
   suppressAlwaysAllowRule?: boolean
   matchedAskRule?: { source: string; toolName: string; ruleContent?: string }
   mcpServer?: { name: string; source: string }
+  /** SDK permission rules that persist the current tool approval. */
+  suggestions?: PermissionUpdate[]
   toolUseID: string
   agentID?: string
   signal?: AbortSignal
@@ -421,6 +419,24 @@ async function requestRadiusPermission(args: {
   })
 }
 
+/**
+ * What "Always allow" sends back to the SDK. Claude's own suggestions carry
+ * the exact rule for the call (for example a Bash command prefix) and are
+ * saved for the session; without suggestions, remember the tool itself.
+ */
+function alwaysAllowPermissions(
+  toolName: string,
+  options: ClaudeCodeCanUseToolOptions,
+): PermissionUpdate[] {
+  if (options.suggestions && options.suggestions.length > 0) return options.suggestions
+  return [{
+    type: 'addRules',
+    rules: [{ toolName }],
+    behavior: 'allow',
+    destination: 'session',
+  }]
+}
+
 /** Deny message for the SDK; carries the user's typed guidance when present. */
 function deniedMessage(guidance?: string): string {
   return guidance
@@ -491,7 +507,13 @@ export function createClaudeCodeCanUseTool(deps: ClaudeCodeCanUseToolDeps) {
       if (result.decision === 'deny') {
         return { behavior: 'deny', message: deniedMessage(result.guidance) }
       }
-      return { behavior: 'allow', updatedInput: input }
+      return {
+        behavior: 'allow',
+        updatedInput: input,
+        ...(result.decision === 'allow_always'
+          ? { updatedPermissions: alwaysAllowPermissions(toolName, options) }
+          : {}),
+      }
     } finally {
       if (debugStarted) {
         console.warn(`[claude-code:canUseTool] exit ${toolName} after ${Date.now() - debugStarted}ms`)
@@ -546,7 +568,13 @@ async function promptForSubagent(
   if (outcome.decision === 'deny') {
     return { behavior: 'deny', message: deniedMessage(outcome.guidance) }
   }
-  return { behavior: 'allow', updatedInput: input }
+  return {
+    behavior: 'allow',
+    updatedInput: input,
+    ...(outcome.decision === 'allow_always'
+      ? { updatedPermissions: alwaysAllowPermissions(toolName, options) }
+      : {}),
+  }
 }
 
 /**

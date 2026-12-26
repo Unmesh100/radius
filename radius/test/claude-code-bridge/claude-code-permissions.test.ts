@@ -476,3 +476,99 @@ for (const decision of ['allow_once', 'deny'] as const) {
     } finally { await manager.closeAll() }
   })
 }
+
+test('Claude "Always allow" returns the SDK suggestions so the session stops prompting', async () => {
+  const { manager, clients, capturedOptions } = promptingHarness()
+  const human = recordingSink()
+  const request = startRequest({ conversationId: 'conv-always-suggestions', permissionMode: 'ask' })
+  const turn = manager.startTurn({ requestId: request.requestId, chatId: request.sessionId, cwd: '/tmp', request, sink: human.sink })
+  try {
+    await waitUntil(() => clients.length === 1 && clients[0].sent.length === 1)
+    const canUseTool = (capturedOptions[0].sdkOptions as { canUseTool: CanUseTool }).canUseTool
+    const input = { command: 'echo hello' }
+    const suggestions = [{
+      type: 'addRules' as const,
+      rules: [{ toolName: 'Bash', ruleContent: 'echo hello' }],
+      behavior: 'allow' as const,
+      destination: 'session' as const,
+    }]
+    const response = canUseTool('Bash', input, { toolUseID: 'always-suggestions', suggestions })
+    await waitUntil(() => pendingPermission(human) !== null)
+    const card = human.events.find((event) => event.kind === 'permission.requested')!.payload.request as {
+      decisions: { id: string }[]
+    }
+    assert.ok(card.decisions.some((option) => option.id === 'allow_always'))
+    resolvePermissionReply({
+      requestId: request.requestId,
+      permissionId: pendingPermission(human)!.permissionId,
+      decision: 'allow_always',
+    })
+    const decision = await response
+    assert.equal(decision.behavior, 'allow')
+    assert.deepEqual(decision.updatedInput, input)
+    assert.deepEqual(decision.updatedPermissions, suggestions)
+    clients[0].push({ type: 'result', subtype: 'success', is_error: false })
+    await turn
+  } finally { await manager.closeAll() }
+})
+
+test('Claude "Always allow" without SDK suggestions still remembers the tool for the session', async () => {
+  const { manager, clients, capturedOptions } = promptingHarness()
+  const human = recordingSink()
+  const request = startRequest({ conversationId: 'conv-always-fallback', permissionMode: 'ask' })
+  const turn = manager.startTurn({ requestId: request.requestId, chatId: request.sessionId, cwd: '/tmp', request, sink: human.sink })
+  try {
+    await waitUntil(() => clients.length === 1 && clients[0].sent.length === 1)
+    const canUseTool = (capturedOptions[0].sdkOptions as { canUseTool: CanUseTool }).canUseTool
+    const response = canUseTool('Write', { file_path: '/tmp/always.txt' }, { toolUseID: 'always-fallback' })
+    await waitUntil(() => pendingPermission(human) !== null)
+    resolvePermissionReply({
+      requestId: request.requestId,
+      permissionId: pendingPermission(human)!.permissionId,
+      decision: 'allow_always',
+    })
+    const decision = await response
+    assert.equal(decision.behavior, 'allow')
+    assert.deepEqual(decision.updatedPermissions, [{
+      type: 'addRules',
+      rules: [{ toolName: 'Write' }],
+      behavior: 'allow',
+      destination: 'session',
+    }])
+    clients[0].push({ type: 'result', subtype: 'success', is_error: false })
+    await turn
+  } finally { await manager.closeAll() }
+})
+
+test('Claude background agent "Always allow" uses the suggestions for the calling tool', async () => {
+  const { manager, clients, capturedOptions } = promptingHarness()
+  const human = recordingSink()
+  const request = startRequest({ conversationId: 'conv-always-subagent', permissionMode: 'ask' })
+  const turn = manager.startTurn({ requestId: request.requestId, chatId: request.sessionId, cwd: '/tmp', request, sink: human.sink })
+  try {
+    await waitUntil(() => clients.length === 1 && clients[0].sent.length === 1)
+    const canUseTool = (capturedOptions[0].sdkOptions as { canUseTool: CanUseTool }).canUseTool
+    const suggestions = [{
+      type: 'addRules' as const,
+      rules: [{ toolName: 'Bash', ruleContent: 'git status' }],
+      behavior: 'allow' as const,
+      destination: 'session' as const,
+    }]
+    const response = canUseTool('Bash', { command: 'git status' }, {
+      toolUseID: 'always-subagent',
+      agentID: 'agent-1',
+      suggestions,
+    })
+    await waitUntil(() => pendingPermission(human) !== null)
+    resolvePermissionReply({
+      requestId: request.requestId,
+      permissionId: pendingPermission(human)!.permissionId,
+      decision: 'allow_always',
+    })
+    const decision = await response
+    assert.equal(decision.behavior, 'allow')
+    assert.deepEqual(decision.updatedPermissions, suggestions)
+    clients[0].push({ type: 'result', subtype: 'success', is_error: false })
+    await turn
+  } finally { await manager.closeAll() }
+})
