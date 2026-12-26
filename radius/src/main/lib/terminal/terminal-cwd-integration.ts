@@ -17,6 +17,7 @@ const CWD_INTEGRATION_STATUS_PATTERN = new RegExp(
 )
 const CWD_OSC_PATTERN = new RegExp(`${OSC_ESCAPE}\\]7;([^${OSC_BEL}${OSC_ESCAPE}]*)(?:${OSC_BEL}|${OSC_ESCAPE}\\\\)`, 'g')
 const COMMAND_OSC_PREFIX = '\x1b]777;radius-command:'
+const COMMAND_OSC_PREFIXES = [COMMAND_OSC_PREFIX] as const
 const COMMAND_OSC_PATTERN = new RegExp(
   `${OSC_ESCAPE}\\]777;radius-command:(start|end)(?:;([^${OSC_BEL}${OSC_ESCAPE}]*))?${OSC_TERMINATOR_PATTERN.source}`,
   'g',
@@ -26,6 +27,7 @@ const TITLE_OSC_PATTERN = new RegExp(
   'g',
 )
 const PROJECT_SCRIPT_OSC_PREFIX = '\x1b]777;radius-project-script:'
+const PROJECT_SCRIPT_OSC_PREFIXES = [PROJECT_SCRIPT_OSC_PREFIX] as const
 const PROJECT_SCRIPT_OSC_PATTERN = new RegExp(
   `${OSC_ESCAPE}\\]777;radius-project-script:([a-zA-Z0-9-]+):(-?\\d+)${OSC_TERMINATOR_PATTERN.source}`,
   'g',
@@ -38,7 +40,51 @@ const PROJECT_SCRIPT_OSC_PATTERN = new RegExp(
 // Every tracked sequence starts with OSC_START. With nothing buffered from an
 // earlier chunk, a chunk without it can match nothing and leaves no partial
 // sequence to buffer, so consume() returns it untouched (the common case).
+// A chunk may still end inside the escape introducer itself (for example a
+// lone ESC before ']' arrives in the next PTY read), so trackers also retain
+// any trailing proper prefix of their sequence intros.
 const OSC_START = '\x1b]'
+const CWD_OSC_PREFIXES = ['\x1b]7;'] as const
+const TITLE_OSC_PREFIXES = ['\x1b]0;', '\x1b]2;'] as const
+
+/** Index of a suffix that could become one of the prefixes once more data arrives. */
+function trailingPartialOscStart(input: string, prefixes: readonly string[]): number {
+  let start = -1
+  for (const prefix of prefixes) {
+    const maxLength = Math.min(prefix.length - 1, input.length)
+    for (let length = maxLength; length > 0; length -= 1) {
+      if (input.endsWith(prefix.slice(0, length))) {
+        start = Math.max(start, input.length - length)
+        break
+      }
+    }
+  }
+  return start
+}
+
+/**
+ * Start of an unfinished tracked OSC sequence that should stay buffered until
+ * the next chunk. `after` restricts candidates to text following the last
+ * complete regex match so earlier complete matches are never re-buffered.
+ */
+function pendingOscStart(
+  input: string,
+  prefixes: readonly string[],
+  after: number,
+): number {
+  let start = trailingPartialOscStart(input, prefixes)
+  if (start < after) start = -1
+  for (const prefix of prefixes) {
+    const fullStart = input.lastIndexOf(prefix)
+    if (
+      fullStart >= after
+      && !OSC_TERMINATOR_PATTERN.test(input.slice(fullStart))
+    ) {
+      start = Math.max(start, fullStart)
+    }
+  }
+  return start
+}
 
 function shellCommand(lines: string[]): string {
   return `${lines.join('; ')}\r`
@@ -144,7 +190,11 @@ export class TerminalCwdOscTracker {
   private buffer = ''
 
   consume(data: string, onCwd: (cwd: string) => void): void {
-    if (!this.buffer && !data.includes(OSC_START)) return
+    if (
+      !this.buffer
+      && !data.includes(OSC_START)
+      && trailingPartialOscStart(data, CWD_OSC_PREFIXES) < 0
+    ) return
     const input = `${this.buffer}${data}`
     CWD_OSC_PATTERN.lastIndex = 0
     let lastMatchEnd = 0
@@ -156,12 +206,10 @@ export class TerminalCwdOscTracker {
       if (cwd) onCwd(cwd)
     }
 
-    const lastStart = input.lastIndexOf('\x1b]7;')
-    if (lastStart >= lastMatchEnd && !OSC_TERMINATOR_PATTERN.test(input.slice(lastStart))) {
-      this.buffer = input.slice(lastStart, lastStart + MAX_CWD_OSC_BUFFER_CHARS)
-    } else {
-      this.buffer = ''
-    }
+    const pendingStart = pendingOscStart(input, CWD_OSC_PREFIXES, lastMatchEnd)
+    this.buffer = pendingStart >= 0
+      ? input.slice(pendingStart, pendingStart + MAX_CWD_OSC_BUFFER_CHARS)
+      : ''
   }
 }
 
@@ -169,7 +217,11 @@ export class TerminalCommandOscTracker {
   private buffer = ''
 
   consume(data: string, onCommandRunning: (running: boolean, commandName: string | null) => void): string {
-    if (!this.buffer && !data.includes(OSC_START)) return data
+    if (
+      !this.buffer
+      && !data.includes(OSC_START)
+      && trailingPartialOscStart(data, COMMAND_OSC_PREFIXES) < 0
+    ) return data
     const input = `${this.buffer}${data}`
     this.buffer = ''
     COMMAND_OSC_PATTERN.lastIndex = 0
@@ -187,8 +239,8 @@ export class TerminalCommandOscTracker {
 
     visibleData += input.slice(lastMatchEnd)
 
-    const partialStart = visibleData.lastIndexOf(COMMAND_OSC_PREFIX)
-    if (partialStart >= 0 && !OSC_TERMINATOR_PATTERN.test(visibleData.slice(partialStart))) {
+    const partialStart = pendingOscStart(visibleData, COMMAND_OSC_PREFIXES, 0)
+    if (partialStart >= 0) {
       this.buffer = visibleData.slice(partialStart, partialStart + MAX_COMMAND_OSC_BUFFER_CHARS)
       visibleData = visibleData.slice(0, partialStart)
     }
@@ -201,7 +253,11 @@ export class TerminalTitleOscTracker {
   private buffer = ''
 
   consume(data: string, onTitle: (title: string) => void): void {
-    if (!this.buffer && !data.includes(OSC_START)) return
+    if (
+      !this.buffer
+      && !data.includes(OSC_START)
+      && trailingPartialOscStart(data, TITLE_OSC_PREFIXES) < 0
+    ) return
     const input = `${this.buffer}${data}`
     TITLE_OSC_PATTERN.lastIndex = 0
     let lastMatchEnd = 0
@@ -212,12 +268,10 @@ export class TerminalTitleOscTracker {
       onTitle(match[1])
     }
 
-    const lastStart = Math.max(input.lastIndexOf('\x1b]0;'), input.lastIndexOf('\x1b]2;'))
-    if (lastStart >= lastMatchEnd && !OSC_TERMINATOR_PATTERN.test(input.slice(lastStart))) {
-      this.buffer = input.slice(lastStart, lastStart + MAX_TITLE_OSC_BUFFER_CHARS)
-    } else {
-      this.buffer = ''
-    }
+    const pendingStart = pendingOscStart(input, TITLE_OSC_PREFIXES, lastMatchEnd)
+    this.buffer = pendingStart >= 0
+      ? input.slice(pendingStart, pendingStart + MAX_TITLE_OSC_BUFFER_CHARS)
+      : ''
   }
 }
 
@@ -225,7 +279,11 @@ export class TerminalProjectScriptOscTracker {
   private buffer = ''
 
   consume(data: string, onComplete: (commandId: string, exitCode: number) => void): string {
-    if (!this.buffer && !data.includes(OSC_START)) return data
+    if (
+      !this.buffer
+      && !data.includes(OSC_START)
+      && trailingPartialOscStart(data, PROJECT_SCRIPT_OSC_PREFIXES) < 0
+    ) return data
     const input = `${this.buffer}${data}`
     this.buffer = ''
     PROJECT_SCRIPT_OSC_PATTERN.lastIndex = 0
@@ -240,8 +298,8 @@ export class TerminalProjectScriptOscTracker {
     }
     visibleData += input.slice(lastMatchEnd)
 
-    const partialStart = visibleData.lastIndexOf(PROJECT_SCRIPT_OSC_PREFIX)
-    if (partialStart >= 0 && !OSC_TERMINATOR_PATTERN.test(visibleData.slice(partialStart))) {
+    const partialStart = pendingOscStart(visibleData, PROJECT_SCRIPT_OSC_PREFIXES, 0)
+    if (partialStart >= 0) {
       this.buffer = visibleData.slice(
         partialStart,
         partialStart + MAX_PROJECT_SCRIPT_OSC_BUFFER_CHARS,

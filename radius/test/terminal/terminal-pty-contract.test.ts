@@ -501,3 +501,55 @@ test('project script completion markers are stripped and survive split chunks', 
   )
   assert.deepEqual(completions, [['run-123', 17]])
 })
+
+test('terminal OSC trackers keep cwd markers whose introducer is split across PTY chunks', () => {
+  const marker = '\x1b]7;file://localhost/Users/example/split\x07'
+  for (let splitAt = 1; splitAt < marker.length; splitAt += 1) {
+    const cwds: string[] = []
+    const tracker = new TerminalCwdOscTracker()
+    tracker.consume(marker.slice(0, splitAt), (cwd) => cwds.push(cwd))
+    tracker.consume(marker.slice(splitAt), (cwd) => cwds.push(cwd))
+    assert.deepEqual(cwds, ['/Users/example/split'], `split at ${splitAt}`)
+  }
+})
+
+test('terminal command OSC trackers strip markers split anywhere across PTY chunks', () => {
+  const marker = '\x1b]777;radius-command:start;claude\x07'
+  for (let splitAt = 1; splitAt < marker.length; splitAt += 1) {
+    const states: Array<[boolean, string | null]> = []
+    const tracker = new TerminalCommandOscTracker()
+    const visible = tracker.consume(`before ${marker.slice(0, splitAt)}`, (running, commandName) => {
+      states.push([running, commandName])
+    }) + tracker.consume(`${marker.slice(splitAt)} after`, (running, commandName) => {
+      states.push([running, commandName])
+    })
+    assert.equal(visible, 'before  after', `split at ${splitAt}`)
+    assert.deepEqual(states, [[true, 'claude']], `split at ${splitAt}`)
+  }
+})
+
+test('terminal title OSC trackers keep titles whose introducer is split across PTY chunks', () => {
+  const marker = '\x1b]2;split title\x07'
+  for (let splitAt = 1; splitAt < marker.length; splitAt += 1) {
+    const titles: string[] = []
+    const tracker = new TerminalTitleOscTracker()
+    tracker.consume(marker.slice(0, splitAt), (title) => titles.push(title))
+    tracker.consume(marker.slice(splitAt), (title) => titles.push(title))
+    assert.deepEqual(titles, ['split title'], `split at ${splitAt}`)
+  }
+})
+
+test('terminal project script OSC trackers strip markers split anywhere across PTY chunks', () => {
+  const marker = '\x1b]777;radius-project-script:run-123:17\x07'
+  for (let splitAt = 1; splitAt < marker.length; splitAt += 1) {
+    const completions: Array<[string, number]> = []
+    const tracker = new TerminalProjectScriptOscTracker()
+    const visible = tracker.consume(`setup\n${marker.slice(0, splitAt)}`, (id, code) => {
+      completions.push([id, code])
+    }) + tracker.consume(`${marker.slice(splitAt)}prompt`, (id, code) => {
+      completions.push([id, code])
+    })
+    assert.equal(visible, 'setup\nprompt', `split at ${splitAt}`)
+    assert.deepEqual(completions, [['run-123', 17]], `split at ${splitAt}`)
+  }
+})
