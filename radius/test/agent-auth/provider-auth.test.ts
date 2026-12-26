@@ -38,6 +38,7 @@ import {
   INFERENCE_OPENAI_API_PROVIDER_ID,
   INFERENCE_OPENAI_CODEX_PROVIDER_ID,
   readAuthFile,
+  readProviderModelsConfig,
   refreshOAuthProviderAuth,
   requestClaudeCodeLongLivedToken,
   saveOAuthProviderAuth,
@@ -551,6 +552,35 @@ test('provider auth config files are editable provider auth and models.json file
   )
   assert.ok(modelsJson.providers?.deepseek)
   assert.deepEqual(Object.keys(modelsJson.providers ?? {}), ['deepseek', 'azure-openai-responses'])
+})
+
+test('models.json accepts JSON comments and trailing commas like Pi', async () => {
+  const authPath = await tempAuthPath()
+  const modelsPath = getModelsPath(dirname(authPath))
+  await ensureModelsConfigFile(modelsPath)
+  await writeFile(modelsPath, `{
+  // provider config used by the Pi agent
+  "providers": {
+    "deepseek": {
+      "apiKey": "sk-deepseek", /* keep this comment free of parsing surprises */
+      "headers": { "x-note": "literal, ] stays" },
+      "models": [
+        { "id": "deepseek-chat" },
+      ],
+    },
+  },
+}
+`)
+
+  const config = await readProviderModelsConfig('deepseek', modelsPath)
+  assert.equal(config?.apiKey, 'sk-deepseek')
+  assert.deepEqual(config?.headers, { 'x-note': 'literal, ] stays' })
+  assert.deepEqual(config?.models, [{ id: 'deepseek-chat' }])
+  assert.deepEqual(await getProviderAuthStatus('deepseek', authPath), {
+    connected: true,
+    source: 'models-json',
+    credentialType: 'api-key',
+  })
 })
 
 test('Anthropic OAuth and API key auth statuses are reported separately', async () => {

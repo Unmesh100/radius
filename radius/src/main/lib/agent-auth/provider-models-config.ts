@@ -91,6 +91,41 @@ function stripJsonComments(input: string): string {
   return out
 }
 
+/**
+ * Pi's models.json parser also accepts trailing commas. Remove commas whose
+ * next non-whitespace character closes an object or array, leaving strings
+ * (and escapes) untouched.
+ */
+function stripTrailingCommas(input: string): string {
+  let out = ''
+  let inString = false
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]
+    if (inString) {
+      out += ch
+      if (ch === '\\' && i + 1 < input.length) {
+        out += input[i + 1]
+        i++
+      } else if (ch === '"') {
+        inString = false
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out += ch
+      continue
+    }
+    if (ch === ',') {
+      let next = i + 1
+      while (next < input.length && /\s/.test(input[next] ?? '')) next++
+      if (input[next] === '}' || input[next] === ']') continue
+    }
+    out += ch
+  }
+  return out
+}
+
 function addModelsConfigComments(json: string, config: ModelsConfig): string {
   if (!config.providers?.[INFERENCE_AZURE_OPENAI_PROVIDER_ID]) return json
 
@@ -155,7 +190,7 @@ export async function readModelsConfig(modelsPath = getModelsPath()): Promise<Mo
     return { providers: {} }
   }
 
-  const parsed = JSON.parse(stripJsonComments(raw)) as ModelsConfig
+  const parsed = JSON.parse(stripTrailingCommas(stripJsonComments(raw))) as ModelsConfig
   return typeof parsed === 'object' && parsed !== null ? parsed : { providers: {} }
 }
 
@@ -170,7 +205,7 @@ function readModelsConfigSync(modelsPath = getModelsPath()): ModelsConfig {
     return { providers: {} }
   }
 
-  const parsed = JSON.parse(stripJsonComments(raw)) as ModelsConfig
+  const parsed = JSON.parse(stripTrailingCommas(stripJsonComments(raw))) as ModelsConfig
   return typeof parsed === 'object' && parsed !== null ? parsed : { providers: {} }
 }
 
