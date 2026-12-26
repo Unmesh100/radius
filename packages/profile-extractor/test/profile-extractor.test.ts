@@ -259,6 +259,33 @@ test('Chromium SNSS parser extracts Chrome split tab metadata', () => {
   ])
 })
 
+test('extractBrowserProfiles defaults to Brave and Firefox alongside the supported browsers', () => {
+  const home = mkdtempSync(join(tmpdir(), 'profile-extractor-defaults-'))
+  try {
+    const firefoxRoot = join(home, 'Library', 'Application Support', 'Firefox')
+    mkdirSync(join(firefoxRoot, 'Profiles', 'work'), { recursive: true })
+    writeFileSync(join(firefoxRoot, 'profiles.ini'), '[Profile0]\nName=Work\nIsRelative=1\nPath=Profiles/work\n')
+
+    const braveProfile = join(home, 'Library', 'Application Support', 'BraveSoftware', 'Brave-Browser', 'Default')
+    mkdirSync(braveProfile, { recursive: true })
+    writeFileSync(join(braveProfile, 'Preferences'), '{}\n')
+
+    const discovered = discoverBrowserProfiles({ homeDir: home })
+    const firefoxId = discovered.profiles.find((profile) => profile.browser === 'firefox')?.id
+    const braveId = discovered.profiles.find((profile) => profile.browser === 'brave')?.id
+    assert.ok(firefoxId)
+    assert.ok(braveId)
+
+    const extraction = extractBrowserProfiles({ homeDir: home })
+    assert.deepEqual(extraction.profiles.map((profile) => profile.browser).sort(), ['brave', 'firefox'])
+
+    const selected = extractBrowserProfiles({ homeDir: home, profileIds: [firefoxId, braveId] })
+    assert.deepEqual(selected.profiles.map((profile) => profile.browser).sort(), ['brave', 'firefox'])
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('extractBrowserProfiles discovers and extracts a Chrome fixture', () => {
   const home = mkdtempSync(join(tmpdir(), 'profile-extractor-home-'))
   const userDataPath = join(home, 'Library', 'Application Support', 'Google', 'Chrome')

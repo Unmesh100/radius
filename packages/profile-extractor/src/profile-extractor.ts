@@ -206,6 +206,11 @@ const BROWSER_SUPPORT_CONFIG_BY_SOURCE = new Map<ExtractableBrowser, BrowserSupp
   BROWSER_SUPPORT_CONFIGS.map((config) => [config.source, config]),
 )
 
+/** Browsers extracted when the caller does not narrow the set. */
+function defaultExtractableBrowsers(): ExtractableBrowser[] {
+  return [...BROWSER_SUPPORT_CONFIGS.map((config) => config.source), 'brave', 'firefox']
+}
+
 const CHROMIUM_SOURCE_MAP: Record<ChromiumSourceCategory, readonly string[][]> = {
   localState: [['Local State']],
   preferences: [['Preferences']],
@@ -3098,7 +3103,7 @@ function discoverSafariProfile(home: string, safariArchivePath?: string): Extrac
 
 export function discoverBrowserProfiles(options: ExtractProfilesOptions = {}): BrowserDiscoveryResult {
   const home = options.homeDir ?? homedir()
-  const requestedBrowsers = new Set(options.browsers ?? [...BROWSER_SUPPORT_CONFIGS.map((config) => config.source), 'brave', 'firefox'])
+  const requestedBrowsers = new Set(options.browsers ?? defaultExtractableBrowsers())
   const profiles: ExtractedProfileCandidate[] = []
   const warnings: ProfileExtractorWarning[] = []
 
@@ -5188,7 +5193,7 @@ export function extractBrowserProfiles(options: ExtractProfilesOptions = {}): {
   warnings: ProfileExtractorWarning[]
 } {
   const discovery = discoverBrowserProfiles(options)
-  const browserFilter = new Set(options.browsers ?? BROWSER_SUPPORT_CONFIGS.map((config) => config.source))
+  const browserFilter = new Set(options.browsers ?? defaultExtractableBrowsers())
   const profileIds = options.profileIds ? new Set(options.profileIds) : null
   const candidates = discovery.profiles.filter((profile) =>
     browserFilter.has(profile.browser) &&
