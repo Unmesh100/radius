@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -189,4 +189,42 @@ test('remove deletes only the skill files setup wrote', async () => {
   assert.ok(removed.some((step) => /kept the other files/.test(step.detail)), JSON.stringify(removed, null, 2))
   assert.equal(existsSync(join(directory, 'SKILL.md')), false)
   assert.equal(readFileSync(join(directory, 'notes.md'), 'utf8'), 'mine')
+})
+
+test('writeAtomic updates symlinked config targets and preserves the links', async () => {
+  const { env, home } = environment()
+  const dotfiles = join(home, 'dotfiles')
+  mkdirSync(join(dotfiles, 'codex'), { recursive: true })
+  const codexTarget = join(dotfiles, 'codex', 'config.toml')
+  writeFileSync(codexTarget, 'model = "gpt"\n')
+  chmodSync(codexTarget, 0o640)
+  mkdirSync(join(home, '.codex'))
+  const codexPath = join(home, '.codex', 'config.toml')
+  symlinkSync(codexTarget, codexPath)
+
+  const cursorTarget = join(dotfiles, 'cursor', 'mcp.json')
+  mkdirSync(join(home, '.cursor'))
+  const cursorPath = join(home, '.cursor', 'mcp.json')
+  symlinkSync(cursorTarget, cursorPath)
+
+  const added = await setupAgents(env, ['codex', 'cursor'])
+  assert.deepEqual(added.filter((step) => step.detail.startsWith('MCP')).map((step) => step.status), ['done', 'done'])
+  assert.equal(lstatSync(codexPath).isSymbolicLink(), true)
+  assert.equal(lstatSync(cursorPath).isSymbolicLink(), true)
+  assert.equal(readlinkSync(codexPath), codexTarget)
+  assert.equal(readlinkSync(cursorPath), cursorTarget)
+  assert.match(readFileSync(codexTarget, 'utf8'), /\[mcp_servers\.radius\]/)
+  assert.match(readFileSync(codexPath, 'utf8'), /\[mcp_servers\.radius\]/)
+  assert.equal(statSync(codexTarget).mode & 0o777, 0o640)
+  assert.deepEqual(JSON.parse(readFileSync(cursorTarget, 'utf8')).mcpServers.radius, {
+    command: COMMAND,
+    args: ['mcp'],
+  })
+
+  const removed = await removeAgents(env, ['codex', 'cursor'])
+  assert.deepEqual(removed.filter((step) => step.detail.startsWith('MCP')).map((step) => step.status), ['done', 'done'])
+  assert.equal(lstatSync(codexPath).isSymbolicLink(), true)
+  assert.equal(lstatSync(cursorPath).isSymbolicLink(), true)
+  assert.equal(readFileSync(codexTarget, 'utf8'), 'model = "gpt"\n')
+  assert.deepEqual(JSON.parse(readFileSync(cursorTarget, 'utf8')).mcpServers, {})
 })

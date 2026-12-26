@@ -64,18 +64,47 @@ function sha256(text: string): string {
 }
 
 /**
+ * Follow symlinks to the file a write should replace. Renaming onto the link
+ * itself would replace the user's dotfiles symlink with a regular file, so the
+ * atomic write targets the linked file instead. Dangling links resolve to the
+ * path they point at, creating the link's destination on first use.
+ */
+function resolveWriteTarget(path: string): string {
+  let target = path
+  for (let depth = 0; depth < 40; depth += 1) {
+    let stat: ReturnType<typeof lstatSync>
+    try {
+      stat = lstatSync(target)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return target
+      throw error
+    }
+    if (!stat.isSymbolicLink()) return target
+    target = resolve(dirname(target), readlinkSync(target))
+  }
+  throw new Error(`Too many symbolic links while resolving ${path}`)
+}
+
+/**
  * Replace a file in one step. An existing file keeps its permissions; a new
- * one gets `newMode`. Client configs default to 0600: they can hold other
- * servers' credentials.
+ * one gets `newMode`. Symlinked files are updated through the link so the
+ * link survives. Client configs default to 0600: they can hold other servers'
+ * credentials.
  */
 function writeAtomic(path: string, text: string, newMode = 0o600): void {
-  mkdirSync(dirname(path), { recursive: true })
+  const target = resolveWriteTarget(path)
+  mkdirSync(dirname(target), { recursive: true })
   let mode = newMode
-  try { mode = statSync(path).mode & 0o777 } catch { /* new file */ }
-  const temporary = `${path}.radius-${process.pid}.tmp`
-  writeFileSync(temporary, text, { mode })
-  chmodSync(temporary, mode)
-  renameSync(temporary, path)
+  try { mode = statSync(target).mode & 0o777 } catch { /* new file */ }
+  const temporary = `${target}.radius-${process.pid}.tmp`
+  try {
+    writeFileSync(temporary, text, { mode })
+    chmodSync(temporary, mode)
+    renameSync(temporary, target)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    throw error
+  }
 }
 
 /** What setup last wrote into each client's config, so it only ever changes its own entries. */
