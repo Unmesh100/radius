@@ -789,7 +789,13 @@ export async function installOnMachine(
   // The installer checks the signature of whatever it downloads, so another
   // URL can only ever deliver another genuine Radius build.
   const source = options.downloadUrl ? `RADIUS_DOWNLOAD_URL=${shellQuote(options.downloadUrl)} ` : ''
-  const result = await runSsh(target, `${source}sh -s --${flags}`, { input: installScript(), timeoutMs: 20 * 60_000 })
+  // Mark that the remote shell started before piping the script: if the
+  // connection drops after this point the installer must not be sent twice.
+  const result = await runSsh(
+    target,
+    `echo ${REMOTE_STARTED_MARKER} >&2; ${source}sh -s --${flags}`,
+    { input: installScript(), timeoutMs: 20 * 60_000 },
+  )
   if (result.status === 255 || result.timedOut) throw classifySshFailure(target, result)
   const report = lastLine(result.stdout)
   if (result.status !== 0 || !report.startsWith('radius-installed ')) {

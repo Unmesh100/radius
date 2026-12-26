@@ -233,6 +233,13 @@ if (scenario === 'amika-drops-once' && !fs.existsSync(dir + '/dropped')) {
 }
 if (remote === 'exit') process.exit(scenario === 'login-fails' ? 255 : 0)
 if (remote.includes('sh -s')) {
+  fs.appendFileSync(dir + '/install-attempts.jsonl', JSON.stringify(remote) + '\\n')
+  if (scenario === 'install-drops-once' && !fs.existsSync(dir + '/install-drop-seen')) {
+    fs.writeFileSync(dir + '/install-drop-seen', '1')
+    if (remote.includes('radius-remote-started')) process.stderr.write('radius-remote-started\\n')
+    console.error('Connection closed by UNKNOWN port 65535')
+    process.exit(255)
+  }
   const script = fs.readFileSync(0, 'utf8')
   if (!script.includes('radius-installed')) { console.error('no installer on stdin'); process.exit(9) }
   if (scenario === 'install-fails') { console.error('radius-install: macOS Gatekeeper does not accept it'); process.exit(13) }
@@ -242,7 +249,7 @@ if (remote.includes('sh -s')) {
   process.exit(0)
 }
 if (remote.includes("'machine' 'hello'") || remote.includes(' machine hello ')) {
-  if ((scenario === 'missing' || scenario === 'install-fails') && !installed) { console.error('radius-not-installed'); process.exit(127) }
+  if ((scenario === 'missing' || scenario === 'install-fails' || scenario === 'install-drops-once') && !installed) { console.error('radius-not-installed'); process.exit(127) }
   if (scenario === 'old-release' && !installed) { console.error('radius-not-installed'); process.exit(127) }
   if (scenario === 'old') { console.error('INVALID_REQUEST: Unknown resource: machine'); process.exit(2) }
   if (scenario === 'denied') { console.error('me@studio: Permission denied (publickey,password).'); process.exit(255) }
@@ -409,8 +416,8 @@ test('machine add --install: pipes the installer there, then adds the machine', 
     assert.equal(result.installed.version, '9.9.9')
     assert.equal(result.machine.name, 'desk')
     // A missing Radius is installed without --force; nothing is replaced.
-    assert.equal(readFileSync(join(dir, 'installed'), 'utf8'), 'sh -s --')
-    assert.equal(calls().filter((args) => args.at(-1)?.startsWith('sh -s')).length, 1)
+    assert.equal(readFileSync(join(dir, 'installed'), 'utf8'), 'echo radius-remote-started >&2; sh -s --')
+    assert.equal(calls().filter((args) => String(args.at(-1)).includes('sh -s')).length, 1)
   })
 })
 
@@ -438,6 +445,20 @@ test('machine add --install: a release too old to pair is reported as that, not 
     assert.equal(error.details.installedVersion, '9.9.9')
     assert.equal(error.details.command, undefined)
     assert.match(String(error.details.hint), /--download-url/u)
+    assert.equal(existsSync(join(env.RADIUS_HOME as string, 'machines.json')), false)
+  })
+})
+
+test('machine add --install: a connection drop after the installer starts does not send it twice', async () => {
+  await withFakeSsh(async ({ dir, env, run, scenario }) => {
+    scenario('install-drops-once')
+    const result = await run(['machine', 'add', 'amika:demo-mac', '--install', '--json'])
+    assert.equal(result.code, 6)
+    assert.equal(errorDetails(result.stderr).details.kind, 'unreachable')
+    const attempts = readFileSync(join(dir, 'install-attempts.jsonl'), 'utf8').trim().split('\n')
+    assert.equal(attempts.length, 1, 'the installer was sent once')
+    assert.ok(attempts[0]?.includes('radius-remote-started'))
+    assert.equal(existsSync(join(dir, 'installed')), false)
     assert.equal(existsSync(join(env.RADIUS_HOME as string, 'machines.json')), false)
   })
 })
