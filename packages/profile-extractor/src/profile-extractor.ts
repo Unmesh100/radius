@@ -4226,13 +4226,17 @@ function collectUrlRecords(
     ?? valueAsString(value.URLString)
   if (url && isImportableRestoredUrl(url)) {
     const title = valueAsString(value.Title)
+      ?? valueAsString(value.TITLE)
       ?? valueAsString(value.title)
       ?? valueAsString(value.TabTitle)
       ?? undefined
+    const pinned = valueAsBoolean(value.TabIsPinned) === true
+      || valueAsBoolean(value.IsPinned) === true
     const groupId = nextGroupName ? `imported-${nextGroupName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'group'}` : undefined
     tabs.push({
       url,
       ...(title ? { title } : {}),
+      ...(pinned ? { pinned: true } : {}),
       ...(groupId ? { groupId } : {}),
     })
   }
@@ -4249,7 +4253,32 @@ function readSafariLastSession(profilePath: string, warnings: ProfileExtractorWa
   const parsed = readPlistObject(lastSessionPath, warnings, 'tabs')
   if (!parsed) return null
   const tabs: ExtractedTabsSnapshot['tabs'] = []
-  collectUrlRecords(parsed, tabs)
+  let activeTabIndex: number | null = null
+  const windows = Array.isArray(parsed.SessionWindows)
+    ? parsed.SessionWindows.filter(isRecord)
+    : []
+  if (windows.length > 0) {
+    for (const window of windows) {
+      const tabStates = Array.isArray(window.TabStates) ? window.TabStates : null
+      if (!tabStates) {
+        collectUrlRecords(window, tabs)
+        continue
+      }
+      const selectedSourceIndex = valueAsNumber(window.SelectedTabIndex)
+      for (const [sourceIndex, tabState] of tabStates.entries()) {
+        const firstCollected = tabs.length
+        collectUrlRecords(tabState, tabs)
+        if (sourceIndex === selectedSourceIndex && tabs.length > firstCollected) {
+          if (activeTabIndex === null) {
+            activeTabIndex = firstCollected
+            tabs[firstCollected] = { ...tabs[firstCollected], active: true }
+          }
+        }
+      }
+    }
+  } else {
+    collectUrlRecords(parsed, tabs)
+  }
   if (tabs.length === 0) return null
   const groupIndexes = new Map<string, number[]>()
   for (const [index, tab] of tabs.entries()) {
@@ -4269,7 +4298,7 @@ function readSafariLastSession(profilePath: string, warnings: ProfileExtractorWa
     version: 1,
     tabs,
     groups,
-    activeTabIndex: 0,
+    activeTabIndex: activeTabIndex ?? 0,
   }
 }
 

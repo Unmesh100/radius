@@ -967,6 +967,40 @@ test('discoverBrowserProfiles advertises Dia encrypted tab groups without readin
   assert.match(tabGroups?.warning ?? '', /Dia encrypted tab groups/)
 })
 
+test('extractBrowserProfiles reads Safari LastSession titles, active tab, and pinned state', { skip: process.platform !== 'darwin' }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'profile-extractor-safari-session-'))
+  try {
+    const safariPath = join(home, 'Library', 'Safari')
+    mkdirSync(safariPath, { recursive: true })
+    writeFileSync(join(safariPath, 'LastSession.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>SessionWindows</key><array><dict>
+<key>SelectedTabIndex</key><integer>1</integer>
+<key>TabStates</key><array>
+<dict><key>TabURL</key><string>https://apple.example/</string><key>TITLE</key><string>Apple</string></dict>
+<dict><key>TabURL</key><string>https://news.example/</string><key>TITLE</key><string>News Today</string><key>TabIsPinned</key><true/></dict>
+<dict><key>TabURL</key><string>favorites://</string><key>TITLE</key><string>Favorites</string></dict>
+</array>
+</dict></array></dict></plist>`)
+
+    const extraction = extractBrowserProfiles({ homeDir: home, browsers: ['safari'] })
+    const snapshot = extraction.profiles[0]?.tabs
+    assert.ok(snapshot)
+    assert.deepEqual(snapshot.tabs.map((tab) => ({
+      url: tab.url,
+      title: tab.title,
+      pinned: tab.pinned,
+      active: tab.active,
+    })), [
+      { url: 'https://apple.example/', title: 'Apple', pinned: undefined, active: undefined },
+      { url: 'https://news.example/', title: 'News Today', pinned: true, active: true },
+    ])
+    assert.equal(snapshot.activeTabIndex, 1)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('extractBrowserProfiles reads Safari BrowserState.db tabs and groups when available', () => {
   const home = mkdtempSync(join(tmpdir(), 'profile-extractor-safari-home-'))
   const safariPath = join(home, 'Library', 'Safari')
